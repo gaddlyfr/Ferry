@@ -282,6 +282,7 @@ public sealed class SharedMouseController : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public Win32.POINT pt; }
 
     public bool IsRunning => _thread != null;
+    public bool IsActive => _active;
 
     public void Start()
     {

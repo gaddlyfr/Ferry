@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO;
+using Ferry.Core;
 using System.IO.Pipes;
 using System.Windows;
 using System.Windows.Threading;
@@ -20,11 +22,37 @@ public partial class App : Application
     private readonly Dictionary<string, PairingWindow> _pairing = new();
     private string? _balloonPath;
     private SendHotkey? _hotkey;
+    private bool _updateAnnounced;
+
+    /// <summary>Pobiera, podmienia i uruchamia nową wersję (stara zamyka się po zwolnieniu blokady jednej kopii).</summary>
+    public async Task InstallUpdateAsync()
+    {
+        try
+        {
+            var exe = await Updates.InstallAsync();
+            _mutex?.ReleaseMutex();
+            _mutex?.Dispose();
+            _mutex = null;
+            Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false });
+            Quit();
+        }
+        catch (Exception e)
+        {
+            Balloon("Aktualizacja nie powiodła się", e.Message + " Kliknij, żeby pobrać ręcznie.", null, Updates.ReleasesPage);
+        }
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         var sendPaths = SendArgs(e.Args);
+        var updated = e.Args.Contains("--updated");
         _mutex = new Mutex(true, MutexName, out bool isFirst);
+        // Po aktualizacji stara wersja jeszcze chwilę się zamyka — czekamy na nią.
+        for (int i = 0; updated && !isFirst && i < 40; i++)
+        {
+            Thread.Sleep(250);
+            try { isFirst = _mutex.WaitOne(0); } catch (AbandonedMutexException) { isFirst = true; }
+        }
         if (!isFirst)
         {
             // Już działa — przekazujemy pliki („Wyślij do”) albo prośbę o pokazanie okna.
@@ -56,18 +84,35 @@ public partial class App : Application
         _model.HotkeyChanged += enabled => _hotkey.Enabled = enabled;
         ListenForOtherInstances();
 
-        // Aktualizacje: chwilę po starcie, potem co 12 godzin (tylko informacja — pobranie ze strony wydania).
+        // Aktualizacje: chwilę po starcie, potem co 6 godzin; instalacja sama, gdy nic się nie dzieje (co 30 min ponowna próba).
         var updates = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        var lastCheck = DateTime.MinValue;
         updates.Tick += async (_, _) =>
         {
-            updates.Interval = TimeSpan.FromHours(12);
-            if (_model.Settings.CheckUpdates && await Updates.CheckAsync() && Updates.Available is { } version)
+            updates.Interval = TimeSpan.FromMinutes(30);
+            if (!_model.Settings.CheckUpdates) return;
+            if (DateTime.UtcNow - lastCheck > TimeSpan.FromHours(6))
+            {
+                lastCheck = DateTime.UtcNow;
+                await Updates.CheckAsync();
+            }
+            if (Updates.Available is not { } version) return;
+            if (_model.Settings.AutoInstallUpdates && Updates.CanInstall && _model.CanRestartNow) await InstallUpdateAsync();
+            else if (!_updateAnnounced)
+            {
+                _updateAnnounced = true;
                 Balloon("Ferry — nowa wersja", $"Dostępna wersja {version}. Kliknij, żeby pobrać.", null, Updates.ReleasesPage);
+            }
         };
         updates.Start();
+        if (updated)
+        {
+            _ = WindowsUpdater.CleanupAsync(Environment.ProcessPath!);
+            Balloon("Ferry zaktualizowany", $"Wersja {Updates.CurrentLabel}.", null);
+        }
 
         if (sendPaths.Count > 0) HandleSend(sendPaths);
-        else if (!e.Args.Contains("--autostart"))
+        else if (!e.Args.Contains("--autostart") && !updated)
         {
             Balloon("Ferry działa w tle", "Kliknij ikonę w zasobniku, żeby wysłać pliki albo sparować komputer.", null);
             _window.ShowNearTray();

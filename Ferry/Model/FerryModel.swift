@@ -228,7 +228,8 @@ final class FerryModel {
         node.delegate = self
         updates.canRestartNow = { [weak self] in
             guard let self else { return true }
-            return self.pairingPrompt == nil && !self.transfers.contains { $0.state == .running }
+            return self.pairingPrompt == nil && !self.transfers.contains { $0.state == .running } && self.remoteViewers.isEmpty
+                && self.sharedActive == nil && !self.syncing
         }
         clipboard.onChange = { [weak self] content in
             self?.remember(content, from: nil)

@@ -19,6 +19,7 @@ public partial class SettingsWindow : Window
         AutostartBox.IsChecked = Autostart.IsEnabled;
         SendToBox.IsChecked = SendTo.IsInstalled;
         UpdatesBox.IsChecked = model.Settings.CheckUpdates;
+        AutoInstallBox.IsChecked = model.Settings.AutoInstallUpdates;
         ShowUpdateStatus();
         RefreshPaired();
         SyncFolderText.Text = $"Folder: {model.SyncFolder.Root}";
@@ -124,5 +125,23 @@ public partial class SettingsWindow : Window
         DownloadButton.Visibility = Updates.Available != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnDownload(object sender, RoutedEventArgs e) => Updates.OpenPage();
+    private void OnAutoInstallToggle(object sender, RoutedEventArgs e)
+    {
+        _model.Settings.AutoInstallUpdates = AutoInstallBox.IsChecked == true;
+        _model.Settings.Save();
+    }
+
+    private async void OnDownload(object sender, RoutedEventArgs e)
+    {
+        if (!Updates.CanInstall)
+        {
+            Updates.OpenPage();
+            return;
+        }
+        DownloadButton.IsEnabled = false;
+        UpdateStatus.Text = "Pobieram nową wersję…";
+        await ((App)Application.Current).InstallUpdateAsync();
+        DownloadButton.IsEnabled = true;
+        ShowUpdateStatus();
+    }
 }

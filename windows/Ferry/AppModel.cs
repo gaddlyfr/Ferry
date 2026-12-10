@@ -617,6 +617,9 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         UpdateSharedMouse();
     }
 
+    /// <summary>Można się teraz zrestartować (aktualizacja): nic się nie przesyła, nikt nie ogląda, brak synchronizacji.</summary>
+    public bool CanRestartNow => !Transfers.Any(t => t.Running) && _remoteViewers.Count == 0 && !_syncing && !SharedMouse.IsActive;
+
     /// <summary>Zapamiętuje ustawienia podglądu wybrane w oknie.</summary>
     public void SaveScreenSettings(ScreenSettings settings)
     {

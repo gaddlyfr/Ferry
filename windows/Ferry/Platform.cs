@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Ferry.Core;
 using Microsoft.Win32;
 
 namespace Ferry;
@@ -17,6 +18,8 @@ public sealed class Settings
     public bool ReceiveFiles { get; set; } = true;
     public bool OpenFolderAfterReceive { get; set; }
     public bool CheckUpdates { get; set; } = true;
+    /// <summary>Instaluj aktualizacje samodzielnie (pobranie w tle, ponowne uruchomienie na sekundę).</summary>
+    public bool AutoInstallUpdates { get; set; } = true;
     /// <summary>Urządzenie, z którym synchronizujemy folder Ferry Sync (null = wyłączone).</summary>
     public string? SyncPeerId { get; set; }
     /// <summary>Pozwól sparowanym komputerom oglądać ten ekran / sterować myszą i klawiaturą.</summary>
@@ -146,7 +149,7 @@ public static class KnownFolders
     }
 }
 
-/// <summary>Sprawdza GitHub Releases (gaddlyfr/Ferry). Poza samym zapytaniem nic nie jest wysyłane.</summary>
+/// <summary>Aktualizacje z GitHub Releases (gaddlyfr/Ferry): sprawdzanie, pobranie, podmiana i ponowne uruchomienie.</summary>
 public static class Updates
 {
     private const string Api = "https://api.github.com/repos/gaddlyfr/Ferry/releases/latest";
@@ -156,21 +159,25 @@ public static class Updates
         Assembly.GetExecutingAssembly().GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(v.Build, 0)) : new Version(0, 0, 0);
 
     public static string CurrentLabel => Current.ToString(3);
-    public static string? Available { get; private set; }
+    public static WindowsRelease? Latest { get; private set; }
+    public static string? Available => Latest is { } r && r.Version > Current ? r.Version.ToString(3) : null;
+    public static bool CanInstall => Available != null && Latest?.ExeUrl != null;
+
+    private static HttpClient CreateClient()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"Ferry/{CurrentLabel}");
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return http;
+    }
 
     public static async Task<bool> CheckAsync()
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"Ferry/{CurrentLabel}");
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            using var doc = JsonDocument.Parse(await http.GetStringAsync(Api));
-            var tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
-            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) return false;
-            latest = new Version(latest.Major, latest.Minor, Math.Max(latest.Build, 0));
-            Available = latest > Current ? latest.ToString(3) : null;
-            return true;
+            using var http = CreateClient();
+            Latest = WindowsRelease.Parse(await http.GetStringAsync(Api));
+            return Latest != null;
         }
         catch (Exception)
         {
@@ -178,7 +185,19 @@ public static class Updates
         }
     }
 
-    public static void OpenPage() => Process.Start(new ProcessStartInfo(ReleasesPage) { UseShellExecute = true });
+    /// <summary>Pobiera i sprawdza nową wersję, podmienia Ferry.exe. Zwraca ścieżkę do uruchomienia.</summary>
+    public static async Task<string> InstallAsync()
+    {
+        if (Latest is not { } release || !CanInstall) throw new InvalidOperationException("Brak aktualizacji");
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Brak ścieżki programu");
+        using var http = CreateClient();
+        // Do folderu programu (ten sam dysk — podmiana to tylko zmiana nazwy); gdy nie wolno pisać — błąd wyżej.
+        var downloaded = await WindowsUpdater.DownloadAsync(release, http, Path.GetDirectoryName(exe)!);
+        WindowsUpdater.Replace(exe, downloaded);
+        return exe;
+    }
+
+    public static void OpenPage() => Process.Start(new ProcessStartInfo(Latest?.PageUrl is { Length: > 0 } url ? url : ReleasesPage) { UseShellExecute = true });
 }
 
 /// <summary>Kosz Windows (pliki i foldery można przywrócić).</summary>
