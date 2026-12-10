@@ -46,7 +46,7 @@ enum InputEvent: Equatable, Sendable {
     }
 }
 
-enum ScreenEdge: String, CaseIterable, Sendable {
+enum ScreenEdge: String, CaseIterable, Sendable, Codable {
     case left, right, top, bottom
 
     /// Krawędź, przez którą kursor wjeżdża na drugi ekran (prawa u mnie → lewa u niego).
