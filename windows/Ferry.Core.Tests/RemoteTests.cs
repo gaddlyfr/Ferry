@@ -1,0 +1,129 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
+using Ferry.Core;
+using Xunit;
+
+namespace Ferry.Core.Tests;
+
+public sealed class FakeScreen : IScreenSource, IInputSink
+{
+    private int _frames;
+    private double _x;
+    private Action<double>? _leave;
+    public readonly ConcurrentQueue<InputEvent> Events = new();
+    public (ScreenEdge Edge, double Position)? Shared;
+    public volatile bool Ended;
+
+    public Task<ScreenFrame> CaptureAsync(int maxWidth) =>
+        Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min(maxWidth, 800), 500));
+
+    public void Apply(InputEvent e, PairedPeer from)
+    {
+        Events.Enqueue(e);
+        if (e.Kind == InputKind.Relative)
+        {
+            _x += e.X;
+            if (_x < -100 && _leave is { } leave) { _leave = null; leave(0.25); }
+        }
+    }
+
+    public void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave)
+    {
+        Shared = (edge, position);
+        _leave = onLeave;
+    }
+
+    public void EndShared() => Ended = true;
+}
+
+public sealed class RemoteTests : IDisposable
+{
+    private static int _nextPort = 52800;
+    private readonly string _root = Directory.CreateTempSubdirectory("ferry-remote-").FullName;
+    private readonly TestHost _hostA = new(), _hostB = new();
+    private readonly FakeScreen _screen = new();
+    private FerryNode _a = null!, _b = null!;
+
+    private async Task<PairedPeer> Make(bool view = true, bool control = true)
+    {
+        _a = new FerryNode(new LocalIdentity("aaaa", "PC"), new PeerStore(Path.Combine(_root, "A")), Path.Combine(_root, "A-dl"), _hostA);
+        _b = new FerryNode(new LocalIdentity("bbbb", "Mac", "mac"), new PeerStore(Path.Combine(_root, "B")), Path.Combine(_root, "B-dl"), _hostB);
+        _hostB.Access = new RemoteAccess(view, control, _screen, _screen);
+        _a.Start(Interlocked.Add(ref _nextPort, 20), 20);
+        _b.Start(_a.Port + 1, 19);
+        var peer = await _a.PairAsync("127.0.0.1", _b.Port);
+        for (int i = 0; i < 100 && _b.Store.Get("aaaa") == null; i++) await Task.Delay(20);
+        return peer;
+    }
+
+    public void Dispose()
+    {
+        _a?.Dispose();
+        _b?.Dispose();
+        try { Directory.Delete(_root, true); } catch { }
+    }
+
+    [Fact]
+    public async Task ViewAndControl()
+    {
+        var peerB = await Make();
+        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, 640, control: true);
+        Assert.True(screen.Control);
+        Assert.Equal(640, screen.Width);
+        var frames = new ConcurrentQueue<ScreenFrame>();
+        _ = screen.ReceiveFramesAsync(f => { frames.Enqueue(f); return Task.CompletedTask; });
+        await screen.SendAsync(InputEvent.Move(0.5, 0.25));
+        await screen.SendAsync(InputEvent.Press(0, true));
+        await screen.SendAsync(InputEvent.Key("KeyA", true));
+        for (int i = 0; i < 150 && (frames.Count < 3 || _screen.Events.Count < 3); i++) await Task.Delay(20);
+        Assert.True(frames.Count >= 3);
+        Assert.Equal("klatka 1", System.Text.Encoding.UTF8.GetString(frames.First().Jpeg));
+        Assert.Equal([InputEvent.Move(0.5, 0.25), InputEvent.Press(0, true), InputEvent.Key("KeyA", true)], _screen.Events.ToArray());
+        Assert.Contains((RemoteKind.Screen, true), _hostB.Sessions);
+    }
+
+    [Fact]
+    public async Task ViewOnlyIgnoresInput()
+    {
+        var peerB = await Make(control: false);
+        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, control: true);
+        Assert.False(screen.Control);
+        await screen.Channel.SendAsync(InputEvent.Key("KeyQ", true).ToJson());
+        await Task.Delay(200);
+        Assert.Empty(_screen.Events);
+    }
+
+    [Fact]
+    public async Task ViewDisabled()
+    {
+        var peerB = await Make(view: false, control: false);
+        var e = await Assert.ThrowsAsync<FerryException>(() => _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port));
+        Assert.Equal("disabled", e.Code);
+    }
+
+    [Fact]
+    public async Task SharedMouseEnterAndLeave()
+    {
+        var peerB = await Make();
+        using var shared = await _a.OpenSharedAsync(peerB, "127.0.0.1", _b.Port, ScreenEdge.Left, 0.4);
+        for (int i = 0; i < 100 && _screen.Shared == null; i++) await Task.Delay(20);
+        Assert.Equal(ScreenEdge.Left, _screen.Shared?.Edge);
+        var leave = shared.WaitForLeaveAsync();
+        await shared.SendAsync(InputEvent.Rel(30, 0));
+        await shared.SendAsync(InputEvent.Rel(-200, 5));
+        Assert.Equal(0.25, (await leave)!.Value, 3);
+    }
+
+    [Fact]
+    public void InputEventRoundTripAndKeyMapCoversVectors()
+    {
+        foreach (var e in new[] { InputEvent.Move(0.1, 0.9), InputEvent.Rel(-3, 4), InputEvent.Press(2, false), InputEvent.Scroll(0, -3), InputEvent.Key("Digit7", true) })
+            Assert.Equal(e, InputEvent.Parse((JsonObject)JsonNode.Parse(e.ToJson().ToJsonString())!));
+        Assert.Equal(InputEvent.Move(1, 0), InputEvent.Parse(new JsonObject { ["k"] = "move", ["x"] = 7, ["y"] = -1 }));
+        var vectors = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "v1.json")))!;
+        var codes = vectors["keyCodes"]!.AsArray().Select(c => c!.GetValue<string>()).ToList();
+        Assert.Empty(codes.Except(KeyMap.WindowsByCode.Keys));
+        foreach (var code in codes)
+            Assert.Equal(code, KeyMap.CodeForWindows(KeyMap.WindowsByCode[code], code == "NumpadEnter" || KeyMap.IsExtended(code)));
+    }
+}

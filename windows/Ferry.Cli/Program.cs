@@ -27,13 +27,14 @@ var data = Option("--data", Path.Combine(Environment.GetFolderPath(Environment.S
 var name = Option("--name", Environment.MachineName + " (cli)");
 var yes = Flag("--yes");
 var syncDir = Option("--sync", "");
+var screenTest = Flag("--screen-test");
 Directory.CreateDirectory(data);
 
 var idFile = Path.Combine(data, "id.txt");
 if (!File.Exists(idFile)) File.WriteAllText(idFile, Guid.NewGuid().ToString().ToLowerInvariant());
 var identity = new LocalIdentity(File.ReadAllText(idFile).Trim(), name, "windows");
 var store = new PeerStore(data);
-var host = new ConsoleHost(yes) { Sync = syncDir.Length > 0 ? new SyncFolder(syncDir) : null };
+var host = new ConsoleHost(yes) { Sync = syncDir.Length > 0 ? new SyncFolder(syncDir) : null, ScreenTest = screenTest };
 using var node = new FerryNode(identity, store, Path.Combine(data, "dl"), host);
 
 if (argsList.Count == 0)
@@ -96,6 +97,41 @@ try
             Console.WriteLine($"SYNC OK pulled={report.Pulled} pushed={report.Pushed} deleted={report.Deleted} conflicts={report.Conflicts}");
             return 0;
         }
+        case "screen":
+        {
+            // screen <host> <port> <id> <klatki> — podgląd ze sterowaniem: odbiera klatki, wysyła ruch i klawisz
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            using var screen = await node.OpenScreenAsync(peer, argsList[1], int.Parse(argsList[2]), 640, control: true);
+            Console.WriteLine($"SCREEN {screen.Width}x{screen.Height} control={screen.Control}");
+            int wanted = int.Parse(argsList[4]), got = 0;
+            using var done = new CancellationTokenSource();
+            var receiving = screen.ReceiveFramesAsync(async frame =>
+            {
+                Console.WriteLine($"FRAME {frame.Width}x{frame.Height} {frame.Jpeg.Length} {FerryCrypto.Hex(System.Security.Cryptography.SHA256.HashData(frame.Jpeg))[..16]}");
+                if (++got == 1)
+                {
+                    await screen.SendAsync(InputEvent.Move(0.5, 0.25));
+                    await screen.SendAsync(InputEvent.Key("KeyA", true));
+                }
+                if (got >= wanted) done.Cancel();
+            });
+            try { await Task.WhenAny(receiving, Task.Delay(Timeout.Infinite, done.Token)); } catch (OperationCanceledException) { }
+            Console.WriteLine("SCREEN OK");
+            return 0;
+        }
+        case "kvm":
+        {
+            // kvm <host> <port> <id> — wjazd przez lewą krawędź, ruch w prawo, potem w lewo aż do wyjazdu
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            using var shared = await node.OpenSharedAsync(peer, argsList[1], int.Parse(argsList[2]), ScreenEdge.Left, 0.4);
+            var leave = shared.WaitForLeaveAsync();
+            await shared.SendAsync(InputEvent.Rel(30, 0));
+            await shared.SendAsync(InputEvent.Key("ShiftLeft", true));
+            await shared.SendAsync(InputEvent.Rel(-200, 5));
+            var position = await leave;
+            Console.WriteLine($"LEAVE {position?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) ?? "null"}");
+            return 0;
+        }
         case "peers":
             foreach (var p in store.All) Console.WriteLine($"{p.Id}\t{p.Name}\t{p.Platform}\t{p.LastHost}:{p.LastPort}");
             return 0;
@@ -113,6 +149,11 @@ catch (FerryException e)
 sealed class ConsoleHost(bool autoAccept) : IFerryHost
 {
     public SyncFolder? Sync { get; init; }
+    public bool ScreenTest { get; init; }
+    private readonly TestScreen _screen = new();
+
+    public RemoteAccess? RemoteAccessFor(PairedPeer peer) => ScreenTest ? new RemoteAccess(true, true, _screen, _screen) : null;
+    public void RemoteSession(PairedPeer peer, RemoteKind kind, bool active) => Print($"REMOTE {kind} {active} {peer.Name}");
     public SyncFolder? SyncFolderFor(PairedPeer peer) => Sync;
     public void SyncPoked(PairedPeer peer) => Print($"POKE {peer.Name}");
 
@@ -150,3 +191,34 @@ sealed class ConsoleHost(bool autoAccept) : IFerryHost
             Print($"TRANSFER {(update.Incoming ? "IN" : "OUT")} {update.Phase} {update.Bytes} {string.Join("|", update.Paths ?? [])} {update.Error}");
     }
 }
+
+/// <summary>Testowy ekran: klatki z numerem, zdarzenia wypisywane; kursor „wyjeżdża” po 100 pkt w lewo.</summary>
+sealed class TestScreen : IScreenSource, IInputSink
+{
+    private int _frames;
+    private double _x;
+    private Action<double>? _leave;
+
+    public Task<ScreenFrame> CaptureAsync(int maxWidth) =>
+        Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min(maxWidth, 800), 500));
+
+    public void Apply(InputEvent e, PairedPeer from)
+    {
+        Console.WriteLine($"INPUT {e.ToJson().ToJsonString()}");
+        if (e.Kind == InputKind.Relative)
+        {
+            _x += e.X;
+            if (_x < -100 && _leave is { } leave) { _leave = null; leave(0.25); }
+        }
+    }
+
+    public void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave)
+    {
+        Console.WriteLine($"SHARED {edge.Name()} {position.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}");
+        _x = 0;
+        _leave = onLeave;
+    }
+
+    public void EndShared() => Console.WriteLine("SHARED END");
+}
+

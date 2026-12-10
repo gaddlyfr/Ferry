@@ -38,7 +38,7 @@ public sealed partial class FerryNode
                 var path = Str(message, "path") ?? throw new FerryException(FerryError.Protocol, "sync-put");
                 var size = Long(message, "size");
                 if (size < 0) throw new FerryException(FerryError.Protocol, "sync-put");
-                double? mtime = message["mtime"] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+                double? mtime = FerryNode.Double(message, "mtime");
                 try
                 {
                     await ReceiveSyncFileAsync(path, size, mtime, folder, channel);
@@ -191,7 +191,7 @@ public sealed partial class FerryNode
     {
         await channel.SendAsync(new JsonObject { ["t"] = "sync-get", ["path"] = path });
         var header = await channel.ExpectAsync("file");
-        double? mtime = header["mtime"] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+        double? mtime = FerryNode.Double(header, "mtime");
         try
         {
             await ReceiveSyncFileAsync(path, Long(header, "size"), mtime, folder, channel);

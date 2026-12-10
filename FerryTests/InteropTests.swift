@@ -180,6 +180,67 @@ final class InteropTests: XCTestCase {
     }
 
     @MainActor
+    func testScreenAndSharedMouseBothWays() async throws {
+        let macSource = FakeSource()
+        let macSink = FakeSink()
+        delegate.access = RemoteAccess(view: true, control: true, source: macSource, sink: macSink)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: dotnet)
+        process.arguments = [cli!, "--data", root.appending(path: "win4").path, "--name", "PC (ekran)", "--yes", "--screen-test",
+                             "serve", "49900", "--no-discovery"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        let output = OutputBuffer()
+        pipe.fileHandleForReading.readabilityHandler = { output.append($0.availableData) }
+        try process.run()
+        processes.append(process)
+        try await waitFor(output, "READY ")
+        let winPort = UInt16(output.text.split(separator: "\n").first { $0.hasPrefix("READY ") }!.split(separator: " ")[1])!
+        let winPeer = try await node.pair(host: "127.0.0.1", port: winPort)
+
+        // Mac ogląda Windows i steruje.
+        let screen = try await node.openScreen(of: winPeer, host: "127.0.0.1", port: winPort, maxWidth: 640, control: true)
+        XCTAssertTrue(screen.control)
+        XCTAssertEqual(screen.width, 640)
+        let frames = FrameCounter()
+        let receiving = Task { try await screen.receiveFrames { await frames.add($0) } }
+        await screen.send(.move(x: 0.5, y: 0.25))
+        await screen.send(.key(code: "KeyA", down: true))
+        try await waitFor(output, #"INPUT {"t":"input","k":"key","code":"KeyA","down":true}"#)
+        XCTAssertTrue(output.text.contains(#""k":"move","x":0.5,"y":0.25"#), output.text)
+        for _ in 0..<100 where await frames.count < 3 { try await Task.sleep(nanoseconds: 20_000_000) }
+        let first = await frames.frames.first
+        XCTAssertEqual(first.map { String(decoding: $0.jpeg, as: UTF8.self) }, "klatka 1")
+        screen.close()
+        receiving.cancel()
+
+        // Windows ogląda Maca i steruje.
+        let viewOutput = try await run(["screen", "127.0.0.1", "\(node.port)", "mac-test", "3"], data: "win4")
+        XCTAssertTrue(viewOutput.contains("SCREEN 640x500 control=True"), viewOutput)
+        XCTAssertEqual(viewOutput.components(separatedBy: "FRAME 640x500").count - 1, 3, viewOutput)
+        XCTAssertTrue(viewOutput.contains("SCREEN OK"))
+        for _ in 0..<100 where macSink.events.count < 2 { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(Array(macSink.events.prefix(2)), [.move(x: 0.5, y: 0.25), .key(code: "KeyA", down: true)])
+
+        // Wspólna mysz: Windows steruje Makiem i wraca.
+        let kvmOutput = try await run(["kvm", "127.0.0.1", "\(node.port)", "mac-test"], data: "win4")
+        XCTAssertTrue(kvmOutput.contains("LEAVE 0.25"), kvmOutput)
+        XCTAssertEqual(macSink.shared?.edge, .left)
+
+        // Wspólna mysz: Mac steruje Windowsem i wraca.
+        let shared = try await node.openShared(with: winPeer, host: "127.0.0.1", port: winPort, edge: .left, position: 0.4)
+        let leave = Task { await shared.waitForLeave() }
+        try await shared.send(.relative(dx: 30, dy: 0))
+        try await shared.send(.relative(dx: -200, dy: 5))
+        let position = await leave.value
+        XCTAssertEqual(position ?? 0, 0.25, accuracy: 0.001)
+        try await waitFor(output, "SHARED left 0.40")
+        shared.close()
+        try await waitFor(output, "SHARED END")
+    }
+
+    @MainActor
     func testMacPairsWithWindows() async throws {
         let (winPort, output) = try serve(data: "win2", port: 49700)
         let peer = try await node.pair(host: "127.0.0.1", port: winPort)

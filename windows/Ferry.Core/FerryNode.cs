@@ -36,6 +36,10 @@ public interface IFerryHost
     SyncFolder? SyncFolderFor(PairedPeer peer);
     /// <summary>Druga strona zmieniła coś w swoim folderze — prowadzący powinien zsynchronizować.</summary>
     void SyncPoked(PairedPeer peer);
+    /// <summary>Co wolno temu urządzeniu: oglądać ekran, sterować; źródło klatek i wykonawca zdarzeń.</summary>
+    RemoteAccess? RemoteAccessFor(PairedPeer peer);
+    /// <summary>Ktoś zaczął / skończył oglądać ten ekran albo sterować — do wskaźnika.</summary>
+    void RemoteSession(PairedPeer peer, RemoteKind kind, bool active);
     void Transfer(TransferUpdate update);
 }
 
@@ -518,15 +522,25 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     internal static JsonObject Ok() => new() { ["t"] = "ok" };
     internal static JsonObject Error(string code) => new() { ["t"] = "error", ["code"] = code };
 
-    internal static string? Str(JsonObject json, string key) =>
+    public static string? Str(JsonObject json, string key) =>
         json[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    internal static long Long(JsonObject json, string key)
+    public static long Long(JsonObject json, string key)
     {
         if (json[key] is not JsonValue v) return -1;
         if (v.TryGetValue<long>(out var l)) return l;
         if (v.TryGetValue<double>(out var d)) return (long)d;
         return -1;
+    }
+
+    /// <summary>Liczba z JSON niezależnie od tego, czy zapisano ją jako całkowitą, czy ułamkową.</summary>
+    public static double? Double(JsonObject json, string key)
+    {
+        if (json[key] is not JsonValue v) return null;
+        if (v.TryGetValue<double>(out var d)) return d;
+        if (v.TryGetValue<long>(out var l)) return l;
+        if (v.TryGetValue<int>(out var i)) return i;
+        return null;
     }
 
     internal static int Int(JsonObject json, string key) => (int)Math.Clamp(Long(json, key), 0, int.MaxValue);

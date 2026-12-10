@@ -12,5 +12,4 @@ public sealed partial class FerryNode
         throw new FerryException(FerryError.Protocol, $"nieznana wiadomość {type}");
     }
 
-    private Task<bool> ServeScreenAsync(string type, JsonObject message, Session session, PairedPeer peer) => Task.FromResult(false);
 }

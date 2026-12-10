@@ -13,7 +13,7 @@ public sealed record SyncEntry(string Path, long Size, double Mtime, string Sha2
         var hash = FerryNode.Str(json, "sha256");
         var size = FerryNode.Long(json, "size");
         if (path == null || hash == null || size < 0) return null;
-        double mtime = json["mtime"] is JsonValue v && v.TryGetValue<double>(out var d) ? d : 0;
+        double mtime = FerryNode.Double(json, "mtime") ?? 0;
         return new SyncEntry(path, size, mtime, hash.ToLowerInvariant());
     }
 }

@@ -1,0 +1,135 @@
+using System.Text.Json.Nodes;
+
+namespace Ferry.Core;
+
+public enum InputKind { Move, Relative, Button, Scroll, Key }
+
+/// <summary>Zdarzenie myszy albo klawiatury (PROTOCOL 6.4, 6.5).</summary>
+public sealed record InputEvent(InputKind Kind, double X = 0, double Y = 0, int Button = 0, bool Down = false, string Code = "")
+{
+    public static InputEvent Move(double x, double y) => new(InputKind.Move, x, y);
+    public static InputEvent Rel(double dx, double dy) => new(InputKind.Relative, dx, dy);
+    public static InputEvent Press(int button, bool down) => new(InputKind.Button, Button: button, Down: down);
+    public static InputEvent Scroll(double dx, double dy) => new(InputKind.Scroll, dx, dy);
+    public static InputEvent Key(string code, bool down) => new(InputKind.Key, Code: code, Down: down);
+
+    public JsonObject ToJson() => Kind switch
+    {
+        InputKind.Move => new() { ["t"] = "input", ["k"] = "move", ["x"] = X, ["y"] = Y },
+        InputKind.Relative => new() { ["t"] = "input", ["k"] = "rel", ["dx"] = X, ["dy"] = Y },
+        InputKind.Button => new() { ["t"] = "input", ["k"] = "button", ["b"] = Button, ["down"] = Down },
+        InputKind.Scroll => new() { ["t"] = "input", ["k"] = "scroll", ["dx"] = X, ["dy"] = Y },
+        _ => new() { ["t"] = "input", ["k"] = "key", ["code"] = Code, ["down"] = Down },
+    };
+
+    public static InputEvent? Parse(JsonObject json)
+    {
+        static double? Num(JsonObject j, string k) => FerryNode.Double(j, k);
+        static bool? Bool(JsonObject j, string k) => j[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
+        switch (FerryNode.Str(json, "k"))
+        {
+            case "move":
+                return Num(json, "x") is { } x && Num(json, "y") is { } y ? Move(Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1)) : null;
+            case "rel":
+                return Num(json, "dx") is { } dx && Num(json, "dy") is { } dy ? Rel(Math.Clamp(dx, -2000, 2000), Math.Clamp(dy, -2000, 2000)) : null;
+            case "button":
+                var b = FerryNode.Long(json, "b");
+                return b is >= 0 and <= 2 && Bool(json, "down") is { } down ? Press((int)b, down) : null;
+            case "scroll":
+                return Scroll(Math.Clamp(Num(json, "dx") ?? 0, -50, 50), Math.Clamp(Num(json, "dy") ?? 0, -50, 50));
+            case "key":
+                var code = FerryNode.Str(json, "code");
+                return code is { Length: <= 32 } && Bool(json, "down") is { } kd ? Key(code, kd) : null;
+            default:
+                return null;
+        }
+    }
+}
+
+public enum ScreenEdge { Left, Right, Top, Bottom }
+
+public static class ScreenEdges
+{
+    public static string Name(this ScreenEdge edge) => edge.ToString().ToLowerInvariant();
+    public static ScreenEdge? Parse(string? text) => text switch
+    {
+        "left" => ScreenEdge.Left, "right" => ScreenEdge.Right, "top" => ScreenEdge.Top, "bottom" => ScreenEdge.Bottom, _ => null,
+    };
+    public static ScreenEdge Opposite(this ScreenEdge edge) => edge switch
+    {
+        ScreenEdge.Left => ScreenEdge.Right, ScreenEdge.Right => ScreenEdge.Left, ScreenEdge.Top => ScreenEdge.Bottom, _ => ScreenEdge.Top,
+    };
+}
+
+/// <summary>Klatka ekranu w JPEG.</summary>
+public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height);
+
+/// <summary>Źródło klatek (Windows: kopia ekranu; testy: obrazek testowy).</summary>
+public interface IScreenSource
+{
+    Task<ScreenFrame> CaptureAsync(int maxWidth);
+}
+
+/// <summary>Wykonuje zdarzenia z drugiego komputera (Windows: SendInput).</summary>
+public interface IInputSink
+{
+    void Apply(InputEvent e, PairedPeer from);
+    /// <summary>Wspólna mysz: kursor wjeżdża przez <paramref name="edge"/>; onLeave — wyjechał z powrotem (pozycja 0…1).</summary>
+    void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave);
+    void EndShared();
+}
+
+/// <summary>Co wolno drugiemu komputerowi na tym (ustawienia „Zezwalaj na…”).</summary>
+public sealed record RemoteAccess(bool View, bool Control, IScreenSource? Source, IInputSink? Sink);
+
+public enum RemoteKind { Screen, Shared }
+
+/// <summary>Kody klawiszy W3C ↔ kody wirtualne Windows (VK). Lista kodów: testvectors/v1.json → keyCodes.</summary>
+public static class KeyMap
+{
+    public static readonly IReadOnlyDictionary<string, ushort> WindowsByCode = Build();
+
+    private static Dictionary<string, ushort> Build()
+    {
+        var map = new Dictionary<string, ushort>();
+        for (char c = 'A'; c <= 'Z'; c++) map[$"Key{c}"] = c;
+        for (int i = 0; i <= 9; i++) { map[$"Digit{i}"] = (ushort)('0' + i); map[$"Numpad{i}"] = (ushort)(0x60 + i); }
+        for (int i = 1; i <= 12; i++) map[$"F{i}"] = (ushort)(0x6F + i);
+        foreach (var (code, vk) in new (string, ushort)[]
+        {
+            ("Enter", 0x0D), ("Escape", 0x1B), ("Backspace", 0x08), ("Tab", 0x09), ("Space", 0x20), ("Minus", 0xBD), ("Equal", 0xBB),
+            ("BracketLeft", 0xDB), ("BracketRight", 0xDD), ("Backslash", 0xDC), ("Semicolon", 0xBA), ("Quote", 0xDE), ("Backquote", 0xC0),
+            ("Comma", 0xBC), ("Period", 0xBE), ("Slash", 0xBF), ("CapsLock", 0x14), ("ShiftLeft", 0xA0), ("ShiftRight", 0xA1),
+            ("ControlLeft", 0xA2), ("ControlRight", 0xA3), ("AltLeft", 0xA4), ("AltRight", 0xA5), ("MetaLeft", 0x5B), ("MetaRight", 0x5C),
+            ("ArrowUp", 0x26), ("ArrowDown", 0x28), ("ArrowLeft", 0x25), ("ArrowRight", 0x27), ("Home", 0x24), ("End", 0x23),
+            ("PageUp", 0x21), ("PageDown", 0x22), ("Delete", 0x2E), ("IntlBackslash", 0xE2), ("NumpadDecimal", 0x6E),
+            ("NumpadEnter", 0x0D), ("NumpadAdd", 0x6B), ("NumpadSubtract", 0x6D), ("NumpadMultiply", 0x6A), ("NumpadDivide", 0x6F),
+        }) map[code] = vk;
+        return map;
+    }
+
+    /// <summary>VK → kod (Enter z klawiatury numerycznej rozpoznawany po fladze „extended”).</summary>
+    public static string? CodeForWindows(ushort vk, bool extended)
+    {
+        if (vk == 0x0D) return extended ? "NumpadEnter" : "Enter";
+        // Ogólne VK modyfikatorów (bez strony) → lewa wersja.
+        if (vk == 0x10) return "ShiftLeft";
+        if (vk == 0x11) return extended ? "ControlRight" : "ControlLeft";
+        if (vk == 0x12) return extended ? "AltRight" : "AltLeft";
+        foreach (var (code, value) in WindowsByCode) if (value == vk && code != "NumpadEnter") return code;
+        return null;
+    }
+
+    /// <summary>Klawisze, które w SendInput potrzebują flagi KEYEVENTF_EXTENDEDKEY.</summary>
+    public static bool IsExtended(string code) => code is "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight" or "Home" or "End"
+        or "PageUp" or "PageDown" or "Delete" or "ControlRight" or "AltRight" or "MetaLeft" or "MetaRight" or "NumpadEnter" or "NumpadDivide";
+
+    public static readonly IReadOnlySet<string> Modifiers = new HashSet<string>
+        { "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight", "CapsLock" };
+
+    /// <summary>Ctrl ↔ Win/⌘ (z Maca ⌘C ma na Windows działać jak Ctrl+C i odwrotnie).</summary>
+    public static string Swapped(string code) => code switch
+    {
+        "ControlLeft" => "MetaLeft", "ControlRight" => "MetaRight", "MetaLeft" => "ControlLeft", "MetaRight" => "ControlRight", _ => code,
+    };
+}

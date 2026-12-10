@@ -39,6 +39,11 @@ public sealed class TestHost : IFerryHost
     public SyncFolder? SyncFolderFor(PairedPeer peer) => SyncFolder;
     public void SyncPoked(PairedPeer peer) => Interlocked.Increment(ref Pokes);
 
+    public RemoteAccess? Access;
+    public readonly ConcurrentQueue<(RemoteKind Kind, bool Active)> Sessions = new();
+    public RemoteAccess? RemoteAccessFor(PairedPeer peer) => Access;
+    public void RemoteSession(PairedPeer peer, RemoteKind kind, bool active) => Sessions.Enqueue((kind, active));
+
     public void Transfer(TransferUpdate update)
     {
         if (update is { Incoming: true, Phase: TransferPhase.Finished, Paths: { } paths }) Finished.Enqueue(paths);
