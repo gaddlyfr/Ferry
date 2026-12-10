@@ -40,7 +40,6 @@ public sealed class FakeScreen : IScreenSource, IInputSink
 
 public sealed class RemoteTests : IDisposable
 {
-    private static int _nextPort = 52800;
     private readonly string _root = Directory.CreateTempSubdirectory("ferry-remote-").FullName;
     private readonly TestHost _hostA = new(), _hostB = new();
     private readonly FakeScreen _screen = new();
@@ -51,8 +50,8 @@ public sealed class RemoteTests : IDisposable
         _a = new FerryNode(new LocalIdentity("aaaa", "PC"), new PeerStore(Path.Combine(_root, "A")), Path.Combine(_root, "A-dl"), _hostA);
         _b = new FerryNode(new LocalIdentity("bbbb", "Mac", "mac"), new PeerStore(Path.Combine(_root, "B")), Path.Combine(_root, "B-dl"), _hostB);
         _hostB.Access = new RemoteAccess(view, control, _screen, _screen);
-        _a.Start(Interlocked.Add(ref _nextPort, 20), 20);
-        _b.Start(_a.Port + 1, 19);
+        _a.Start(0, 1);
+        _b.Start(0, 1);
         var peer = await _a.PairAsync("127.0.0.1", _b.Port);
         for (int i = 0; i < 100 && _b.Store.Get("aaaa") == null; i++) await Task.Delay(20);
         return peer;

@@ -6,7 +6,6 @@ namespace Ferry.Core.Tests;
 /// <summary>Wznawianie przesyłania (PROTOCOL 6.1), obrazki w schowku i zgodność z wersją 1.0.</summary>
 public sealed class ResumeTests : IDisposable
 {
-    private static int _nextPort = 50800;
     private readonly string _root = Directory.CreateTempSubdirectory("ferry-resume-").FullName;
     private readonly TestHost _hostA = new(), _hostB = new();
     private FerryNode _a = null!, _b = null!;
@@ -16,8 +15,8 @@ public sealed class ResumeTests : IDisposable
         _a = new FerryNode(new LocalIdentity("aaaa", "PC A"), new PeerStore(Path.Combine(_root, "A")), Path.Combine(_root, "A-dl"), _hostA);
         _b = new FerryNode(new LocalIdentity("bbbb", "Mac B", "mac") { Caps = bCaps ?? Caps.All }, new PeerStore(Path.Combine(_root, "B")),
             Path.Combine(_root, "B-dl"), _hostB);
-        _a.Start(Interlocked.Add(ref _nextPort, 20), 20);
-        _b.Start(_a.Port + 1, 19);
+        _a.Start(0, 1);
+        _b.Start(0, 1);
         FerryNode.RetryDelays = [TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(200)];
     }
 

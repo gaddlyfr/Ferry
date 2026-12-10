@@ -6,7 +6,6 @@ namespace Ferry.Core.Tests;
 /// <summary>Folder synchronizowany (PROTOCOL 6.3): planer i prawdziwe rundy.</summary>
 public sealed class SyncTests : IDisposable
 {
-    private static int _nextPort = 51800;
     private readonly string _root = Directory.CreateTempSubdirectory("ferry-sync-").FullName;
     private readonly TestHost _hostA = new(), _hostB = new();
     private FerryNode _a = null!, _b = null!;
@@ -35,8 +34,8 @@ public sealed class SyncTests : IDisposable
         _folderB = new SyncFolder(Path.Combine(_root, "SyncB"));
         _hostA.SyncFolder = _folderA;
         _hostB.SyncFolder = _folderB;
-        _a.Start(Interlocked.Add(ref _nextPort, 20), 20);
-        _b.Start(_a.Port + 1, 19);
+        _a.Start(0, 1);
+        _b.Start(0, 1);
         var peer = await _a.PairAsync("127.0.0.1", _b.Port);
         for (int i = 0; i < 100 && _b.Store.Get("aaaa") == null; i++) await Task.Delay(20);
         return peer;

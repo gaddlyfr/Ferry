@@ -73,7 +73,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     public void Start(int preferredPort = DefaultPort, int attempts = 10)
     {
         SocketException? last = null;
-        for (int port = preferredPort; port < preferredPort + attempts; port++)
+        for (int port = preferredPort; port < preferredPort + Math.Max(attempts, 1); port++)
         {
             try
             {
@@ -81,7 +81,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                 listener.Server.DualMode = true;
                 listener.Start();
                 _listener = listener;
-                Port = port;
+                Port = ((IPEndPoint)listener.LocalEndpoint).Port;
                 _ = AcceptLoopAsync(listener);
                 return;
             }

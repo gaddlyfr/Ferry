@@ -56,7 +56,6 @@ public sealed class RecordedScreen : IScreenSource
 
 public sealed class H264Tests : IDisposable
 {
-    private static int _nextPort = 54800;
     private readonly string _root = Directory.CreateTempSubdirectory("ferry-h264-").FullName;
     private readonly TestHost _hostA = new(), _hostB = new();
     private FerryNode _a = null!, _b = null!;
@@ -69,8 +68,8 @@ public sealed class H264Tests : IDisposable
         _b = new FerryNode(new LocalIdentity("bbbb", "Mac", "mac") { Caps = withH264 }, new PeerStore(Path.Combine(_root, "B")),
             Path.Combine(_root, "B-dl"), _hostB);
         _hostB.Access = new RemoteAccess(true, false, source, null);
-        _a.Start(Interlocked.Add(ref _nextPort, 20), 20);
-        _b.Start(_a.Port + 1, 19);
+        _a.Start(0, 1);
+        _b.Start(0, 1);
         var peer = await _a.PairAsync("127.0.0.1", _b.Port);
         for (int i = 0; i < 100 && _b.Store.Get("aaaa") == null; i++) await Task.Delay(20);
         return peer;

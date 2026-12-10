@@ -52,7 +52,6 @@ public sealed class TestHost : IFerryHost
 
 public sealed class LoopbackTests : IDisposable
 {
-    private static int _nextPort = 49800;
     private readonly string _root = Directory.CreateTempSubdirectory("ferry-loop-").FullName;
     private readonly TestHost _hostA = new(), _hostB = new();
     private readonly FerryNode _a, _b;
@@ -61,8 +60,8 @@ public sealed class LoopbackTests : IDisposable
     {
         _a = new FerryNode(new LocalIdentity("aaaa", "PC A"), new PeerStore(Path.Combine(_root, "A")), Path.Combine(_root, "A-dl"), _hostA);
         _b = new FerryNode(new LocalIdentity("bbbb", "Mac B", "mac"), new PeerStore(Path.Combine(_root, "B")), Path.Combine(_root, "B-dl"), _hostB);
-        _a.Start(Interlocked.Add(ref _nextPort, 20), 20);
-        _b.Start(_a.Port + 1, 19);
+        _a.Start(0, 1);
+        _b.Start(0, 1);
     }
 
     public void Dispose()
