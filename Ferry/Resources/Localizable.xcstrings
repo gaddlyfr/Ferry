@@ -1,12 +1,102 @@
 {
   "sourceLanguage": "pl",
   "strings": {
+    "%@ %@ %@ · wspólny fragment: %lld pt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ %3$@ · shared edge: %4$lld pt"
+          }
+        }
+      }
+    },
+    "%@ (gość)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (guest)"
+          }
+        }
+      }
+    },
+    "%@ (główny)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (main)"
+          }
+        }
+      }
+    },
     "%@ chce się połączyć": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ wants to connect"
+          }
+        }
+      }
+    },
+    "%@ i %lld więcej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ and %2$lld more"
+          }
+        }
+      }
+    },
+    "%@ nie pozwala pobierać schowka (ustawienia Ferry).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ doesn't allow fetching its clipboard (Ferry settings)."
+          }
+        }
+      }
+    },
+    "%@ od całego pulpitu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of the whole desktop"
+          }
+        }
+      }
+    },
+    "%@ od ekranu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of the screen"
+          }
+        }
+      }
+    },
+    "%@ od monitora bocznego": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of the side display"
+          }
+        }
+      }
+    },
+    "%@ od monitora głównego": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of the main display"
           }
         }
       }
@@ -31,6 +121,16 @@
         }
       }
     },
+    "%@ wolne": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ free"
+          }
+        }
+      }
+    },
     "%@ — podgląd": {
       "localizations": {
         "en": {
@@ -51,12 +151,94 @@
         }
       }
     },
+    "%@: słaba bateria": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: low battery"
+          }
+        }
+      }
+    },
+    "%lld dni": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld day"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days"
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dni"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dni"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dzień"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld dnia"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld h": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld h"
+          }
+        }
+      }
+    },
     "%lld kl./s": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "%lld fps"
+          }
+        }
+      }
+    },
+    "%lld min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min"
           }
         }
       }
@@ -113,7 +295,28 @@
         }
       }
     },
+    "1 dzień": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 day"
+          }
+        }
+      }
+    },
+    "Adres IP (też Tailscale), np. 192.168.1.20": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP address (Tailscale too), e.g. 192.168.1.20"
+          }
+        }
+      }
+    },
     "Adres IP, np. 192.168.1.20": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -139,6 +342,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Updates"
+          }
+        }
+      }
+    },
+    "Anuluj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "Bez aplikacji — zeskanuj kod aparatem. Telefon musi być w tej samej sieci Wi-Fi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No app needed — scan the code with the camera. The phone must be on the same Wi-Fi."
+          }
+        }
+      }
+    },
+    "Bez układu — jak w starszych wersjach": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No layout — like older versions"
           }
         }
       }
@@ -169,6 +402,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The other computer is not responding."
+          }
+        }
+      }
+    },
+    "Brak połączenia z siecią — podłącz Maca do Wi-Fi albo kabla.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No network — connect the Mac to Wi-Fi or a cable."
           }
         }
       }
@@ -213,6 +456,16 @@
         }
       }
     },
+    "Cała krawędź pulpitu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole desktop edge"
+          }
+        }
+      }
+    },
     "Czekam na pierwszą synchronizację…": {
       "localizations": {
         "en": {
@@ -233,12 +486,32 @@
         }
       }
     },
+    "Do pobrania na telefon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For the phone to download"
+          }
+        }
+      }
+    },
     "Do: %@ · %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "To: %@ · %@"
+          }
+        }
+      }
+    },
+    "Dodaj…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add…"
           }
         }
       }
@@ -343,12 +616,42 @@
         }
       }
     },
+    "Drugi komputer nie przyjmuje teraz plików od gości (tryb gościa wyłączony).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer isn't accepting files from guests right now (guest mode off)."
+          }
+        }
+      }
+    },
     "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The other computer no longer knows this device — pair it again."
+          }
+        }
+      }
+    },
+    "Ekran": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display"
+          }
+        }
+      }
+    },
+    "Ekran %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display %lld"
           }
         }
       }
@@ -423,6 +726,36 @@
         }
       }
     },
+    "Główny": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main"
+          }
+        }
+      }
+    },
+    "Historia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History"
+          }
+        }
+      }
+    },
+    "Historia przesyłania": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer history"
+          }
+        }
+      }
+    },
     "Historia schowka": {
       "localizations": {
         "en": {
@@ -459,6 +792,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Image quality"
+          }
+        }
+      }
+    },
+    "Jeszcze %lld min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min left"
+          }
+        }
+      }
+    },
+    "Jeszcze nic nie przesłano": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing transferred yet"
           }
         }
       }
@@ -513,6 +866,16 @@
         }
       }
     },
+    "Kopiuj adres": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy address"
+          }
+        }
+      }
+    },
     "Kursor wyjeżdża przez krawędź": {
       "localizations": {
         "en": {
@@ -539,6 +902,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Less"
+          }
+        }
+      }
+    },
+    "Monitor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display"
           }
         }
       }
@@ -583,6 +956,26 @@
         }
       }
     },
+    "Na stronie w telefonie wybierz „Wyślij pliki” — trafią do Pobrane/Ferry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the phone page choose “Send files” — they go to Downloads/Ferry."
+          }
+        }
+      }
+    },
+    "Nad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Above"
+          }
+        }
+      }
+    },
     "Nagrywanie ekranu (do podglądu)": {
       "localizations": {
         "en": {
@@ -623,6 +1016,16 @@
         }
       }
     },
+    "Nie udało się otworzyć portu dla telefonu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open a port for the phone."
+          }
+        }
+      }
+    },
     "Nie udało się podmienić aplikacji: %@": {
       "localizations": {
         "en": {
@@ -643,12 +1046,32 @@
         }
       }
     },
+    "Nie wiem, z którego komputera wkleić": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't know which computer to paste from"
+          }
+        }
+      }
+    },
     "Niedozwolona nazwa pliku.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "File name not allowed."
+          }
+        }
+      }
+    },
+    "Niesparowane komputery w tej sieci mogą przez 10 minut wysłać Ci pliki": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpaired computers on this network can send you files for 10 minutes"
           }
         }
       }
@@ -709,6 +1132,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Receiving"
+          }
+        }
+      }
+    },
+    "Odebrane z telefonu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received from the phone"
+          }
+        }
+      }
+    },
+    "Odebrano z telefonu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received from the phone"
           }
         }
       }
@@ -834,6 +1277,7 @@
       }
     },
     "Paruj": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -863,6 +1307,16 @@
         }
       }
     },
+    "Pliki do pobrania na telefon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files for the phone to download"
+          }
+        }
+      }
+    },
     "Pliki trafiają do: %@": {
       "localizations": {
         "en": {
@@ -879,6 +1333,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "The file no longer exists."
+          }
+        }
+      }
+    },
+    "Po adresie · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By address · %@"
+          }
+        }
+      }
+    },
+    "Po lewej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left"
+          }
+        }
+      }
+    },
+    "Po prawej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right"
           }
         }
       }
@@ -913,6 +1397,16 @@
         }
       }
     },
+    "Pobierz schowek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetch clipboard"
+          }
+        }
+      }
+    },
     "Pobierze nową wersję, podmieni aplikację i uruchomi ją ponownie": {
       "localizations": {
         "en": {
@@ -923,12 +1417,42 @@
         }
       }
     },
+    "Pobrane/Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads/Ferry"
+          }
+        }
+      }
+    },
+    "Pod": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Below"
+          }
+        }
+      }
+    },
     "Podpis aplikacji w paczce jest nieprawidłowy.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The app signature in the package is invalid."
+          }
+        }
+      }
+    },
+    "Pokazuj stan tego Maca sparowanym komputerom (bateria, procesor, pamięć, dysk)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show this Mac's status to paired computers (battery, CPU, memory, disk)"
           }
         }
       }
@@ -1003,12 +1527,32 @@
         }
       }
     },
+    "Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let paired computers fetch this Mac's clipboard (their ⌃⌥V / Ctrl+Alt+V)"
+          }
+        }
+      }
+    },
     "Pozwól sterować myszą i klawiaturą": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Allow control with mouse and keyboard"
+          }
+        }
+      }
+    },
+    "Połącz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
           }
         }
       }
@@ -1063,6 +1607,36 @@
         }
       }
     },
+    "Przeciągnij drugi komputer tam, gdzie stoi względem monitorów. Kursor przejdzie tylko przez wspólny fragment krawędzi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the other computer to where it stands relative to your displays. The pointer crosses only through the shared part of the edge."
+          }
+        }
+      }
+    },
+    "Przeciągnij tu pliki albo kliknij „Dodaj…” — pojawią się na stronie w telefonie.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop files here or click “Add…” — they appear on the phone page."
+          }
+        }
+      }
+    },
+    "Przeciągnięte pliki zapisane": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dragged files saved"
+          }
+        }
+      }
+    },
     "Przesuń kursor za krawędź ekranu Maca — mysz i klawiatura zaczną sterować drugim komputerem. Powrót: wyjedź kursorem z powrotem albo ⌃⌥⎋. Drugi komputer musi pozwalać na sterowanie.": {
       "localizations": {
         "en": {
@@ -1083,12 +1657,32 @@
         }
       }
     },
+    "Przyjmij od gościa (10 min)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept from a guest (10 min)"
+          }
+        }
+      }
+    },
     "Rozdzielczość": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Resolution"
+          }
+        }
+      }
+    },
+    "Schowek drugiego komputera jest pusty.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer's clipboard is empty."
           }
         }
       }
@@ -1124,12 +1718,42 @@
         }
       }
     },
+    "Schowek z: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard from: %@"
+          }
+        }
+      }
+    },
+    "Sieć": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network"
+          }
+        }
+      }
+    },
     "Skrót ⌃⌥F wysyła pliki zaznaczone w Finderze": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "⌃⌥F sends the files selected in Finder"
+          }
+        }
+      }
+    },
+    "Skrót ⌃⌥V wkleja schowek drugiego komputera": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌃⌥V pastes the other computer's clipboard"
           }
         }
       }
@@ -1264,12 +1888,32 @@
         }
       }
     },
+    "Ta funkcja wymaga sparowania.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This feature requires pairing."
+          }
+        }
+      }
+    },
     "Tak widzą ten Mac inne komputery. Nowa nazwa działa po ponownym uruchomieniu Ferry.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "This is how other computers see this Mac. A new name takes effect after restarting Ferry."
+          }
+        }
+      }
+    },
+    "Telefon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phone"
           }
         }
       }
@@ -1284,12 +1928,112 @@
         }
       }
     },
+    "Ten komputer przyjmuje teraz pliki od gości — bez parowania": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This computer accepts files from guests right now — no pairing needed"
+          }
+        }
+      }
+    },
+    "To urządzenie nie jest już sparowane.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device is no longer paired."
+          }
+        }
+      }
+    },
     "To urządzenie nie jest sparowane.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "This device isn't paired."
+          }
+        }
+      }
+    },
+    "Tryb gościa: każdy w tej sieci może wysłać Ci pliki": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guest mode: anyone on this network can send you files"
+          }
+        }
+      }
+    },
+    "Tu pojawią się wysłane i odebrane pliki.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent and received files will appear here."
+          }
+        }
+      }
+    },
+    "Tych plików już nie ma.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These files no longer exist."
+          }
+        }
+      }
+    },
+    "Udostępnij": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        }
+      }
+    },
+    "Układ ekranów": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display arrangement"
+          }
+        }
+      }
+    },
+    "Układ ekranów — %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display arrangement — %@"
+          }
+        }
+      }
+    },
+    "Układ ekranów: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display arrangement: %@"
+          }
+        }
+      }
+    },
+    "Układ ekranów…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display arrangement…"
           }
         }
       }
@@ -1354,6 +2098,98 @@
         }
       }
     },
+    "Ustaw…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up…"
+          }
+        }
+      }
+    },
+    "Usuń stały adres (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove fixed address (%@)"
+          }
+        }
+      }
+    },
+    "Usuń z listy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from list"
+          }
+        }
+      }
+    },
+    "W kolejce do: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued for: %@"
+          }
+        }
+      }
+    },
+    "W kolejce: %lld plików · wyślę, gdy będzie w sieci": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Queued: %lld file · will send when online"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Queued: %lld files · will send when online"
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "W kolejce: %lld pliki · wyślę, gdy będzie w sieci"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "W kolejce: %lld plików · wyślę, gdy będzie w sieci"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "W kolejce: %lld plik · wyślę, gdy będzie w sieci"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "W kolejce: %lld pliku · wyślę, gdy będzie w sieci"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "W paczce nie ma aplikacji.": {
       "localizations": {
         "en": {
@@ -1370,6 +2206,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nearby · not paired"
+          }
+        }
+      }
+    },
+    "W pobliżu · przyjmuje pliki od gości": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nearby · accepts files from guests"
           }
         }
       }
@@ -1485,11 +2331,22 @@
       }
     },
     "Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”.": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Sending from Finder: drag files onto the Ferry menu bar icon, press ⌃⌥F, or right-click → Services → “Wyślij przez Ferry”."
+          }
+        }
+      }
+    },
+    "Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”. ⌃⌥V wkleja schowek komputera ze wspólnej myszy albo jedynego w sieci (wklejanie wymaga zgody „Dostępność”).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending from Finder: drag files onto the Ferry icon in the menu bar, press ⌃⌥F, or right-click → Services → “Send with Ferry”. ⌃⌥V pastes the clipboard of the shared-mouse computer or the only one online (pasting needs the Accessibility permission)."
           }
         }
       }
@@ -1501,6 +2358,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sending from Finder: select files → right-click → Services → “Wyślij przez Ferry”."
+          }
+        }
+      }
+    },
+    "Wysłane i odebrane pliki": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent and received files"
+          }
+        }
+      }
+    },
+    "Wysłano %@ · odebrano %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent %1$@ · received %2$@"
+          }
+        }
+      }
+    },
+    "Wyłącz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off"
           }
         }
       }
@@ -1565,12 +2452,32 @@
         }
       }
     },
+    "Wyślij ponownie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send again"
+          }
+        }
+      }
+    },
     "Wyślij schowek": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Send clipboard"
+          }
+        }
+      }
+    },
+    "Wyślę, gdy komputer pojawi się w sieci.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will send when the computer comes online."
           }
         }
       }
@@ -1645,6 +2552,16 @@
         }
       }
     },
+    "Zapisz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
     "Zapomnij": {
       "localizations": {
         "en": {
@@ -1685,6 +2602,16 @@
         }
       }
     },
+    "Zostało %lld%% — podłącz ładowarkę.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%% left — plug in the charger."
+          }
+        }
+      }
+    },
     "Zsynchronizowano %@": {
       "localizations": {
         "en": {
@@ -1701,6 +2628,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "bottom"
+          }
+        }
+      }
+    },
+    "ekranu głównego": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the main display"
           }
         }
       }
@@ -1735,12 +2672,62 @@
         }
       }
     },
+    "nad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "above"
+          }
+        }
+      }
+    },
+    "po lewej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "left of"
+          }
+        }
+      }
+    },
+    "po prawej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "right of"
+          }
+        }
+      }
+    },
+    "pod": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "below"
+          }
+        }
+      }
+    },
     "prawą": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "right"
+          }
+        }
+      }
+    },
+    "tego monitora": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this display"
           }
         }
       }
@@ -1791,6 +2778,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No paired computer is on the network right now."
+          }
+        }
+      }
+    },
+    "⌃⌥V działa, gdy w sieci jest jeden sparowany komputer albo wybrano wspólną mysz.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌃⌥V works when one paired computer is online or a shared mouse is set up."
           }
         }
       }

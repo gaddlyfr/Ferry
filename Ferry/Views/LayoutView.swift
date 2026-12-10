@@ -123,7 +123,7 @@ struct LayoutView: View {
             ForEach(Array(ordered.enumerated()), id: \.element) { index, monitor in
                 let r = rect(monitor, t)
                 VStack(spacing: 2) {
-                    Text("\(index + 1)").font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(verbatim: "\(index + 1)").font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                     Text(monitor == main ? "Główny" : "Monitor").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     Text(verbatim: "\(monitor.w)×\(monitor.h)").font(.caption2).foregroundStyle(Theme.Colors.textSecondary.opacity(0.7))
                 }
