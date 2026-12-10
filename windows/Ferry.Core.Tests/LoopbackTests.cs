@@ -248,3 +248,43 @@ public sealed class StatusTests : IDisposable
         Assert.Null((await _a.GetStatusAsync(peer, "127.0.0.1", _b.Port)).Battery);
     }
 }
+
+public sealed class ClipGetTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("ferry-clipget-").FullName;
+    private readonly FerryNode _a, _b;
+
+    public ClipGetTests()
+    {
+        _a = new FerryNode(new LocalIdentity("aaaa", "PC A"), new PeerStore(Path.Combine(_root, "A")), Path.Combine(_root, "A-dl"), new TestHost());
+        _b = new FerryNode(new LocalIdentity("bbbb", "PC B"), new PeerStore(Path.Combine(_root, "B")), Path.Combine(_root, "B-dl"), new TestHost());
+        _a.Start(0, 1);
+        _b.Start(0, 1);
+    }
+
+    public void Dispose()
+    {
+        _a.Dispose();
+        _b.Dispose();
+        try { Directory.Delete(_root, true); } catch { }
+    }
+
+    [Fact]
+    public async Task PullsTextAndImageAndReportsEmptyOrDisabled()
+    {
+        var peer = await _a.PairAsync("127.0.0.1", _b.Port);
+        for (int i = 0; i < 100 && _b.Store.Get("aaaa") == null; i++) await Task.Delay(20);
+        var e = await Assert.ThrowsAsync<FerryException>(() => _a.GetClipboardAsync(peer, "127.0.0.1", _b.Port));
+        Assert.Equal("disabled", e.Code);
+        ClipboardContent? current = null;
+        _b.ClipboardProvider = () => current;
+        e = await Assert.ThrowsAsync<FerryException>(() => _a.GetClipboardAsync(peer, "127.0.0.1", _b.Port));
+        Assert.Equal("empty", e.Code);
+        current = ClipboardContent.FromText("zażółć gęślą jaźń");
+        Assert.Equal("zażółć gęślą jaźń", (await _a.GetClipboardAsync(peer, "127.0.0.1", _b.Port)).Text);
+        var png = new byte[600_000]; // więcej niż jeden kawałek
+        Random.Shared.NextBytes(png);
+        current = ClipboardContent.FromImage(png);
+        Assert.Equal(png, (await _a.GetClipboardAsync(peer, "127.0.0.1", _b.Port)).Png);
+    }
+}

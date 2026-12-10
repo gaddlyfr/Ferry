@@ -177,3 +177,9 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Klient: `{"t":"status"}` → serwer `{"t":"status","battery":0.82,"charging":true,"cpu":0.12,"ram":0.61,"diskFree":123456789,"diskTotal":512000000000,"uptime":86400}` albo `error` `disabled` (udostępnianie stanu wyłączone).
 - `battery` 0…1 — brak pola = komputer bez baterii. `cpu` (zajętość procesora z ostatnich sekund) i `ram` (zajęta pamięć) 0…1. `diskFree`/`diskTotal` w bajtach (dysk systemowy). `uptime` w sekundach od uruchomienia.
 - Rozmowa trwa dalej (klient może zapytać ponownie) — kończy `bye`.
+
+### 7.2 Schowek na żądanie (`clip-get`)
+
+- Klient: `{"t":"clip-get"}` → serwer odsyła swój schowek tak, jakby go wysyłał: `{"t":"clip","text":"…"}` albo `clip-image` + kawałki `0x02` + `clip-image-end` (obrazek tylko, gdy obie strony mają `clip-image`).
+- Albo `error`: `disabled` (pobieranie schowka wyłączone), `empty` (schowek pusty), `too-big`.
+- Działa niezależnie od „Wspólnego schowka” — to jednorazowe pobranie na prośbę użytkownika klienta (skrót ⌃⌥V / Ctrl+Alt+V). Rozmowa trwa dalej, kończy `bye`.

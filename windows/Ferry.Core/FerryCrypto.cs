@@ -127,6 +127,8 @@ public sealed class FerryException(FerryError error, string? code = null, string
         "busy" => "Drugi komputer jest zajęty innym parowaniem.",
         "version" => "Drugi komputer ma niezgodną wersję Ferry.",
         "unknown-device" => "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.",
+        "empty" => "Schowek drugiego komputera jest pusty.",
+        "unsupported" => "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.",
         _ => $"Błąd drugiego komputera: {code}",
     };
 }
