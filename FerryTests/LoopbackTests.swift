@@ -35,6 +35,11 @@ final class TestDelegate: FerryNodeDelegate {
 
     func nodeAcceptsFiles(_ node: FerryNode) -> Bool { filesEnabled }
 
+    var syncFolder: SyncFolder?
+    var pokes = 0
+    func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder? { syncFolder }
+    func node(_ node: FerryNode, syncPokedBy peer: PairedPeer) { pokes += 1 }
+
     func node(_ node: FerryNode, transfer: TransferUpdate) {
         switch transfer.phase {
         case let .finished(urls) where transfer.direction == .incoming: finished.append(urls)

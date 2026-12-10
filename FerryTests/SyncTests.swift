@@ -1,0 +1,143 @@
+import XCTest
+@testable import Ferry
+
+/// Folder synchronizowany (PROTOCOL 6.3): planer i prawdziwe rundy między dwoma węzłami.
+final class SyncTests: XCTestCase {
+    override func setUp() {
+        Trash.move = { try? FileManager.default.removeItem(at: $0) } // testy nie zostawiają nic w Koszu
+    }
+
+    func testPlannerCases() {
+        let base = ["same": "1", "delL": "1", "delR": "1", "chgL": "1", "chgR": "1", "both": "1"]
+        let local = ["same": "1", "newL": "x", "delR": "1", "chgL": "2", "chgR": "1", "both": "2", "dupe": "9"]
+        let remote = ["same": "1", "newR": "y", "delL": "1", "chgL": "1", "chgR": "3", "both": "3", "dupe": "9"]
+        let plan = SyncPlanner.plan(local: local, remote: remote, base: base)
+        XCTAssertEqual(Set(plan), [
+            .push("newL"), .pull("newR"),
+            .deleteLocal("delR"), .deleteRemote("delL"),
+            .push("chgL"), .pull("chgR"), .conflict("both"),
+        ])
+        XCTAssertEqual(SyncPlanner.base(local: ["a": "1", "b": "2"], remote: ["a": "1", "b": "3"]), ["a": "1"])
+        XCTAssertEqual(SyncPlanner.conflictName("Dokumenty/raport.pdf", device: "PC Ani"), "Dokumenty/raport (konflikt PC Ani).pdf")
+        XCTAssertEqual(SyncPlanner.conflictName("notatki", device: "Mac"), "notatki (konflikt Mac)")
+    }
+
+    func testFolderRejectsUnsafePaths() {
+        let folder = SyncFolder(root: URL(fileURLWithPath: "/tmp/x"))
+        XCTAssertNil(folder.url(for: "../etc/passwd"))
+        XCTAssertNil(folder.url(for: ".ukryty"))
+        XCTAssertNil(folder.url(for: "a/~$tymczasowy.docx"))
+        XCTAssertNotNil(folder.url(for: "a/b.txt"))
+    }
+
+    private var root: URL!
+    private var a: FerryNode!
+    private var b: FerryNode!
+    private var delegateA: TestDelegate!
+    private var delegateB: TestDelegate!
+    private var folderA: SyncFolder!
+    private var folderB: SyncFolder!
+    private static var nextPort: UInt16 = 52800
+
+    @MainActor
+    private func makeNodes() async throws -> PairedPeer {
+        root = FileManager.default.temporaryDirectory.appending(path: "ferry-sync-\(UUID().uuidString)")
+        a = FerryNode(identity: LocalIdentity(id: "aaaa", name: "Mac"), store: PeerStore(directory: root.appending(path: "A")),
+                      downloads: root.appending(path: "A-dl"))
+        b = FerryNode(identity: LocalIdentity(id: "bbbb", name: "PC", platform: "windows"),
+                      store: PeerStore(directory: root.appending(path: "B")), downloads: root.appending(path: "B-dl"))
+        delegateA = TestDelegate()
+        delegateB = TestDelegate()
+        folderA = SyncFolder(root: root.appending(path: "SyncA"))
+        folderB = SyncFolder(root: root.appending(path: "SyncB"))
+        delegateA.syncFolder = folderA
+        delegateB.syncFolder = folderB
+        a.delegate = delegateA
+        b.delegate = delegateB
+        try a.start(preferredPort: Self.nextPort, attempts: 20)
+        try b.start(preferredPort: a.port + 1, attempts: 20)
+        Self.nextPort = b.port + 1
+        let peer = try await a.pair(host: "127.0.0.1", port: b.port)
+        for _ in 0..<100 where b.store.peer("aaaa") == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        return peer
+    }
+
+    override func tearDownWithError() throws {
+        a?.stop()
+        b?.stop()
+        if let root { try? FileManager.default.removeItem(at: root) }
+    }
+
+    private func write(_ text: String, _ path: String, in folder: SyncFolder) throws {
+        let url = folder.root.appending(path: path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+
+    private func read(_ path: String, in folder: SyncFolder) -> String? {
+        (try? Data(contentsOf: folder.root.appending(path: path))).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @MainActor
+    func testRoundsAddChangeDeleteAndConflict() async throws {
+        let peerB = try await makeNodes()
+        try write("z Maca", "mac.txt", in: folderA)
+        try write("z PC", "Folder/pc.txt", in: folderB)
+        let big = String(repeating: "x", count: 600 * 1024)
+        try write(big, "duzy.txt", in: folderB)
+
+        // 1. Dodane po obu stronach.
+        var (base, report) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: [:])
+        XCTAssertEqual(read("Folder/pc.txt", in: folderA), "z PC")
+        XCTAssertEqual(read("duzy.txt", in: folderA), big)
+        XCTAssertEqual(read("mac.txt", in: folderB), "z Maca")
+        XCTAssertEqual(report.pulled, 2)
+        XCTAssertEqual(report.pushed, 1)
+        XCTAssertEqual(base.count, 3)
+        XCTAssertEqual(folderA.scan()["Folder/pc.txt"]?.mtime ?? 0, folderB.scan()["Folder/pc.txt"]?.mtime ?? 1, accuracy: 0.01,
+                       "Czas modyfikacji zachowany")
+
+        // 2. Zmiana po stronie PC, usunięcie po stronie Maca.
+        try write("zmienione na PC", "mac.txt", in: folderB)
+        folderA.delete("Folder/pc.txt")
+        (base, report) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base)
+        XCTAssertEqual(read("mac.txt", in: folderA), "zmienione na PC")
+        XCTAssertNil(read("Folder/pc.txt", in: folderB), "Usunięte też na PC")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folderB.root.appending(path: "Folder").path), "Pusty folder znika")
+
+        // 3. Konflikt: zmiana po obu stronach.
+        try write("wersja Maca", "mac.txt", in: folderA)
+        try write("wersja PC", "mac.txt", in: folderB)
+        (base, report) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base)
+        XCTAssertEqual(report.conflicts, 1)
+        XCTAssertEqual(read("mac.txt", in: folderA), "wersja PC")
+        XCTAssertEqual(read("mac (konflikt Mac).txt", in: folderA), "wersja Maca")
+        XCTAssertEqual(read("mac (konflikt Mac).txt", in: folderB), "wersja Maca")
+        XCTAssertEqual(Set(folderA.scan().keys), Set(folderB.scan().keys))
+
+        // 4. Nic się nie zmieniło — pusta runda.
+        (_, report) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base)
+        XCTAssertTrue(report.isEmpty)
+    }
+
+    @MainActor
+    func testDisabledOnOtherSide() async throws {
+        let peerB = try await makeNodes()
+        delegateB.syncFolder = nil
+        do {
+            _ = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: [:])
+            XCTFail("Druga strona nie wybrała synchronizacji")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
+        }
+    }
+
+    @MainActor
+    func testPoke() async throws {
+        let peerB = try await makeNodes()
+        let peerA = try XCTUnwrap(b.store.peer("aaaa"))
+        try await b.pokeSync(peerA, host: "127.0.0.1", port: a.port)
+        XCTAssertEqual(delegateA.pokes, 1)
+        _ = peerB
+    }
+}

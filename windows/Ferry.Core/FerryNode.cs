@@ -32,6 +32,10 @@ public interface IFerryHost
     /// <summary>Zwraca false, gdy „Wspólny schowek” jest wyłączony.</summary>
     bool ReceivedClipboard(ClipboardContent content, PairedPeer from);
     bool AcceptsFiles { get; }
+    /// <summary>Folder synchronizowany z tym urządzeniem; null = synchronizacja z nim wyłączona.</summary>
+    SyncFolder? SyncFolderFor(PairedPeer peer);
+    /// <summary>Druga strona zmieniła coś w swoim folderze — prowadzący powinien zsynchronizować.</summary>
+    void SyncPoked(PairedPeer peer);
     void Transfer(TransferUpdate update);
 }
 
@@ -511,8 +515,8 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
 
     // ------------------------------------------------------------------ pomocnicze
 
-    private static JsonObject Ok() => new() { ["t"] = "ok" };
-    private static JsonObject Error(string code) => new() { ["t"] = "error", ["code"] = code };
+    internal static JsonObject Ok() => new() { ["t"] = "ok" };
+    internal static JsonObject Error(string code) => new() { ["t"] = "error", ["code"] = code };
 
     internal static string? Str(JsonObject json, string key) =>
         json[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;

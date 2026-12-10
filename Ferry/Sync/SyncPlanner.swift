@@ -1,0 +1,77 @@
+import Foundation
+
+/// Plik w folderze synchronizowanym (PROTOCOL 6.3).
+struct SyncEntry: Equatable, Sendable {
+    var path: String
+    var size: Int64
+    /// Sekundy od 1970.
+    var mtime: Double
+    var sha256: String
+
+    var json: [String: Any] { ["path": path, "size": size, "mtime": mtime, "sha256": sha256] }
+
+    init(path: String, size: Int64, mtime: Double, sha256: String) {
+        self.path = path
+        self.size = size
+        self.mtime = mtime
+        self.sha256 = sha256
+    }
+
+    init?(json: [String: Any]) {
+        guard let path = json["path"] as? String, let hash = json["sha256"] as? String,
+              let size = (json["size"] as? NSNumber)?.int64Value else { return nil }
+        self.init(path: path, size: size, mtime: (json["mtime"] as? NSNumber)?.doubleValue ?? 0, sha256: hash.lowercased())
+    }
+}
+
+enum SyncAction: Hashable, Sendable {
+    case pull(String)
+    case push(String)
+    case deleteLocal(String)
+    case deleteRemote(String)
+    /// Obie strony zmieniły plik: lokalny zostaje jako kopia konfliktu (i jest wysyłany), zdalny jest pobierany.
+    case conflict(String)
+
+    var path: String {
+        switch self {
+        case let .pull(p), let .push(p), let .deleteLocal(p), let .deleteRemote(p), let .conflict(p): p
+        }
+    }
+}
+
+/// Porównanie trzech stanów: lokalny (L), zdalny (R) i baza po ostatniej synchronizacji (B) — PROTOCOL 6.3.
+enum SyncPlanner {
+    static func plan(local: [String: String], remote: [String: String], base: [String: String]) -> [SyncAction] {
+        var actions: [SyncAction] = []
+        for path in Set(local.keys).union(remote.keys).sorted() {
+            let l = local[path], r = remote[path], b = base[path]
+            switch (l, r) {
+            case let (l?, r?) where l == r:
+                continue
+            case let (l?, nil):
+                actions.append(l == b ? .deleteLocal(path) : .push(path))
+            case let (nil, r?):
+                actions.append(r == b ? .deleteRemote(path) : .pull(path))
+            case let (l?, r?):
+                if l == b { actions.append(.pull(path)) } else if r == b { actions.append(.push(path)) } else { actions.append(.conflict(path)) }
+            case (nil, nil):
+                continue
+            }
+        }
+        return actions
+    }
+
+    /// Nowa baza: ścieżki, które po synchronizacji są takie same po obu stronach.
+    static func base(local: [String: String], remote: [String: String]) -> [String: String] {
+        local.filter { remote[$0.key] == $0.value }
+    }
+
+    /// „raport.pdf” → „raport (konflikt PC).pdf”.
+    static func conflictName(_ path: String, device: String) -> String {
+        var parts = path.split(separator: "/").map(String.init)
+        let (stem, ext) = FileNames.split(parts.removeLast())
+        let safe = FileNames.sanitize(device).replacingOccurrences(of: "/", with: " ")
+        parts.append("\(stem) (konflikt \(safe))\(ext)")
+        return parts.joined(separator: "/")
+    }
+}

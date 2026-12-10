@@ -121,6 +121,65 @@ final class InteropTests: XCTestCase {
     }
 
     @MainActor
+    func testSyncBothWaysAndImageAndResume() async throws {
+        Trash.move = { try? FileManager.default.removeItem(at: $0) }
+        FerryNode.retryDelays = [0.2, 0.2, 0.2]
+        let winSync = root.appending(path: "win-sync")
+        let macSync = SyncFolder(root: root.appending(path: "mac-sync"))
+        try FileManager.default.createDirectory(at: winSync.appending(path: "Dok"), withIntermediateDirectories: true)
+        try Data("z Windowsa".utf8).write(to: winSync.appending(path: "Dok/win.txt"))
+        try FileManager.default.createDirectory(at: macSync.root, withIntermediateDirectories: true)
+        try Data("z Maca".utf8).write(to: macSync.root.appending(path: "mac.txt"))
+        delegate.syncFolder = macSync
+
+        // Windows nasłuchuje z folderem synchronizowanym; Mac paruje i prowadzi rundę.
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: dotnet)
+        process.arguments = [cli!, "--data", root.appending(path: "win3").path, "--name", "PC (sync)", "--yes", "--sync", winSync.path,
+                             "serve", "49800", "--no-discovery"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        let output = OutputBuffer()
+        pipe.fileHandleForReading.readabilityHandler = { output.append($0.availableData) }
+        try process.run()
+        processes.append(process)
+        try await waitFor(output, "READY ")
+        let winPort = UInt16(output.text.split(separator: "\n").first { $0.hasPrefix("READY ") }!.split(separator: " ")[1])!
+        let winPeer = try await node.pair(host: "127.0.0.1", port: winPort)
+
+        var (base, _) = try await node.syncRound(with: winPeer, host: "127.0.0.1", port: winPort, folder: macSync, base: [:])
+        XCTAssertEqual(try String(contentsOf: macSync.root.appending(path: "Dok/win.txt"), encoding: .utf8), "z Windowsa")
+        XCTAssertEqual(try String(contentsOf: winSync.appending(path: "mac.txt"), encoding: .utf8), "z Maca")
+        XCTAssertEqual(base.count, 2)
+
+        // Usunięcie po stronie Windows dociera na Maca.
+        try FileManager.default.removeItem(at: winSync.appending(path: "Dok/win.txt"))
+        (base, _) = try await node.syncRound(with: winPeer, host: "127.0.0.1", port: winPort, folder: macSync, base: base)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: macSync.root.appending(path: "Dok/win.txt").path))
+
+        // Obrazek w schowku Mac → Windows.
+        let png = Data((0..<(400 * 1024)).map { UInt8($0 % 233) })
+        try await node.sendClipboard(.image(png), to: winPeer, host: "127.0.0.1", port: winPort)
+        try await waitFor(output, "CLIPIMAGE Mac (test) \(png.count) \(FerryCrypto.sha256Hex(png))")
+
+        // Wznawianie Mac → Windows: zerwanie po 512 KiB.
+        let big = Data((0..<(2 * 1024 * 1024)).map { UInt8(($0 * 13) % 256) })
+        let bigFile = root.appending(path: "wideo.bin")
+        try big.write(to: bigFile)
+        node.testDropAfterBytes = 512 * 1024
+        try await node.sendFiles([bigFile], to: winPeer, host: "127.0.0.1", port: winPort)
+        XCTAssertEqual(try Data(contentsOf: root.appending(path: "win3/dl/wideo.bin")), big)
+        XCTAssertLessThan(node.testBytesOnWire, Int64(big.count) + 400 * 1024, "Windows wznowił od miejsca przerwania")
+
+        // Windows prowadzi rundę (polecenie sync), Mac odpowiada.
+        try Data("nowy z Windowsa".utf8).write(to: winSync.appending(path: "drugi.txt"))
+        let macPeerID = "mac-test"
+        let syncOutput = try await run(["sync", "127.0.0.1", "\(node.port)", macPeerID, winSync.path], data: "win3")
+        XCTAssertTrue(syncOutput.contains("SYNC OK"), syncOutput)
+        XCTAssertEqual(try String(contentsOf: macSync.root.appending(path: "drugi.txt"), encoding: .utf8), "nowy z Windowsa")
+    }
+
+    @MainActor
     func testMacPairsWithWindows() async throws {
         let (winPort, output) = try serve(data: "win2", port: 49700)
         let peer = try await node.pair(host: "127.0.0.1", port: winPort)

@@ -38,6 +38,10 @@ protocol FerryNodeDelegate: AnyObject {
     /// Zwraca false, gdy „Wspólny schowek” jest wyłączony.
     func node(_ node: FerryNode, receivedClipboard content: ClipboardContent, from peer: PairedPeer) -> Bool
     func nodeAcceptsFiles(_ node: FerryNode) -> Bool
+    /// Folder synchronizowany z tym urządzeniem; nil = synchronizacja z nim wyłączona.
+    func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder?
+    /// Druga strona zmieniła coś w swoim folderze — prowadzący powinien zsynchronizować.
+    func node(_ node: FerryNode, syncPokedBy peer: PairedPeer)
     func node(_ node: FerryNode, transfer: TransferUpdate)
 }
 
@@ -342,7 +346,7 @@ final class FerryNode: @unchecked Sendable {
 
     // MARK: Klient (sparowany)
 
-    private func openSession(to peer: PairedPeer, host: String, port: UInt16) async throws -> Session {
+    func openSession(to peer: PairedPeer, host: String, port: UInt16) async throws -> Session {
         let channel = try await FrameChannel.connect(host: host, port: port)
         channel.setTimeout(10)
         do {

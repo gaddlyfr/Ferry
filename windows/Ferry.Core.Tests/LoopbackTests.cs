@@ -34,6 +34,11 @@ public sealed class TestHost : IFerryHost
 
     public bool AcceptsFiles => FilesEnabled;
 
+    public SyncFolder? SyncFolder;
+    public int Pokes;
+    public SyncFolder? SyncFolderFor(PairedPeer peer) => SyncFolder;
+    public void SyncPoked(PairedPeer peer) => Interlocked.Increment(ref Pokes);
+
     public void Transfer(TransferUpdate update)
     {
         if (update is { Incoming: true, Phase: TransferPhase.Finished, Paths: { } paths }) Finished.Enqueue(paths);

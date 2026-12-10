@@ -8,7 +8,9 @@ using Ferry.Core;
 //   pair <host> [port]              paruje
 //   clip <host> <port> <id> <tekst> wysyła tekst do sparowanego urządzenia
 //   send <host> <port> <id> <pliki…> wysyła pliki/foldery
+//   sync <host> <port> <id> <folder> jedna runda synchronizacji (prowadzi ten komputer)
 //   peers                           sparowane urządzenia
+//   serve --sync <folder>           zgoda na synchronizację z każdym sparowanym
 
 var argsList = args.ToList();
 string Option(string name, string fallback)
@@ -24,13 +26,14 @@ bool Flag(string name) => argsList.Remove(name);
 var data = Option("--data", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ferry-cli"));
 var name = Option("--name", Environment.MachineName + " (cli)");
 var yes = Flag("--yes");
+var syncDir = Option("--sync", "");
 Directory.CreateDirectory(data);
 
 var idFile = Path.Combine(data, "id.txt");
 if (!File.Exists(idFile)) File.WriteAllText(idFile, Guid.NewGuid().ToString().ToLowerInvariant());
 var identity = new LocalIdentity(File.ReadAllText(idFile).Trim(), name, "windows");
 var store = new PeerStore(data);
-var host = new ConsoleHost(yes);
+var host = new ConsoleHost(yes) { Sync = syncDir.Length > 0 ? new SyncFolder(syncDir) : null };
 using var node = new FerryNode(identity, store, Path.Combine(data, "dl"), host);
 
 if (argsList.Count == 0)
@@ -82,6 +85,17 @@ try
             Console.WriteLine("SEND OK");
             return 0;
         }
+        case "sync":
+        {
+            // sync <host> <port> <id> <folder> — jedna runda (ten komputer prowadzi), baza w <data>/sync-<id>.json
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            var baseFile = Path.Combine(data, $"sync-{peer.Id}.json");
+            var @base = File.Exists(baseFile) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(baseFile))! : new();
+            var (newBase, report) = await node.SyncRoundAsync(peer, argsList[1], int.Parse(argsList[2]), new SyncFolder(argsList[4]), @base);
+            File.WriteAllText(baseFile, JsonSerializer.Serialize(newBase));
+            Console.WriteLine($"SYNC OK pulled={report.Pulled} pushed={report.Pushed} deleted={report.Deleted} conflicts={report.Conflicts}");
+            return 0;
+        }
         case "peers":
             foreach (var p in store.All) Console.WriteLine($"{p.Id}\t{p.Name}\t{p.Platform}\t{p.LastHost}:{p.LastPort}");
             return 0;
@@ -98,6 +112,10 @@ catch (FerryException e)
 
 sealed class ConsoleHost(bool autoAccept) : IFerryHost
 {
+    public SyncFolder? Sync { get; init; }
+    public SyncFolder? SyncFolderFor(PairedPeer peer) => Sync;
+    public void SyncPoked(PairedPeer peer) => Print($"POKE {peer.Name}");
+
     private static readonly object Out = new();
 
     private static void Print(string line)

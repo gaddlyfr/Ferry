@@ -137,7 +137,7 @@ final class FileReceiver {
         case let .exact(url, modified):
             if fileManager.fileExists(atPath: url.path) {
                 // Poprzednia wersja do Kosza (da się przywrócić); gdy się nie da — nadpisujemy.
-                if (try? fileManager.trashItem(at: url, resultingItemURL: nil)) == nil { try? fileManager.removeItem(at: url) }
+                Trash.move(url)
             }
             do {
                 try fileManager.moveItem(at: file.temp, to: url)
