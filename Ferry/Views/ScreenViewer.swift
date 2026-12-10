@@ -47,7 +47,7 @@ enum ScreenViewerWindow {
         window.makeKeyAndOrderFront(nil)
         let decoder = FrameDecoder(requestKeyframe: { await screen.requestKeyframe() }) { image, frame in
             view.show(image)
-            controls.frameArrived(width: frame.width, height: frame.height)
+            controls.frameArrived(width: frame.width, height: frame.height, codec: frame.codec)
         }
         Task {
             try? await screen.receiveFrames { frame in await decoder.submit(frame) }
@@ -223,12 +223,12 @@ final class ScreenControls: NSStackView {
     }
 
     /// Licznik: klatki z ostatniej sekundy i rozmiar obrazu.
-    func frameArrived(width: Int, height: Int) {
+    func frameArrived(width: Int, height: Int, codec: ScreenCodec) {
         let now = Date()
         frames.append(now)
         frames.removeAll { now.timeIntervalSince($0) > 1 }
         size = "\(width)×\(height)"
-        meter.stringValue = "\(frames.count) kl./s · \(size)"
+        meter.stringValue = "\(frames.count) kl./s · \(size) · \(codec == .h264 ? "H.264" : "JPEG")"
     }
 }
 
