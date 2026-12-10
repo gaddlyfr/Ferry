@@ -69,7 +69,25 @@ public partial class SettingsWindow : Window
 
     private void OnEdgeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loaded && EdgeCombo.SelectedItem is ComboBoxItem item) _model.KvmEdge = (string)item.Tag;
+        if (!_loaded || EdgeCombo.SelectedItem is not ComboBoxItem item || (string)item.Tag == _model.KvmEdge && !_model.HasCustomKvmLayout) return;
+        // Ręczny wybór krawędzi = cała krawędź pulpitu (bez własnego układu).
+        _model.SaveKvmLayout(null);
+        _model.KvmEdge = (string)item.Tag;
+        LayoutText.Text = _model.KvmLayoutText;
+    }
+
+    /// <summary>Edytor układu ekranów (wymaga wybranego komputera — jego proporcje i nazwa).</summary>
+    private void OnLayout(object sender, RoutedEventArgs e)
+    {
+        var device = _model.Devices.FirstOrDefault(d => d.Id == _model.KvmPeerId) ?? _model.Devices.FirstOrDefault(d => d.Paired);
+        if (device == null) return;
+        var window = new LayoutWindow(_model, device) { Owner = this };
+        window.ShowDialog();
+        LayoutText.Text = _model.KvmLayoutText;
+        _loaded = false;
+        foreach (ComboBoxItem item in EdgeCombo.Items)
+            if ((string)item.Tag == _model.KvmEdge) EdgeCombo.SelectedItem = item;
+        _loaded = true;
     }
 
     private void OnOpenSync(object sender, RoutedEventArgs e) => _model.OpenSyncFolder();

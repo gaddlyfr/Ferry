@@ -808,6 +808,56 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         set { Settings.KvmEdge = value; Settings.Save(); Raise(nameof(KvmEdge)); }
     }
 
+    /// <summary>Monitory tego komputera w pikselach pulpitu.</summary>
+    public static List<Box> MonitorBoxes() =>
+        System.Windows.Forms.Screen.AllScreens.Select(s => new Box(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height)).ToList();
+
+    /// <summary>Zapisany układ, jeśli pasuje do obecnych monitorów; inaczej cała krawędź pulpitu (jak przed 1.4).</summary>
+    public KvmLayout CurrentKvmLayout()
+    {
+        var monitors = MonitorBoxes();
+        if (Settings.KvmLayout is { } saved && monitors.Contains(saved.Monitor) && !monitors.Any(m => m.Overlaps(saved.Remote))) return saved;
+        var d = Win32.Desktop;
+        return KvmLayout.Whole(new Box(d.X, d.Y, d.Width, d.Height), ScreenEdges.Parse(Settings.KvmEdge) ?? ScreenEdge.Right);
+    }
+
+    public bool HasCustomKvmLayout => Settings.KvmLayout != null && CurrentKvmLayout() == Settings.KvmLayout;
+
+    public void SaveKvmLayout(KvmLayout? layout)
+    {
+        Settings.KvmLayout = layout;
+        if (layout != null) Settings.KvmEdge = layout.Edge.Name();
+        Settings.Save();
+        Raise(nameof(KvmEdge), nameof(HasCustomKvmLayout), nameof(KvmLayoutText));
+    }
+
+    /// <summary>„Po prawej od: Główny” — opis w ustawieniach.</summary>
+    public string KvmLayoutText
+    {
+        get
+        {
+            var layout = CurrentKvmLayout();
+            var side = layout.Edge switch { ScreenEdge.Left => "Po lewej", ScreenEdge.Right => "Po prawej", ScreenEdge.Top => "Nad", _ => "Pod" };
+            if (!HasCustomKvmLayout) return $"{side} od całego pulpitu";
+            var monitors = MonitorBoxes();
+            var primary = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+            var name = layout.Monitor == new Box(primary.X, primary.Y, primary.Width, primary.Height) ? "monitora głównego" : "monitora bocznego";
+            return monitors.Count == 1 ? $"{side} od ekranu" : $"{side} od {name}";
+        }
+    }
+
+    /// <summary>Ekran główny drugiego komputera (szerokość, wysokość) — do edytora układu; null = nie wiadomo.</summary>
+    public async Task<(int W, int H)?> RemoteMainDisplayAsync(DeviceVM device)
+    {
+        if (Address(device) is not { } a) return null;
+        try
+        {
+            var list = await Task.Run(() => Node.GetDisplaysAsync(a.Item1, a.Item2, a.Item3));
+            return list.FirstOrDefault(d => d.Main) is { Width: > 0, Height: > 0 } main ? (main.Width, main.Height) : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>Wiersz „Ferry Sync · PC” w okienku.</summary>
     public string SyncTitle => SyncPeerId is { } id ? $"Ferry Sync · {Devices.FirstOrDefault(d => d.Id == id)?.Name ?? "?"}" : "";
     public bool HasSync => SyncPeerId != null;
@@ -844,7 +894,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             if (Settings.KvmPeerId is not { } id) return null;
             var device = Devices.FirstOrDefault(d => d.Id == id && d.Online);
             if (device == null || Address(device) is not { } a) return null;
-            return (a.Item1, a.Item2, a.Item3, ScreenEdges.Parse(Settings.KvmEdge) ?? ScreenEdge.Right);
+            return (a.Item1, a.Item2, a.Item3, CurrentKvmLayout());
         };
         SharedMouse.Changed += name => _ui.BeginInvoke(() => SharedStatus = name == null ? "" : $"Mysz i klawiatura sterują: {name} (Ctrl+Alt+Esc — powrót)");
         SharedMouse.Failed += message => _ui.BeginInvoke(() => SharedStatus = message);

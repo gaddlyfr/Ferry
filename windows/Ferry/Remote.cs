@@ -438,7 +438,7 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
 /// </summary>
 public sealed class SharedMouseController : IDisposable
 {
-    public Func<(PairedPeer Peer, string Host, int Port, ScreenEdge Edge)?> Target { get; set; } = () => null;
+    public Func<(PairedPeer Peer, string Host, int Port, KvmLayout Layout)?> Target { get; set; } = () => null;
     public FerryNode? Node { get; set; }
     public event Action<string?>? Changed;
     public event Action<string>? Failed;
@@ -451,7 +451,7 @@ public sealed class SharedMouseController : IDisposable
     private Win32.POINT _anchor;
     private SharedInput? _session;
     private Channel<InputEvent>? _queue;
-    private ScreenEdge _edge;
+    private KvmLayout? _layout;
     private DateTime _cooldown = DateTime.MinValue;
     private bool _ctrl, _alt;
 
@@ -541,24 +541,16 @@ public sealed class SharedMouseController : IDisposable
     private void CheckEdge(Win32.POINT point)
     {
         if (_connecting || DateTime.UtcNow < _cooldown || Node is not { } node || Target() is not { } target) return;
-        var d = Win32.Desktop;
-        double? position = target.Edge switch
-        {
-            ScreenEdge.Right when point.X >= d.Right - 1 => (point.Y - d.Top) / (double)d.Height,
-            ScreenEdge.Left when point.X <= d.Left => (point.Y - d.Top) / (double)d.Height,
-            ScreenEdge.Top when point.Y <= d.Top => (point.X - d.Left) / (double)d.Width,
-            ScreenEdge.Bottom when point.Y >= d.Bottom - 1 => (point.X - d.Left) / (double)d.Width,
-            _ => null,
-        };
-        if (position == null) return;
+        // Tylko przez wspólny odcinek krawędzi monitora i drugiego komputera (układ ekranów).
+        if (target.Layout.Exit(point.X, point.Y) is not { } position) return;
         _connecting = true;
-        _edge = target.Edge;
+        _layout = target.Layout;
         _anchor = point;
         _ = Task.Run(async () =>
         {
             try
             {
-                var session = await node.OpenSharedAsync(target.Peer, target.Host, target.Port, target.Edge.Opposite(), position.Value);
+                var session = await node.OpenSharedAsync(target.Peer, target.Host, target.Port, target.Layout.Edge.Opposite(), Math.Clamp(position, 0, 1));
                 Capture(session, target.Peer.Name);
             }
             catch (Exception e)
@@ -602,17 +594,12 @@ public sealed class SharedMouseController : IDisposable
         _queue = null;
         _session?.Dispose();
         _session = null;
-        var d = Win32.Desktop;
         var p = Math.Clamp(position ?? 0.5, 0, 1);
-        const int inset = 40;
-        var (x, y) = _edge switch
+        if (_layout is { } layout)
         {
-            ScreenEdge.Right => (d.Right - inset, d.Top + (int)(p * d.Height)),
-            ScreenEdge.Left => (d.Left + inset, d.Top + (int)(p * d.Height)),
-            ScreenEdge.Top => (d.Left + (int)(p * d.Width), d.Top + inset),
-            _ => (d.Left + (int)(p * d.Width), d.Bottom - inset),
-        };
-        Win32.SetCursorPos(x, y);
+            var (x, y) = layout.Entry(p, inset: 40);
+            Win32.SetCursorPos(x, y);
+        }
         _cooldown = DateTime.UtcNow.AddMilliseconds(600);
         Changed?.Invoke(null);
     }

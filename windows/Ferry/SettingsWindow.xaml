@@ -148,6 +148,20 @@
                             </ComboBox>
                         </StackPanel>
                     </Grid>
+                    <Border Style="{StaticResource Divider}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="Układ ekranów"/>
+                            <TextBlock x:Name="LayoutText" Text="{Binding KvmLayoutText, Mode=OneTime}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource PlainButton}" Padding="12,5" Click="OnLayout">
+                            <TextBlock><Run FontFamily="{StaticResource Icons}" Text="&#xE7F4;" BaselineAlignment="Center"/>  Ustaw układ…</TextBlock>
+                        </Button>
+                    </Grid>
                     <TextBlock Text="Przesuń kursor za krawędź pulpitu — mysz i klawiatura zaczną sterować drugim komputerem. Powrót: wyjedź kursorem z powrotem albo Ctrl+Alt+Esc. Drugi komputer musi pozwalać na sterowanie."
                                Style="{StaticResource Hint}" Margin="0,12,0,0"/>
                 </StackPanel>

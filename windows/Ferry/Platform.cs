@@ -28,6 +28,8 @@ public sealed class Settings
     /// <summary>Wspólna mysz: urządzenie i krawędź tego ekranu, za którą „wyjeżdża” kursor (left/right/top/bottom).</summary>
     public string? KvmPeerId { get; set; }
     public string KvmEdge { get; set; } = "right";
+    /// <summary>Układ ekranów: drugi komputer przyłożony do krawędzi monitora (null = cała krawędź pulpitu z KvmEdge).</summary>
+    public KvmLayout? KvmLayout { get; set; }
     /// <summary>Zamiana Ctrl ↔ ⌘ przy sterowaniu Makiem.</summary>
     public bool SwapCommandControl { get; set; } = true;
     /// <summary>Ostatnio wybrane ustawienia podglądu ekranu.</summary>
