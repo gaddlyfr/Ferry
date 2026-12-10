@@ -183,3 +183,10 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Klient: `{"t":"clip-get"}` → serwer odsyła swój schowek tak, jakby go wysyłał: `{"t":"clip","text":"…"}` albo `clip-image` + kawałki `0x02` + `clip-image-end` (obrazek tylko, gdy obie strony mają `clip-image`).
 - Albo `error`: `disabled` (pobieranie schowka wyłączone), `empty` (schowek pusty), `too-big`.
 - Działa niezależnie od „Wspólnego schowka” — to jednorazowe pobranie na prośbę użytkownika klienta (skrót ⌃⌥V / Ctrl+Alt+V). Rozmowa trwa dalej, kończy `bye`.
+
+### 7.3 Wybór ekranu w podglądzie (`displays`)
+
+- Przed `screen-start` klient może zapytać: `{"t":"displays"}` → `{"t":"displays","list":[{"id":0,"name":"DELL U2720Q","w":3840,"h":2160,"main":true},{"id":1,"name":"Ekran 2","w":1920,"h":1080,"main":false}]}`. Pusta lista = podgląd niedozwolony albo jeden ekran. Rozmowa trwa dalej.
+- `screen-start` i `screen-config` mają pole `"display": id` (domyślnie 0 = ekran główny). Po zmianie ekranu serwer zaczyna od klatki kluczowej; klatki mają nowe `w`/`h`.
+- Współrzędne `input` `move` (6.4) dotyczą wybranego ekranu.
+- Nieznany `id` → ekran główny.

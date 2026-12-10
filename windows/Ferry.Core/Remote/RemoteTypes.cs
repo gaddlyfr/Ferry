@@ -162,25 +162,27 @@ public sealed class HighResolutionTimer : IDisposable
 }
 
 /// <summary>Ustawienia podglądu: szerokość, klatki na sekundę i jakość JPEG (PROTOCOL 6.4).</summary>
-public sealed record ScreenSettings(int MaxWidth = 1920, int Fps = 30, double Quality = 0.6)
+public sealed record ScreenSettings(int MaxWidth = 1920, int Fps = 30, double Quality = 0.6, int Display = 0)
 {
     /// <summary>Dla starszych klientów (1.1.0 nie wysyłały fps ani jakości).</summary>
     public static readonly ScreenSettings Legacy = new(1600, 15, 0.6);
 
-    public ScreenSettings Clamped => new(Math.Clamp(MaxWidth, 320, 3840), Math.Clamp(Fps, 1, 60), Math.Clamp(Quality, 0.2, 0.95));
+    public ScreenSettings Clamped => new(Math.Clamp(MaxWidth, 320, 3840), Math.Clamp(Fps, 1, 60), Math.Clamp(Quality, 0.2, 0.95), Math.Clamp(Display, 0, 15));
 
     public void WriteTo(JsonObject json)
     {
         json["maxWidth"] = MaxWidth;
         json["fps"] = Fps;
         json["quality"] = Quality;
+        json["display"] = Display; // PROTOCOL 7.3 — starsze wersje pomijają nieznane pole i pokazują ekran główny
     }
 
     /// <summary>Pola z wiadomości; brakujące — z <paramref name="baseSettings"/>.</summary>
     public static ScreenSettings From(JsonObject json, ScreenSettings baseSettings) => new ScreenSettings(
         FerryNode.Double(json, "maxWidth") is { } w ? (int)w : baseSettings.MaxWidth,
         FerryNode.Double(json, "fps") is { } f ? (int)f : baseSettings.Fps,
-        FerryNode.Double(json, "quality") ?? baseSettings.Quality).Clamped;
+        FerryNode.Double(json, "quality") ?? baseSettings.Quality,
+        FerryNode.Double(json, "display") is { } d ? (int)d : baseSettings.Display).Clamped;
 }
 
 /// <summary>Źródło klatek (Windows: kopia ekranu; testy: obrazek testowy).</summary>
@@ -190,6 +192,8 @@ public interface IScreenSource
     bool SupportsH264 => false;
     /// <summary>Następna klatka H.264 ma być kluczowa.</summary>
     void RequestKeyframe() { }
+    /// <summary>Ekrany do wyboru (PROTOCOL 7.3); pusta lista = tylko główny.</summary>
+    IReadOnlyList<DisplayInfo> Displays => [];
 }
 
 /// <summary>Wykonuje zdarzenia z drugiego komputera (Windows: SendInput).</summary>
@@ -254,4 +258,24 @@ public static class KeyMap
     {
         "ControlLeft" => "MetaLeft", "ControlRight" => "MetaRight", "MetaLeft" => "ControlLeft", "MetaRight" => "ControlRight", _ => code,
     };
+}
+
+/// <summary>Ekran do wyboru w podglądzie (PROTOCOL 7.3). Id = numer przekazywany w <see cref="ScreenSettings.Display"/>.</summary>
+public sealed record DisplayInfo(int Id, string Name, int Width, int Height, bool Main)
+{
+    public JsonObject ToJson() => new() { ["id"] = Id, ["name"] = Name, ["w"] = Width, ["h"] = Height, ["main"] = Main };
+
+    public static List<DisplayInfo> ParseList(JsonObject json)
+    {
+        var list = new List<DisplayInfo>();
+        if (json["list"] is not JsonArray array) return list;
+        foreach (var item in array.OfType<JsonObject>())
+        {
+            var id = FerryNode.Long(item, "id");
+            if (id is < 0 or > 15) continue;
+            list.Add(new DisplayInfo((int)id, FerryNode.Str(item, "name") ?? $"Ekran {id + 1}", (int)Math.Max(0, FerryNode.Long(item, "w")),
+                (int)Math.Max(0, FerryNode.Long(item, "h")), item["main"] is JsonValue m && m.TryGetValue<bool>(out var main) && main));
+        }
+        return list;
+    }
 }

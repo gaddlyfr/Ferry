@@ -15,6 +15,7 @@ public sealed class FakeScreen : IScreenSource, IInputSink
     public volatile bool Ended;
 
     public ScreenSettings? Last;
+    public IReadOnlyList<DisplayInfo> Displays { get; set; } = [];
 
     public Task<ScreenFrame> CaptureAsync(ScreenSettings settings, ScreenCodec codec = ScreenCodec.Jpeg) =>
         Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min((Last = settings).MaxWidth, 800), 500));
@@ -62,6 +63,31 @@ public sealed class RemoteTests : IDisposable
         _a?.Dispose();
         _b?.Dispose();
         try { Directory.Delete(_root, true); } catch { }
+    }
+
+    [Fact]
+    public async Task DisplayListAndSwitchingDisplays()
+    {
+        _screen.Displays = [new DisplayInfo(0, "Główny", 2560, 1440, true), new DisplayInfo(1, "Boczny", 1920, 1080, false)];
+        var peerB = await Make();
+        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, new ScreenSettings(640, 30, 0.5, Display: 1));
+        Assert.Equal(["Główny", "Boczny"], screen.Displays.Select(d => d.Name));
+        Assert.Equal(1, screen.Display);
+        Assert.Equal(1, _screen.Last?.Display);
+        _ = screen.ReceiveFramesAsync(_ => Task.CompletedTask);
+        await screen.ConfigureAsync(new ScreenSettings(640, 30, 0.5, Display: 0));
+        for (int i = 0; i < 100 && _screen.Last?.Display != 0; i++) await Task.Delay(20);
+        Assert.Equal(0, _screen.Last?.Display);
+    }
+
+    [Fact]
+    public async Task MissingDisplayFallsBackToMain()
+    {
+        _screen.Displays = [new DisplayInfo(0, "Główny", 2560, 1440, true)];
+        var peerB = await Make();
+        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, new ScreenSettings(640, 30, 0.5, Display: 3));
+        Assert.Equal(0, screen.Display);
+        Assert.Equal(0, _screen.Last?.Display);
     }
 
     [Fact]

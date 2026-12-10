@@ -12,6 +12,14 @@ public sealed partial class FerryNode
         switch (type)
         {
             case "screen-start": await ServeScreenSessionAsync(message, session, peer); return true;
+            case "displays":
+            {
+                // Lista ekranów przed screen-start (PROTOCOL 7.3); rozmowa trwa dalej.
+                var source = session.Has(Caps.Displays) && host.RemoteAccessFor(peer) is { View: true, Source: { } s } ? s : null;
+                var list = new JsonArray((source?.Displays ?? []).Select(d => (JsonNode)d.ToJson()).ToArray());
+                await session.Channel.SendAsync(new JsonObject { ["t"] = "displays", ["list"] = list });
+                return false;
+            }
             case "kvm-start": await ServeSharedSessionAsync(message, session, peer); return true;
             default: return false;
         }
@@ -219,9 +227,18 @@ public sealed partial class FerryNode
         session.Channel.Frames.SetTimeout(TimeSpan.FromSeconds(15));
         try
         {
+            List<DisplayInfo> displays = [];
+            var wanted = (settings ?? new ScreenSettings()).Clamped;
+            if (session.Has(Caps.Displays))
+            {
+                await session.Channel.SendAsync(new JsonObject { ["t"] = "displays" });
+                displays = DisplayInfo.ParseList(await session.Channel.ExpectAsync("displays"));
+            }
+            // Zapamiętany ekran mógł zniknąć (odłączony monitor) — wtedy główny.
+            if (displays.All(d => d.Id != wanted.Display)) wanted = wanted with { Display = 0 };
             var start = new JsonObject { ["t"] = "screen-start", ["control"] = control };
             if (codec == ScreenCodec.H264 && session.Has(Caps.H264)) start["codec"] = "h264";
-            (settings ?? new ScreenSettings()).Clamped.WriteTo(start);
+            wanted.WriteTo(start);
             await session.Channel.SendAsync(start);
             var reply = await session.Channel.ExpectAsync("ok");
             return new RemoteScreen(session.Channel, reply["control"] is JsonValue c && c.TryGetValue<bool>(out var b) && b,
@@ -229,6 +246,8 @@ public sealed partial class FerryNode
             {
                 CanConfigure = session.Has(Caps.ScreenConfig),
                 Codec = Str(reply, "codec") == "h264" ? ScreenCodec.H264 : ScreenCodec.Jpeg,
+                Displays = displays,
+                Display = wanted.Display,
             };
         }
         catch
@@ -271,6 +290,9 @@ public sealed class RemoteScreen(SecureChannel channel, bool control, int width,
     public int Height { get; } = height;
     /// <summary>Druga strona przyjmuje zmianę ustawień w trakcie.</summary>
     public bool CanConfigure { get; init; }
+    /// <summary>Ekrany drugiego komputera (PROTOCOL 7.3) i wybrany teraz.</summary>
+    public IReadOnlyList<DisplayInfo> Displays { get; init; } = [];
+    public int Display { get; init; }
     /// <summary>Kodek wybrany przez drugą stronę.</summary>
     public ScreenCodec Codec { get; init; }
 
