@@ -110,7 +110,7 @@ Kody błędów: `disabled` (odbiór wyłączony), `checksum`, `io`, `too-big`, `
 
 ## 6. Rozszerzenia 1.1 (lista funkcji w `hello`)
 
-`hello` może mieć pole `"caps": ["resume", "clip-image", "sync", "screen", "screen-config", "kvm"]`. Brak pola = wersja 1.0 (żadnych rozszerzeń).
+`hello` może mieć pole `"caps": ["resume", "clip-image", "sync", "screen", "screen-config", "h264", "kvm"]`. Brak pola = wersja 1.0 (żadnych rozszerzeń).
 Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowiązuje zachowanie z wersji 1.0.
 
 ### 6.1 Wznawianie przesyłania (`resume`)
@@ -145,6 +145,11 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 - Klient: `{"t":"screen-start","maxWidth":1600,"fps":30,"quality":0.6,"control":true|false}` — `fps` 1…60 (domyślnie 15), `quality` JPEG 0,2…0,95 (domyślnie 0,6), `maxWidth` 320…3840 → serwer `{"t":"ok","control":true|false,"w":…,"h":…}` albo `error` `disabled` (podgląd niedozwolony w ustawieniach). `control` = czy sterowanie jest dozwolone.
 - Serwer wysyła `{"t":"frame","w":W,"h":H}` + jeden kawałek `0x02` (JPEG ≤ 1 MiB). Bez potwierdzenia (`{"t":"ack"}` od klienta po każdej klatce, wysyłane zaraz po odebraniu) mogą być w drodze najwyżej **4** klatki; nie częściej niż `fps`. Gdy obraz się nie zmienia, serwer nie wysyła nic (najwyżej powtórkę ostatniej klatki co 5 s).
 - W trakcie (rozszerzenie `screen-config`, gdy obie strony je mają): klient `{"t":"screen-config","maxWidth":…,"fps":…,"quality":…}` zmienia ustawienia bez ponownego łączenia (pola opcjonalne, bez odpowiedzi).
+- **Wideo H.264** (rozszerzenie `h264` — strona zgłasza je tylko, gdy umie i kodować, i dekodować H.264): klient dodaje do `screen-start` `"codec":"h264"`, serwer odpowiada `"codec":"h264"` albo `"jpeg"` (gdy nie może kodować). Przy H.264:
+  - `{"t":"frame","w":W,"h":H,"codec":"h264","key":true|false}` + kawałek `0x02` = jedna klatka w formacie Annex B (kody startu `00 00 00 01`); klatka kluczowa zawiera SPS i PPS
+  - klatki nie mogą być pomijane (klatki P zależą od poprzednich); gdy kolejka się zapycha, serwer ją czyści i wysyła klatkę kluczową
+  - klient po błędzie dekodowania wysyła `{"t":"keyframe"}` — serwer koduje następną klatkę jako kluczową; klatka kluczowa też co ok. 2 s
+  - `quality` wyznacza przepływność (ok. 4 / 8 / 16 Mbit/s dla 1080p przy jakości niskiej / średniej / wysokiej, proporcjonalnie do rozdzielczości)
 - Klient może w dowolnej chwili wysłać `input` (ignorowane, gdy sterowanie niedozwolone):
   - `{"t":"input","k":"move","x":0.5,"y":0.25}` — współrzędne 0…1 względem udostępnianego ekranu
   - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora)

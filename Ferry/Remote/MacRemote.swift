@@ -35,8 +35,45 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
 
     private var lastFrame: ScreenFrame?
     private let encoder = HardwareJPEG()
+    private let h264 = H264Encoder()
+    private var keyRequested = false
 
-    func capture(_ settings: ScreenSettings) async throws -> ScreenFrame {
+    var supportsH264: Bool { true }
+
+    func requestKeyframe() {
+        lock.lock()
+        keyRequested = true
+        lock.unlock()
+        h264.requestKeyframe()
+    }
+
+    func capture(_ settings: ScreenSettings, codec: ScreenCodec) async throws -> ScreenFrame {
+        guard codec == .h264 else { return try await captureJPEG(settings) }
+        try await ensureStream(settings)
+        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? 3 : max(2 / Double(settings.fps), 0.05))
+        while Date() < deadline {
+            lock.lock()
+            let fresh = sequence > delivered || keyRequested
+            lock.unlock()
+            if fresh { break }
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+        lock.lock()
+        let buffer = latest
+        let fresh = sequence > delivered || keyRequested
+        delivered = sequence
+        keyRequested = false
+        lock.unlock()
+        guard let buffer else { throw FerryError.remote(code: "io", message: String(localized: "Brak ekranu do udostępnienia.")) }
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        guard fresh else { return ScreenFrame(jpeg: Data(), width: width, height: height, isRepeat: true, codec: .h264, isKey: false) }
+        guard let (data, isKey) = h264.encode(buffer, fps: settings.fps, quality: settings.quality) else {
+            throw FerryError.remote(code: "io", message: nil)
+        }
+        return ScreenFrame(jpeg: data, width: width, height: height, codec: .h264, isKey: isKey)
+    }
+
+    private func captureJPEG(_ settings: ScreenSettings) async throws -> ScreenFrame {
         try await ensureStream(settings)
         // Czekamy na nową klatkę (najwyżej dwa okresy); brak = obraz się nie zmienił → powtórka bez kodowania.
         let deadline = Date().addingTimeInterval(latestBuffer() == nil ? 3 : max(2 / Double(settings.fps), 0.05))

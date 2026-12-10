@@ -1,4 +1,5 @@
 import AppKit
+import CoreVideo
 import ImageIO
 import SwiftUI
 
@@ -44,7 +45,7 @@ enum ScreenViewerWindow {
         _ = observer
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        let decoder = FrameDecoder { image, frame in
+        let decoder = FrameDecoder(requestKeyframe: { await screen.requestKeyframe() }) { image, frame in
             view.show(image)
             controls.frameArrived(width: frame.width, height: frame.height)
         }
@@ -64,11 +65,11 @@ final class ScreenView: NSView {
     private var hasImage = false
     var disconnected = false
 
-    /// Klatka na warstwie (bez rysowania w draw — szybciej).
-    func show(_ image: CGImage) {
+    /// Klatka na warstwie (bez rysowania w draw — szybciej; H.264 prosto z IOSurface dekodera).
+    func show(_ image: FrameImage) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.contents = image
+        layer?.contents = image.layerContents
         CATransaction.commit()
         if !hasImage {
             hasImage = true
@@ -231,33 +232,73 @@ final class ScreenControls: NSStackView {
     }
 }
 
-/// Dekodowanie JPEG w tle; gdy przyjdą dwie klatki naraz, pokazywana jest tylko najnowsza.
+/// Dekodowanie w tle. JPEG: przy zaległościach tylko najnowsza klatka. H.264: każda klatka po kolei (klatki P zależą od
+/// poprzednich), pokazywana ostatnia zdekodowana; po błędzie — prośba o klatkę kluczową i czekanie na nią.
 actor FrameDecoder {
-    private let display: @MainActor (CGImage, ScreenFrame) -> Void
-    private var pending: ScreenFrame?
+    private let display: @MainActor (FrameImage, ScreenFrame) -> Void
+    private let requestKeyframe: @Sendable () async -> Void
+    private var pending: [ScreenFrame] = []
     private var busy = false
+    private let h264 = H264Decoder()
+    private var waitingForKey = false
 
-    init(display: @escaping @MainActor (CGImage, ScreenFrame) -> Void) {
+    init(requestKeyframe: @escaping @Sendable () async -> Void = {}, display: @escaping @MainActor (FrameImage, ScreenFrame) -> Void) {
+        self.requestKeyframe = requestKeyframe
         self.display = display
     }
 
     func submit(_ frame: ScreenFrame) {
-        pending = frame
+        if frame.codec == .jpeg { pending.removeAll() }
+        pending.append(frame)
         guard !busy else { return }
         busy = true
         Task.detached(priority: .userInitiated) { await self.drain() }
     }
 
     private func drain() async {
-        while let frame = pending {
-            pending = nil
-            let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
-            if let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
-               let image = CGImageSourceCreateImageAtIndex(source, 0, options) {
-                await MainActor.run { display(image, frame) }
+        while !pending.isEmpty {
+            let batch = pending
+            pending.removeAll()
+            var shown: (FrameImage, ScreenFrame)?
+            for frame in batch {
+                if let image = decode(frame) { shown = (image, frame) }
             }
+            if let shown { await MainActor.run { display(shown.0, shown.1) } }
         }
         busy = false
+    }
+
+    private func decode(_ frame: ScreenFrame) -> FrameImage? {
+        switch frame.codec {
+        case .jpeg:
+            let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+            guard let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, options) else { return nil }
+            return .image(image)
+        case .h264:
+            if waitingForKey, !frame.isKey { return nil }
+            guard let buffer = h264.decode(frame.jpeg) else {
+                waitingForKey = true
+                let request = requestKeyframe
+                Task { await request() }
+                return nil
+            }
+            waitingForKey = false
+            return .buffer(buffer)
+        }
+    }
+}
+
+/// Zdekodowana klatka: obraz (JPEG) albo bufor IOSurface (H.264, bez kopiowania).
+enum FrameImage: @unchecked Sendable {
+    case image(CGImage)
+    case buffer(CVPixelBuffer)
+
+    var layerContents: Any? {
+        switch self {
+        case let .image(image): image
+        case let .buffer(buffer): CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue()
+        }
     }
 }
 

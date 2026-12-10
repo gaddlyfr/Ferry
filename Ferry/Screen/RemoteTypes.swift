@@ -67,6 +67,9 @@ struct ScreenFrame: Sendable {
     let height: Int
     /// Obraz się nie zmienił od poprzedniej klatki — nie trzeba jej wysyłać.
     var isRepeat = false
+    var codec: ScreenCodec = .jpeg
+    /// H.264: klatka kluczowa (od niej można zacząć dekodowanie).
+    var isKey = true
 }
 
 /// Ostatnia gotowa klatka: przechwytywanie i wysyłanie działają równolegle, wysyłana jest zawsze najnowsza.
@@ -140,13 +143,20 @@ struct ScreenSettings: Equatable, Sendable, Codable {
 
 /// Źródło klatek (na Macu: ScreenCaptureKit; w testach: obrazek testowy).
 protocol ScreenSource: Sendable {
-    func capture(_ settings: ScreenSettings) async throws -> ScreenFrame
+    /// Klatka w danym kodeku (H.264 tylko, gdy `supportsH264`).
+    func capture(_ settings: ScreenSettings, codec: ScreenCodec) async throws -> ScreenFrame
     /// Podgląd się skończył — można zatrzymać przechwytywanie.
     func stop()
+    var supportsH264: Bool { get }
+    /// Następna klatka H.264 ma być kluczowa (nowy oglądający, błąd dekodowania, zapchana kolejka).
+    func requestKeyframe()
 }
 
 extension ScreenSource {
     func stop() {}
+    var supportsH264: Bool { false }
+    func requestKeyframe() {}
+    func capture(_ settings: ScreenSettings) async throws -> ScreenFrame { try await capture(settings, codec: .jpeg) }
 }
 
 /// Wykonuje zdarzenia z drugiego komputera (na Macu: CGEvent).
@@ -166,3 +176,46 @@ struct RemoteAccess: Sendable {
 }
 
 enum RemoteKind: Sendable { case screen, shared }
+
+/// Kolejka klatek H.264: nic nie ginie (klatki P zależą od poprzednich); przy zapchaniu — czyszczenie i klatka kluczowa.
+actor FrameQueue {
+    private var frames: [ScreenFrame] = []
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var finished = false
+
+    /// false = kolejka była zapchana i została wyczyszczona (trzeba wymusić klatkę kluczową).
+    func push(_ frame: ScreenFrame, limit: Int) -> Bool {
+        var ok = true
+        if frames.count >= limit {
+            frames.removeAll()
+            ok = false
+        }
+        // Po wyczyszczeniu czekamy na klatkę kluczową — klatki P bez niej są bezużyteczne.
+        if !ok || (frames.isEmpty && dropUntilKey) {
+            dropUntilKey = !frame.isKey
+            if !frame.isKey { return ok }
+        }
+        frames.append(frame)
+        let ready = waiters
+        waiters.removeAll()
+        for waiter in ready { waiter.resume() }
+        return ok
+    }
+
+    private var dropUntilKey = false
+
+    func pop() async -> ScreenFrame? {
+        while frames.isEmpty {
+            if finished { return nil }
+            await withCheckedContinuation { waiters.append($0) }
+        }
+        return frames.removeFirst()
+    }
+
+    func finish() {
+        finished = true
+        let ready = waiters
+        waiters.removeAll()
+        for waiter in ready { waiter.resume() }
+    }
+}

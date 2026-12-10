@@ -7,11 +7,36 @@ final class FakeSource: ScreenSource, @unchecked Sendable {
     private(set) var count = 0
 
     private(set) var lastSettings: ScreenSettings?
+    private(set) var keyRequests = 0
+    var h264Enabled = true
+    private let encoder = H264Encoder()
 
-    func capture(_ settings: ScreenSettings) async throws -> ScreenFrame {
+    var supportsH264: Bool { h264Enabled }
+
+    func requestKeyframe() {
+        lock.lock()
+        keyRequests += 1
+        lock.unlock()
+        encoder.requestKeyframe()
+    }
+
+    func capture(_ settings: ScreenSettings, codec: ScreenCodec) async throws -> ScreenFrame {
         lock.lock()
         lastSettings = settings
+        count += codec == .h264 ? 1 : 0
+        let n = count
         lock.unlock()
+        if codec == .h264 {
+            // Prawdziwe H.264 z ruchomego wzoru 320×180.
+            guard let (data, isKey) = encoder.encode(H264Tests.frame(n, width: 320, height: 180), fps: settings.fps, quality: settings.quality) else {
+                throw FerryError.remote(code: "io", message: nil)
+            }
+            return ScreenFrame(jpeg: data, width: 320, height: 180, codec: .h264, isKey: isKey)
+        }
+        return try await captureJPEG(settings)
+    }
+
+    private func captureJPEG(_ settings: ScreenSettings) async throws -> ScreenFrame {
         let maxWidth = settings.maxWidth
         lock.lock()
         count += 1
@@ -95,7 +120,7 @@ final class RemoteTests: XCTestCase {
     @MainActor
     func testViewAndControl() async throws {
         let peerB = try await makeNodes()
-        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, settings: ScreenSettings(maxWidth: 640, fps: 30, quality: 0.5), control: true)
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, settings: ScreenSettings(maxWidth: 640, fps: 30, quality: 0.5), codec: .jpeg, control: true)
         XCTAssertTrue(screen.control)
         XCTAssertEqual(screen.width, 640)
         let frames = FrameCounter()
@@ -119,7 +144,7 @@ final class RemoteTests: XCTestCase {
     func testSettingsFpsAndLiveConfig() async throws {
         let peerB = try await makeNodes()
         let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port,
-                                            settings: ScreenSettings(maxWidth: 1280, fps: 30, quality: 0.8), control: false)
+                                            settings: ScreenSettings(maxWidth: 1280, fps: 30, quality: 0.8), codec: .jpeg, control: false)
         XCTAssertTrue(screen.canConfigure)
         XCTAssertEqual(source.lastSettings, ScreenSettings(maxWidth: 1280, fps: 30, quality: 0.8))
         let frames = FrameCounter()
@@ -146,9 +171,43 @@ final class RemoteTests: XCTestCase {
     }
 
     @MainActor
+    func testH264SessionDecodesEveryFrame() async throws {
+        let peerB = try await makeNodes()
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, settings: ScreenSettings(maxWidth: 640, fps: 30, quality: 0.6),
+                                            codec: .h264, control: false)
+        XCTAssertEqual(screen.codec, .h264)
+        let frames = FrameCounter()
+        let receiving = Task { try await screen.receiveFrames { await frames.add($0) } }
+        for _ in 0..<200 where await frames.count < 20 { try await Task.sleep(nanoseconds: 20_000_000) }
+        let received = await frames.frames
+        XCTAssertGreaterThanOrEqual(received.count, 20)
+        XCTAssertTrue(received[0].isKey, "Pierwsza klatka kluczowa")
+        let decoder = H264Decoder()
+        for (index, frame) in received.enumerated() {
+            XCTAssertEqual(frame.codec, .h264)
+            XCTAssertNotNil(decoder.decode(frame.jpeg), "Klatka \(index) się dekoduje — żadna nie zginęła po drodze")
+        }
+        let before = source.keyRequests
+        await screen.requestKeyframe()
+        for _ in 0..<100 where source.keyRequests == before { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertGreaterThan(source.keyRequests, before, "Prośba o klatkę kluczową dociera")
+        screen.close()
+        receiving.cancel()
+    }
+
+    @MainActor
+    func testH264FallsBackToJPEG() async throws {
+        let peerB = try await makeNodes()
+        source.h264Enabled = false
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, codec: .h264, control: false)
+        XCTAssertEqual(screen.codec, .jpeg, "Źródło bez H.264 — JPEG jak dawniej")
+        screen.close()
+    }
+
+    @MainActor
     func testViewOnlyIgnoresInput() async throws {
         let peerB = try await makeNodes(view: true, control: false)
-        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, control: true)
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, codec: .jpeg, control: true)
         XCTAssertFalse(screen.control, "Sterowanie niedozwolone — tylko podgląd")
         try? await screen.channel.send(InputEvent.key(code: "KeyQ", down: true).json) // nawet wysłane ręcznie
         try await Task.sleep(nanoseconds: 200_000_000)

@@ -29,9 +29,11 @@ extension FerryNode {
         }
         let settings = SettingsBox(ScreenSettings(json: json, base: .legacy))
         let control = (json["control"] as? Bool ?? false) && access.control && access.sink != nil
+        let codec: ScreenCodec = json["codec"] as? String == "h264" && session.has(Caps.h264) && source.supportsH264 ? .h264 : .jpeg
+        if codec == .h264 { source.requestKeyframe() }
         let start = settings.value
-        let first = try await source.capture(start)
-        try await channel.send(["t": "ok", "control": control, "w": first.width, "h": first.height])
+        let first = try await source.capture(start, codec: codec)
+        try await channel.send(["t": "ok", "control": control, "w": first.width, "h": first.height, "codec": codec.rawValue])
         await MainActor.run { delegate?.node(self, remoteSession: peer, kind: .screen, active: true) }
         defer {
             source.stop()
@@ -40,19 +42,31 @@ extension FerryNode {
 
         let (acks, ackContinuation) = AsyncStream<Void>.makeStream()
         let slot = FrameSlot()
-        await slot.put(first)
-        // Przechwytywanie + kodowanie: osobne zadanie, w tempie `fps`; nieruchomy obraz nie trafia do bufora.
+        let queue = FrameQueue()
+        if codec == .h264 { _ = await queue.push(first, limit: .max) } else { await slot.put(first) }
+        // Przechwytywanie + kodowanie: osobne zadanie, w tempie `fps`; nieruchomy obraz nie trafia dalej.
         let producer = Task {
+            var lastProduced = Date()
             while !Task.isCancelled {
                 let started = Date()
                 let current = settings.value
-                let frame = try await source.capture(current)
-                if !frame.isRepeat { await slot.put(frame) }
+                // H.264: przy nieruchomym obrazie co 5 s klatka kluczowa (podtrzymanie połączenia, nowy obraz dla dekodera).
+                if codec == .h264, Date().timeIntervalSince(lastProduced) > 5 { source.requestKeyframe() }
+                let frame = try await source.capture(current, codec: codec)
+                if !frame.isRepeat {
+                    lastProduced = Date()
+                    if codec == .h264 {
+                        // Kolejka dłuższa niż 1 s — sieć nie nadąża: czyścimy i zaczynamy od klatki kluczowej.
+                        if await !queue.push(frame, limit: max(current.fps, 10)) { source.requestKeyframe() }
+                    } else {
+                        await slot.put(frame)
+                    }
+                }
                 let wait = 1 / Double(current.fps) - Date().timeIntervalSince(started)
                 if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
             }
         }
-        // Wysyłka: najnowsza klatka, gdy w drodze jest mniej niż `framesInFlight`.
+        // Wysyłka: JPEG — najnowsza klatka; H.264 — wszystkie po kolei. Najwyżej `framesInFlight` bez potwierdzenia.
         let sender = Task {
             var iterator = acks.makeAsyncIterator()
             var inFlight = 0
@@ -62,10 +76,22 @@ extension FerryNode {
                     guard await iterator.next() != nil else { return }
                     inFlight -= 1
                 }
-                guard let (frame, sequence) = await slot.next(after: lastSequence, heartbeat: 5) else { continue }
-                if sequence == lastSequence, Task.isCancelled { return }
-                lastSequence = sequence
-                try await channel.send(["t": "frame", "w": frame.width, "h": frame.height])
+                let frame: ScreenFrame
+                if codec == .h264 {
+                    guard let next = await queue.pop() else { return }
+                    frame = next
+                } else {
+                    guard let (next, sequence) = await slot.next(after: lastSequence, heartbeat: 5) else { continue }
+                    if sequence == lastSequence, Task.isCancelled { return }
+                    lastSequence = sequence
+                    frame = next
+                }
+                var header: [String: Any] = ["t": "frame", "w": frame.width, "h": frame.height]
+                if codec == .h264 {
+                    header["codec"] = "h264"
+                    header["key"] = frame.isKey
+                }
+                try await channel.send(header)
                 try await channel.send(chunk: frame.jpeg)
                 inFlight += 1
             }
@@ -74,7 +100,10 @@ extension FerryNode {
             producer.cancel()
             sender.cancel()
             ackContinuation.finish()
-            Task { await slot.finish() }
+            Task {
+                await slot.finish()
+                await queue.finish()
+            }
         }
         while true {
             channel.channel.setTimeout(30)
@@ -86,6 +115,9 @@ extension FerryNode {
                 if control, let event = InputEvent(json: message) { access.sink?.apply(event, from: peer) }
             case "screen-config":
                 settings.value = ScreenSettings(json: message, base: settings.value)
+                if codec == .h264 { source.requestKeyframe() }
+            case "keyframe":
+                source.requestKeyframe()
             case "bye":
                 return
             default:
@@ -127,7 +159,7 @@ extension FerryNode {
 
     /// Podgląd ekranu drugiego komputera (opcjonalnie ze sterowaniem).
     func openScreen(of peer: PairedPeer, host: String, port: UInt16, settings: ScreenSettings = ScreenSettings(),
-                    control: Bool) async throws -> RemoteScreen {
+                    codec: ScreenCodec = .h264, control: Bool) async throws -> RemoteScreen {
         let session = try await openSession(to: peer, host: host, port: port)
         guard session.has(Caps.screen) else {
             session.channel.close()
@@ -137,6 +169,7 @@ extension FerryNode {
         var start = settings.clamped.json
         start["t"] = "screen-start"
         start["control"] = control
+        if codec == .h264, session.has(Caps.h264) { start["codec"] = "h264" }
         try await session.channel.send(start)
         let reply: [String: Any]
         do {
@@ -147,7 +180,8 @@ extension FerryNode {
         }
         return RemoteScreen(channel: session.channel, control: reply["control"] as? Bool ?? false,
                             width: reply["w"] as? Int ?? 0, height: reply["h"] as? Int ?? 0,
-                            canConfigure: session.has(Caps.screenConfig))
+                            canConfigure: session.has(Caps.screenConfig),
+                            codec: ScreenCodec(rawValue: reply["codec"] as? String ?? "") ?? .jpeg)
     }
 
     /// Wspólna mysz: kursor wjeżdża na ekran drugiego komputera.
@@ -179,12 +213,22 @@ final class RemoteScreen: @unchecked Sendable {
     /// Druga strona przyjmuje zmianę ustawień w trakcie (inaczej trzeba połączyć się ponownie).
     let canConfigure: Bool
 
-    init(channel: SecureChannel, control: Bool, width: Int, height: Int, canConfigure: Bool = false) {
+    /// Kodek wybrany przez drugą stronę.
+    let codec: ScreenCodec
+
+    init(channel: SecureChannel, control: Bool, width: Int, height: Int, canConfigure: Bool = false, codec: ScreenCodec = .jpeg) {
         self.channel = channel
         self.control = control
         self.width = width
         self.height = height
         self.canConfigure = canConfigure
+        self.codec = codec
+    }
+
+    /// H.264: dekoder się zgubił — proszę o klatkę kluczową.
+    func requestKeyframe() async {
+        guard codec == .h264 else { return }
+        try? await channel.send(["t": "keyframe"])
     }
 
     /// Nowa rozdzielczość / FPS / jakość bez ponownego łączenia.
@@ -202,7 +246,8 @@ final class RemoteScreen: @unchecked Sendable {
             let header = try await channel.expect("frame")
             guard case let .chunk(jpeg) = try await channel.receive() else { throw FerryError.protocolViolation("klatka") }
             try await channel.send(["t": "ack"])
-            await onFrame(ScreenFrame(jpeg: jpeg, width: header["w"] as? Int ?? 0, height: header["h"] as? Int ?? 0))
+            await onFrame(ScreenFrame(jpeg: jpeg, width: header["w"] as? Int ?? 0, height: header["h"] as? Int ?? 0,
+                                      codec: header["codec"] as? String == "h264" ? .h264 : .jpeg, isKey: header["key"] as? Bool ?? true))
         }
     }
 
