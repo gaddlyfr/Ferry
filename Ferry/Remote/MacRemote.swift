@@ -269,6 +269,10 @@ final class InputInjector: InputSink, @unchecked Sendable {
     private var modifiers: Set<String> = []
     private var lastClick: (date: Date, button: Int, location: CGPoint, count: Int)?
     private var shared: (edge: ScreenEdge, onLeave: @Sendable (Double) -> Void)?
+    // Przeciąganie plików przez krawędź (PROTOCOL 7.5).
+    private var dragBatch: String?
+    private var dragHeld = false
+    private var dragPressed = false
 
     private var screen: CGRect { CGDisplayBounds(CGMainDisplayID()) }
     private var location: CGPoint { CGEvent(source: nil)?.location ?? .zero }
@@ -299,7 +303,50 @@ final class InputInjector: InputSink, @unchecked Sendable {
         CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)?.post(tap: .cghidEventTap)
     }
 
+    /// Kursor wjechał z plikami — czekamy na nie z „wirtualnie” wciśniętym przyciskiem (tu jeszcze niewciśniętym).
+    func drag(batch: String, names: [String]) {
+        lock.lock()
+        dragBatch = batch
+        dragHeld = true
+        dragPressed = false
+        lock.unlock()
+    }
+
+    /// Pliki dotarły, a przycisk po drugiej stronie wciąż wciśnięty — można zacząć przeciąganie tutaj.
+    func claimDrag(_ batch: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return dragBatch == batch && dragHeld && !dragPressed && shared != nil
+    }
+
+    /// Wciska lewy przycisk w miejscu kursora (trafia w okienko przeciągania pod nim).
+    func pressForDrag() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard dragBatch != nil, dragHeld else { return }
+        dragPressed = true
+        click(0, down: true)
+    }
+
+    /// Przeciąganie nie wyszło (np. okienko nie dostało kliknięcia) — puszczamy przycisk.
+    func cancelDrag() {
+        lock.lock()
+        defer { lock.unlock() }
+        if dragPressed, buttonsDown.contains(0) { click(0, down: false) }
+        dragBatch = nil
+        dragPressed = false
+    }
+
     private func click(_ button: Int, down: Bool) {
+        // Przeciąganie z drugiego komputera, zanim pliki dotarły: przycisk nie był tu wciśnięty — tylko zapamiętujemy puszczenie.
+        if button == 0, !down, dragBatch != nil, !dragPressed {
+            dragHeld = false
+            return
+        }
+        if button == 0, !down {
+            dragBatch = nil
+            dragPressed = false
+        }
         let point = location
         let (type, cgButton): (CGEventType, CGMouseButton) = switch button {
         case 1: (down ? .rightMouseDown : .rightMouseUp, .right)
@@ -359,6 +406,8 @@ final class InputInjector: InputSink, @unchecked Sendable {
         lock.lock()
         let wasShared = shared != nil
         shared = nil
+        dragBatch = nil
+        dragPressed = false
         let held = buttonsDown
         let keys = modifiers
         lock.unlock()

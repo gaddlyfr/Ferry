@@ -203,6 +203,12 @@ protocol InputSink: AnyObject, Sendable {
     /// Wspólna mysz: kursor wjeżdża przez `edge` w miejscu `position` (0…1). `onLeave` — wyjechał z powrotem (pozycja 0…1).
     func beginShared(edge: ScreenEdge, position: Double, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void)
     func endShared()
+    /// Wspólna mysz: kursor wjechał z przeciąganymi plikami (PROTOCOL 7.5) — przycisk jest wciśnięty, pliki w drodze.
+    func drag(batch: String, names: [String])
+}
+
+extension InputSink {
+    func drag(batch: String, names: [String]) {}
 }
 
 /// Co wolno drugiemu komputerowi na tym (ustawienia „Zezwalaj na…”).

@@ -159,6 +159,9 @@ extension FerryNode {
             switch message["t"] as? String {
             case "input":
                 if let event = InputEvent(json: message) { sink.apply(event, from: peer) }
+            case "drag" where session.has(Caps.kvmDrag) && Self.dragFolder(message["batch"] as? String) != nil:
+                let names = (message["files"] as? [Any] ?? []).compactMap { $0 as? String }.prefix(1000)
+                sink.drag(batch: message["batch"] as! String, names: Array(names))
             case "bye":
                 return
             default:
@@ -230,7 +233,7 @@ extension FerryNode {
             session.channel.close()
             throw error
         }
-        return SharedInput(channel: session.channel)
+        return SharedInput(channel: session.channel, canDrag: session.has(Caps.kvmDrag))
     }
 }
 
@@ -305,13 +308,21 @@ final class RemoteScreen: @unchecked Sendable {
 /// Otwarta sesja wspólnej myszy po stronie sterującej.
 final class SharedInput: @unchecked Sendable {
     let channel: SecureChannel
+    /// Druga strona umie upuścić przeciągnięte pliki pod kursorem (PROTOCOL 7.5).
+    let canDrag: Bool
 
-    init(channel: SecureChannel) {
+    init(channel: SecureChannel, canDrag: Bool = false) {
         self.channel = channel
+        self.canDrag = canDrag
     }
 
     func send(_ event: InputEvent) async throws {
         try await channel.send(event.json)
+    }
+
+    /// Kursor wjechał z przeciąganymi plikami; same pliki idą osobno (`files` z polem `drag` = batch).
+    func sendDrag(batch: String, names: [String]) async throws {
+        try await channel.send(["t": "drag", "batch": batch, "files": names])
     }
 
     /// Czeka, aż kursor wyjedzie z drugiego ekranu; zwraca pozycję 0…1 wzdłuż krawędzi (nil = połączenie zerwane).

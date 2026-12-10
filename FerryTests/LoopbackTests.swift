@@ -48,6 +48,9 @@ final class TestDelegate: FerryNodeDelegate {
     var status: PeerStatus?
     func nodeStatus(_ node: FerryNode) -> PeerStatus? { status }
 
+    var drags: [(String, [URL])] = []
+    func node(_ node: FerryNode, dragReceived batch: String, urls: [URL]) { drags.append((batch, urls)) }
+
     var pull: ClipboardPull = .disabled
     func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull { pull }
 

@@ -82,6 +82,13 @@ final class FakeSink: InputSink, @unchecked Sendable {
         ended = true
         lock.unlock()
     }
+
+    private(set) var drags: [(batch: String, names: [String])] = []
+    func drag(batch: String, names: [String]) {
+        lock.lock()
+        drags.append((batch, names))
+        lock.unlock()
+    }
 }
 
 final class RemoteTests: XCTestCase {
@@ -280,6 +287,39 @@ final class RemoteTests: XCTestCase {
         shared.close()
         for _ in 0..<100 where !sink.ended { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(sink.ended, "Koniec sesji puszcza klawisze i przyciski")
+    }
+
+    @MainActor
+    func testDragFilesThroughEdge() async throws {
+        let peerB = try await makeNodes()
+        let shared = try await a.openShared(with: peerB, host: "127.0.0.1", port: b.port, edge: .left, position: 0.5)
+        XCTAssertTrue(shared.canDrag)
+        let batch = "abc-123"
+        let folder = root.appending(path: "przeciągane")
+        try FileManager.default.createDirectory(at: folder.appending(path: "Folder"), withIntermediateDirectories: true)
+        try Data("zdjęcie".utf8).write(to: folder.appending(path: "zdjecie.png"))
+        try Data("x".utf8).write(to: folder.appending(path: "Folder/x.txt"))
+        try await shared.sendDrag(batch: batch, names: ["zdjecie.png", "Folder"])
+        for _ in 0..<100 where sink.drags.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(sink.drags.first?.batch, batch)
+        XCTAssertEqual(sink.drags.first?.names, ["zdjecie.png", "Folder"])
+
+        try await a.sendFiles([folder.appending(path: "zdjecie.png"), folder.appending(path: "Folder")], to: peerB, host: "127.0.0.1",
+                              port: b.port, dragBatch: batch)
+        for _ in 0..<100 where delegateB.drags.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        let dropped = try XCTUnwrap(delegateB.drags.first)
+        XCTAssertEqual(dropped.0, batch)
+        XCTAssertEqual(dropped.1.map(\.lastPathComponent), ["zdjecie.png", "Folder"])
+        XCTAssertTrue(dropped.1.allSatisfy { $0.path.hasPrefix(FerryNode.dragRoot.path) }, "Folder tymczasowy, nie Pobrane")
+        XCTAssertTrue(delegateB.finished.isEmpty, "Nie jako zwykły odbiór")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "B-dl/zdjecie.png").path))
+        try? FileManager.default.removeItem(at: FerryNode.dragFolder(batch)!)
+        shared.close()
+
+        // Niebezpieczne id paczki → zwykły odbiór do Pobranych.
+        XCTAssertNil(FerryNode.dragFolder("../x"))
+        XCTAssertNil(FerryNode.dragFolder(""))
+        XCTAssertNil(FerryNode.dragFolder(String(repeating: "a", count: 65)))
     }
 
     @MainActor

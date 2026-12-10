@@ -51,6 +51,8 @@ protocol FerryNodeDelegate: AnyObject {
     func nodeStatus(_ node: FerryNode) -> PeerStatus?
     /// Schowek dla `clip-get` (PROTOCOL 7.2).
     func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull
+    /// Pliki przeciągnięte przez krawędź dotarły (id paczki, ścieżki najwyższego poziomu w folderze tymczasowym).
+    func node(_ node: FerryNode, dragReceived batch: String, urls: [URL])
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -73,6 +75,16 @@ final class FerryNode: @unchecked Sendable {
     /// Tryb gościa włączony (PROTOCOL 7.4): niesparowane urządzenia mogą przysłać pliki.
     var guestAllowed: (@Sendable () -> Bool)?
     private static let guestMessages: Set<String> = ["files", "file", "file-end", "bye"]
+
+    /// Folder na paczki przeciągane przez krawędź (PROTOCOL 7.5).
+    static let dragRoot = FileManager.default.temporaryDirectory.appending(path: "Ferry-drag")
+
+    /// Folder tymczasowy paczki; nil, gdy id nie jest bezpieczne (tylko litery, cyfry, „-”, do 64 znaków).
+    static func dragFolder(_ batch: String?) -> URL? {
+        guard let batch, (1...64).contains(batch.count),
+              batch.unicodeScalars.allSatisfy({ ($0.isASCII && CharacterSet.alphanumerics.contains($0)) || $0 == "-" }) else { return nil }
+        return dragRoot.appending(path: batch, directoryHint: .isDirectory)
+    }
 
     /// Tylko testy: zerwij połączenie po tylu wysłanych bajtach danych (raz).
     var testDropAfterBytes: Int64?
@@ -181,6 +193,7 @@ final class FerryNode: @unchecked Sendable {
         var receiver: FileReceiver?
         var batch: String?
         var image: ImageReceiver?
+        var drag: URL?
         defer {
             receiver?.abort()
             if let batch, let receiver { rememberBatch(batch, topLevel: receiver.topLevel) }
@@ -237,10 +250,13 @@ final class FerryNode: @unchecked Sendable {
                     let bytes = (json["bytes"] as? NSNumber)?.int64Value ?? 0
                     if let batch, let receiver { rememberBatch(batch, topLevel: receiver.topLevel) }
                     batch = session.has(Caps.resume) ? json["batch"] as? String : nil
-                    receiver = FileReceiver(directory: downloads, transferID: UUID(), peerName: peer.name,
+                    // Przeciąganie przez krawędź: pliki do folderu tymczasowego, potem upuszczenie pod kursorem.
+                    drag = guest == nil && session.has(Caps.kvmDrag) ? Self.dragFolder(json["drag"] as? String) : nil
+                    if let drag { try? FileManager.default.createDirectory(at: drag, withIntermediateDirectories: true) }
+                    receiver = FileReceiver(directory: drag ?? downloads, transferID: UUID(), peerName: peer.name,
                                             topLevel: batch.flatMap(recalledBatch) ?? [:])
                     try await channel.send(["t": "ok"])
-                    await report(receiver!.transferID, peer.name, .incoming, .started(files: count, bytes: bytes))
+                    if drag == nil { await report(receiver!.transferID, peer.name, .incoming, .started(files: count, bytes: bytes)) }
                 case "file":
                     guard let receiver, let name = json["name"] as? String,
                           let size = (json["size"] as? NSNumber)?.int64Value, size >= 0 else {
@@ -263,13 +279,16 @@ final class FerryNode: @unchecked Sendable {
                     do {
                         try receiver.finish(sha256: hash)
                         try await channel.send(["t": "ok"])
-                        await report(receiver.transferID, peer.name, .incoming, .progress(bytes: receiver.totalBytes))
+                        if drag == nil { await report(receiver.transferID, peer.name, .incoming, .progress(bytes: receiver.totalBytes)) }
                     } catch let FileReceiver.Failure.code(code) {
                         try await channel.send(["t": "error", "code": code])
                         await report(receiver.transferID, peer.name, .incoming, .failed(FerryError.describe(code)))
                     }
                 case "bye":
-                    if let receiver, !receiver.saved.isEmpty {
+                    if let drag, let receiver, !receiver.saved.isEmpty {
+                        let saved = receiver.saved
+                        await MainActor.run { delegate?.node(self, dragReceived: drag.lastPathComponent, urls: saved) }
+                    } else if let receiver, !receiver.saved.isEmpty {
                         await report(receiver.transferID, peer.name, .incoming, .finished(receiver.saved))
                     }
                     return
@@ -434,7 +453,9 @@ final class FerryNode: @unchecked Sendable {
     static var retryDelays: [TimeInterval] = [2, 5, 10]
 
     /// Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi). Po zerwaniu ponawia i wznawia.
-    func sendFiles(_ urls: [URL], to peer: PairedPeer, host: String, port: UInt16, transferID: UUID = UUID()) async throws {
+    /// `dragBatch` — przeciąganie przez krawędź (PROTOCOL 7.5): odbiorca upuści pliki pod kursorem zamiast do Pobranych.
+    func sendFiles(_ urls: [URL], to peer: PairedPeer, host: String, port: UInt16, transferID: UUID = UUID(),
+                   dragBatch: String? = nil) async throws {
         let items = FileSender.collect(urls)
         guard !items.isEmpty else { return }
         let total = items.reduce(Int64(0)) { $0 + $1.size }
@@ -447,7 +468,7 @@ final class FerryNode: @unchecked Sendable {
                 let start = done.value
                 let confirmedBytes = items.prefix(start).reduce(Int64(0)) { $0 + $1.size }
                 try await sendBatch(Array(items[start...]), batch: batch, alreadySent: confirmedBytes,
-                                    peer: peer, host: host, port: port, transferID: transferID, confirmed: done)
+                                    peer: peer, host: host, port: port, transferID: transferID, confirmed: done, dragBatch: dragBatch)
                 await report(transferID, peer.name, .outgoing, .progress(bytes: total))
                 await report(transferID, peer.name, .outgoing, .finished(items.map(\.url)))
                 return
@@ -465,7 +486,7 @@ final class FerryNode: @unchecked Sendable {
     /// Jedno połączenie: wysyła pliki po kolei. `confirmed` rośnie po każdym potwierdzonym pliku — przy błędzie
     /// w połowie wiadomo, od którego pliku wznowić.
     private func sendBatch(_ items: [FileSender.Item], batch: String, alreadySent: Int64, peer: PairedPeer, host: String, port: UInt16,
-                           transferID: UUID, confirmed: Counter) async throws {
+                           transferID: UUID, confirmed: Counter, dragBatch: String? = nil) async throws {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
         let channel = session.channel
@@ -473,6 +494,7 @@ final class FerryNode: @unchecked Sendable {
         channel.channel.setTimeout(30)
         var announce: [String: Any] = ["t": "files", "count": items.count, "bytes": items.reduce(Int64(0)) { $0 + $1.size }]
         if resume { announce["batch"] = batch }
+        if let dragBatch, session.has(Caps.kvmDrag) { announce["drag"] = dragBatch }
         try await channel.send(announce)
         _ = try await channel.expect("ok")
         var sent = alreadySent

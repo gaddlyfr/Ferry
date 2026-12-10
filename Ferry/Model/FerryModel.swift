@@ -263,6 +263,7 @@ final class FerryModel {
         self.discovery = discovery
         if clipboardSync { clipboard.start() }
         FileReceiver.removeStalePartials(in: downloads)
+        Self.cleanupDragFolders()
         let syncTimer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.syncTick() }
         }
@@ -555,6 +556,43 @@ final class FerryModel {
         clipHistory.removeAll()
     }
 
+    // MARK: Przeciąganie przez krawędź (odbiorca)
+
+    /// Pliki przeciągnięte z drugiego komputera dotarły: przycisk wciąż wciśnięty → upuszczenie pod kursorem,
+    /// inaczej do Pobranych/Ferry.
+    func dropDragged(batch: String, urls: [URL]) {
+        guard injector.claimDrag(batch) else { return moveToDownloads(urls) }
+        let injector = injector
+        DragDropper.shared.begin(urls, press: { injector.pressForDrag() }) { [weak self] dropped in
+            if !dropped {
+                injector.cancelDrag()
+                self?.moveToDownloads(urls)
+            }
+        }
+    }
+
+    private func moveToDownloads(_ urls: [URL]) {
+        try? FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        var saved: [URL] = []
+        for url in urls {
+            let target = downloads.appending(path: FileNames.unique(url.lastPathComponent, in: downloads))
+            if (try? FileManager.default.moveItem(at: url, to: target)) != nil { saved.append(target) }
+        }
+        guard !saved.isEmpty else { return }
+        notify(title: String(localized: "Przeciągnięte pliki zapisane"),
+               body: saved.map(\.lastPathComponent).joined(separator: ", ") + " → " + String(localized: "Pobrane/Ferry"), reveal: saved)
+    }
+
+    /// Foldery tymczasowe przeciągania starsze niż dzień (Finder kopiuje po upuszczeniu — nie kasujemy od razu).
+    private static func cleanupDragFolders() {
+        let fm = FileManager.default
+        guard let dirs = try? fm.contentsOfDirectory(at: FerryNode.dragRoot, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        for dir in dirs {
+            let created = (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if Date().timeIntervalSince(created) > 86400 { try? fm.removeItem(at: dir) }
+        }
+    }
+
     func openDownloads() {
         try? FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
         NSWorkspace.shared.open(downloads)
@@ -637,6 +675,10 @@ extension FerryModel: FerryNodeDelegate {
         } else if let index = remoteViewers.firstIndex(of: peer.name) {
             remoteViewers.remove(at: index)
         }
+    }
+
+    func node(_ node: FerryNode, dragReceived batch: String, urls: [URL]) {
+        dropDragged(batch: batch, urls: urls)
     }
 
     func node(_ node: FerryNode, syncPokedBy peer: PairedPeer) {
