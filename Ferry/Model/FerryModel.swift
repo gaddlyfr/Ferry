@@ -175,6 +175,10 @@ final class FerryModel {
     var sharedEdge: ScreenEdge {
         didSet { defaults.set(sharedEdge.rawValue, forKey: "sharedEdge") }
     }
+    /// Układ ekranów (drugi komputer przy krawędzi jednego monitora); nil = cała krawędź pulpitu jak przed 1.4.
+    private(set) var savedKvmLayout: KvmLayout? {
+        didSet { defaults.set(savedKvmLayout.flatMap { try? JSONEncoder().encode($0) }, forKey: "kvmLayout") }
+    }
     /// Kto teraz ogląda ten ekran / steruje nim (nazwy).
     private(set) var remoteViewers: [String] = []
     /// Którym komputerem teraz steruje wspólna mysz.
@@ -230,6 +234,7 @@ final class FerryModel {
         sendHotkey = defaults.object(forKey: "sendHotkey") as? Bool ?? true
         sharedPeerID = defaults.string(forKey: "sharedPeerID")
         sharedEdge = ScreenEdge(rawValue: defaults.string(forKey: "sharedEdge") ?? "") ?? .right
+        savedKvmLayout = defaults.data(forKey: "kvmLayout").flatMap { try? JSONDecoder().decode(KvmLayout.self, from: $0) }
         store = PeerStore(directory: support)
         downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         node = FerryNode(identity: identity, store: store, downloads: downloads)
@@ -427,10 +432,51 @@ final class FerryModel {
 
     // MARK: Ekran
 
-    private var sharedTarget: (peer: PairedPeer, host: String, port: UInt16, edge: ScreenEdge)? {
+    private var sharedTarget: (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)? {
         guard let id = sharedPeerID, let device = devices.first(where: { $0.id == id }), device.online,
               let (peer, host, port) = address(of: device) else { return nil }
-        return (peer, host, port, sharedEdge)
+        return (peer, host, port, currentKvmLayout)
+    }
+
+    static var monitorBoxes: [Box] { SharedMouseController.monitors.map(Box.init) }
+
+    /// Zapisany układ, jeśli pasuje do obecnych monitorów; inaczej cała krawędź pulpitu (jak przed 1.4).
+    var currentKvmLayout: KvmLayout {
+        let monitors = Self.monitorBoxes
+        if let saved = savedKvmLayout, monitors.contains(saved.monitor), !monitors.contains(where: { $0.overlaps(saved.remote) }) {
+            return saved
+        }
+        return KvmLayout.whole(Box(SharedMouseController.desktop), edge: sharedEdge)
+    }
+
+    var hasCustomKvmLayout: Bool { savedKvmLayout != nil && currentKvmLayout == savedKvmLayout }
+
+    func saveKvmLayout(_ layout: KvmLayout?) {
+        savedKvmLayout = layout
+        if let layout { sharedEdge = layout.edge }
+    }
+
+    /// „Po prawej od monitora głównego” — opis w ustawieniach.
+    var kvmLayoutText: String {
+        let layout = currentKvmLayout
+        let side = switch layout.edge {
+        case .left: String(localized: "Po lewej")
+        case .right: String(localized: "Po prawej")
+        case .top: String(localized: "Nad")
+        case .bottom: String(localized: "Pod")
+        }
+        guard hasCustomKvmLayout else { return String(localized: "\(side) od całego pulpitu") }
+        if Self.monitorBoxes.count == 1 { return String(localized: "\(side) od ekranu") }
+        let isMain = layout.monitor == Box(CGDisplayBounds(CGMainDisplayID()))
+        return isMain ? String(localized: "\(side) od monitora głównego") : String(localized: "\(side) od monitora bocznego")
+    }
+
+    /// Ekran główny drugiego komputera (szerokość, wysokość) — do edytora układu; nil = nie wiadomo.
+    func remoteMainDisplay(of device: DeviceItem) async -> (w: Int, h: Int)? {
+        guard let (peer, host, port) = address(of: device),
+              let list = try? await node.displays(of: peer, host: host, port: port),
+              let main = list.first(where: \.main), main.width > 0, main.height > 0 else { return nil }
+        return (main.width, main.height)
     }
 
     /// Włącza nasłuch krawędzi, gdy wybrano komputer (wymaga zgody „Dostępność”).

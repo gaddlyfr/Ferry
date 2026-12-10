@@ -69,11 +69,25 @@ struct SettingsView: View {
                         Text("Wyłączone").tag(String?.none)
                         ForEach(model.devices.filter(\.paired)) { device in Text(device.name).tag(Optional(device.id)) }
                     }
-                    Picker("Kursor wyjeżdża przez krawędź", selection: $model.sharedEdge) {
+                    Picker("Kursor wyjeżdża przez krawędź", selection: Binding(get: { model.sharedEdge }, set: { edge in
+                        // Inna krawędź całego pulpitu — własny układ ekranów przestaje obowiązywać.
+                        model.saveKvmLayout(nil)
+                        model.sharedEdge = edge
+                    })) {
                         Text("prawą").tag(ScreenEdge.right)
                         Text("lewą").tag(ScreenEdge.left)
                         Text("górną").tag(ScreenEdge.top)
                         Text("dolną").tag(ScreenEdge.bottom)
+                    }
+                    HStack {
+                        Text("Układ ekranów: \(model.kvmLayoutText)").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        Spacer()
+                        Button("Ustaw…") {
+                            if let device = model.devices.first(where: { $0.id == model.sharedPeerID }) {
+                                LayoutWindow.show(model: model, device: device)
+                            }
+                        }
+                        .disabled(model.sharedPeerID == nil)
                     }
                     if let error = model.sharedError {
                         Text(error).font(.caption).foregroundStyle(Theme.Colors.warning)

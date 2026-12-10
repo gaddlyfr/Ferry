@@ -1,0 +1,191 @@
+import SwiftUI
+
+/// Okno „Układ ekranów” dla wspólnej myszy.
+enum LayoutWindow {
+    private static var window: NSWindow?
+
+    @MainActor
+    static func show(model: FerryModel, device: DeviceItem) {
+        window?.close()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 540),
+                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.titlebarAppearsTransparent = true
+        window.title = String(localized: "Układ ekranów — \(device.name)")
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = NSHostingView(rootView: LayoutView(device: device, close: { window.close() }).environment(model))
+        window.center()
+        self.window = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// Drugi komputer przeciągany i przyklejany do wolnej krawędzi monitora; kursor przejdzie tylko przez wspólny fragment.
+struct LayoutView: View {
+    @Environment(FerryModel.self) private var model
+    let device: DeviceItem
+    let close: () -> Void
+
+    @State private var monitors = FerryModel.monitorBoxes
+    @State private var layout: KvmLayout?
+    @State private var dragOffset: CGSize = .zero
+
+    private let board = CGSize(width: 670, height: 360)
+    private var mainBox: Box { Box(CGDisplayBounds(CGMainDisplayID())) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Układ ekranów").font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text("Przeciągnij drugi komputer tam, gdzie stoi względem monitorów. Kursor przejdzie tylko przez wspólny fragment krawędzi.")
+                    .font(.caption).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let layout {
+                canvas(layout)
+                    .frame(width: board.width, height: board.height)
+                    .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.Colors.surface))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.Colors.border))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            }
+            HStack {
+                Text(hint).font(.caption).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Cała krawędź pulpitu") {
+                    model.saveKvmLayout(nil)
+                    close()
+                }
+                .help(Text("Bez układu — jak w starszych wersjach"))
+                Button("Zapisz") {
+                    model.saveKvmLayout(layout)
+                    close()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.xl)
+        .padding(.top, 34)
+        .padding(.bottom, 20)
+        .frame(width: 720)
+        .background(Theme.Colors.background)
+        .tint(Theme.Colors.accent)
+        .task { await load() }
+    }
+
+    private func load() async {
+        // Na start: zapisany układ albo drugi komputer (16:10, wysokość głównego) przy krawędzi pulpitu.
+        let main = mainBox
+        let start = model.hasCustomKvmLayout ? model.currentKvmLayout : place(w: main.h * 16 / 10, h: main.h, edge: model.currentKvmLayout.edge)
+        layout = start
+        // Prawdziwe proporcje ekranu drugiego komputera (jeśli je zna).
+        if let remote = await model.remoteMainDisplay(of: device), var current = layout {
+            current.remote.w = Int((Double(current.remote.h) * Double(remote.w) / Double(remote.h)).rounded())
+            if let resized = KvmLayout.snap(monitors, current.remote) { layout = resized }
+        }
+    }
+
+    private func place(w: Int, h: Int, edge: ScreenEdge) -> KvmLayout {
+        let left = monitors.map(\.x).min() ?? 0, top = monitors.map(\.y).min() ?? 0
+        let right = monitors.map(\.right).max() ?? 0, bottom = monitors.map(\.bottom).max() ?? 0
+        let main = mainBox
+        let box = switch edge {
+        case .left: Box(left - w, main.y, w, h)
+        case .top: Box(main.x, top - h, w, h)
+        case .bottom: Box(main.x, bottom, w, h)
+        case .right: Box(right, main.y, w, h)
+        }
+        return KvmLayout.snap(monitors, box) ?? KvmLayout.whole(main, edge: .right)
+    }
+
+    /// Skala i przesunięcie: wszystko (z zapasem na przeciąganie) mieści się na planszy.
+    private func transform(_ layout: KvmLayout) -> (scale: CGFloat, dx: CGFloat, dy: CGFloat) {
+        let all = monitors + [layout.remote]
+        let left = all.map(\.x).min()!, top = all.map(\.y).min()!, right = all.map(\.right).max()!, bottom = all.map(\.bottom).max()!
+        let margin = CGFloat(max(layout.remote.w, layout.remote.h)) * 0.35
+        let scale = min(board.width / (CGFloat(right - left) + 2 * margin), board.height / (CGFloat(bottom - top) + 2 * margin))
+        let dx = (board.width - CGFloat(right - left) * scale) / 2 - CGFloat(left) * scale
+        let dy = (board.height - CGFloat(bottom - top) * scale) / 2 - CGFloat(top) * scale
+        return (scale, dx, dy)
+    }
+
+    private func rect(_ box: Box, _ t: (scale: CGFloat, dx: CGFloat, dy: CGFloat)) -> CGRect {
+        CGRect(x: t.dx + CGFloat(box.x) * t.scale, y: t.dy + CGFloat(box.y) * t.scale, width: CGFloat(box.w) * t.scale,
+               height: CGFloat(box.h) * t.scale).insetBy(dx: 2, dy: 2)
+    }
+
+    @ViewBuilder
+    private func canvas(_ layout: KvmLayout) -> some View {
+        let t = transform(layout)
+        let main = mainBox
+        let ordered = monitors.sorted { a, b in a == main ? true : b == main ? false : a.x < b.x }
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(ordered.enumerated()), id: \.element) { index, monitor in
+                let r = rect(monitor, t)
+                VStack(spacing: 2) {
+                    Text("\(index + 1)").font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(monitor == main ? "Główny" : "Monitor").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                    Text(verbatim: "\(monitor.w)×\(monitor.h)").font(.caption2).foregroundStyle(Theme.Colors.textSecondary.opacity(0.7))
+                }
+                .frame(width: r.width, height: r.height)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Colors.elevated))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.Colors.border))
+                .offset(x: r.minX, y: r.minY)
+            }
+            let r = rect(layout.remote, t)
+            VStack(spacing: 4) {
+                Image(systemName: device.symbol).font(.title2).foregroundStyle(Theme.accentGradient)
+                Text(device.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.center)
+            }
+            .padding(6)
+            .frame(width: r.width, height: r.height)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Colors.accent.opacity(0.22)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.Colors.accent, lineWidth: 1.5))
+            .offset(x: r.minX + dragOffset.width, y: r.minY + dragOffset.height)
+            .gesture(DragGesture()
+                .onChanged { dragOffset = $0.translation }
+                .onEnded { value in
+                    // Z powrotem na współrzędne pulpitu i przyklejenie do najbliższej wolnej krawędzi.
+                    var dropped = layout.remote
+                    dropped.x += Int((value.translation.width / t.scale).rounded())
+                    dropped.y += Int((value.translation.height / t.scale).rounded())
+                    dragOffset = .zero
+                    if let snapped = KvmLayout.snap(monitors, dropped) { self.layout = snapped }
+                })
+            .onHover { inside in if inside { NSCursor.openHand.push() } else { NSCursor.pop() } }
+            segmentLine(layout, t)
+        }
+        .animation(Theme.spring, value: layout)
+    }
+
+    /// Wspólny odcinek krawędzi — tędy przejdzie kursor.
+    private func segmentLine(_ layout: KvmLayout, _ t: (scale: CGFloat, dx: CGFloat, dy: CGFloat)) -> some View {
+        let (start, end) = layout.segment
+        let m = layout.monitor
+        let (a, b): (CGPoint, CGPoint) = switch layout.edge {
+        case .right: (CGPoint(x: m.right, y: start), CGPoint(x: m.right, y: end))
+        case .left: (CGPoint(x: m.x, y: start), CGPoint(x: m.x, y: end))
+        case .top: (CGPoint(x: start, y: m.y), CGPoint(x: end, y: m.y))
+        case .bottom: (CGPoint(x: start, y: m.bottom), CGPoint(x: end, y: m.bottom))
+        }
+        return Path { path in
+            path.move(to: CGPoint(x: t.dx + a.x * t.scale, y: t.dy + a.y * t.scale))
+            path.addLine(to: CGPoint(x: t.dx + b.x * t.scale, y: t.dy + b.y * t.scale))
+        }
+        .stroke(Theme.Colors.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+        .allowsHitTesting(false)
+    }
+
+    private var hint: String {
+        guard let layout else { return "" }
+        let (start, end) = layout.segment
+        let side = switch layout.edge {
+        case .left: String(localized: "po lewej")
+        case .right: String(localized: "po prawej")
+        case .top: String(localized: "nad")
+        case .bottom: String(localized: "pod")
+        }
+        let target = layout.monitor == mainBox ? String(localized: "ekranu głównego") : String(localized: "tego monitora")
+        return String(localized: "\(device.name) \(side) \(target) · wspólny fragment: \(end - start) pt")
+    }
+}

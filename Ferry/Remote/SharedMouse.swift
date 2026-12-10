@@ -5,8 +5,8 @@ import ApplicationServices
 /// i steruje drugim komputerem. Wymaga zgody „Dostępność” (przechwytywanie zdarzeń).
 @MainActor
 final class SharedMouseController {
-    /// Dokąd kursor ma „wyjeżdżać”: urządzenie + krawędź tego ekranu. nil = wyłączone.
-    var target: () -> (peer: PairedPeer, host: String, port: UInt16, edge: ScreenEdge)? = { nil }
+    /// Dokąd kursor ma „wyjeżdżać”: urządzenie + układ ekranów (krawędź monitora i wspólny odcinek). nil = wyłączone.
+    var target: () -> (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)? = { nil }
     var node: FerryNode?
     /// Zmiana stanu (do wskaźnika w pasku menu): nazwa sterowanego komputera albo nil.
     var onChange: ((String?) -> Void)?
@@ -19,7 +19,7 @@ final class SharedMouseController {
     private var queue: AsyncStream<InputEvent>.Continuation?
     private var connecting = false
     private var cooldownUntil = Date.distantPast
-    private var edge: ScreenEdge = .right
+    private var layout: KvmLayout?
 
     var isRunning: Bool { tap != nil }
 
@@ -55,13 +55,16 @@ final class SharedMouseController {
         source = nil
     }
 
-    /// Wszystkie ekrany razem (kursor wyjeżdża za krawędź całego pulpitu).
-    private var desktop: CGRect {
+    /// Wszystkie ekrany razem (bez układu kursor wyjeżdża za krawędź całego pulpitu).
+    static var desktop: CGRect { monitors.reduce(CGRect.null) { $0.union($1) } }
+
+    /// Monitory we współrzędnych z lewego górnego rogu ekranu głównego (CGDisplayBounds).
+    static var monitors: [CGRect] {
         var count: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &count)
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         CGGetActiveDisplayList(count, &ids, &count)
-        return ids.map(CGDisplayBounds).reduce(CGRect.null) { $0.union($1) }
+        return ids.prefix(Int(count)).filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay }.map(CGDisplayBounds)
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -79,22 +82,14 @@ final class SharedMouseController {
 
     private func checkEdge(_ point: CGPoint) {
         guard !connecting, activePeer == nil, Date() > cooldownUntil, let target = target(), let node else { return }
-        let bounds = desktop
-        let position: Double? = switch target.edge {
-        case .right where point.x >= bounds.maxX - 1: (point.y - bounds.minY) / bounds.height
-        case .left where point.x <= bounds.minX: (point.y - bounds.minY) / bounds.height
-        case .top where point.y <= bounds.minY: (point.x - bounds.minX) / bounds.width
-        case .bottom where point.y >= bounds.maxY - 1: (point.x - bounds.minX) / bounds.width
-        default: nil
-        }
-        guard let position else { return }
+        guard let position = target.layout.exit(x: Int(point.x.rounded(.down)), y: Int(point.y.rounded(.down))) else { return }
         connecting = true
-        edge = target.edge
+        layout = target.layout
         Task {
             defer { connecting = false }
             do {
                 let session = try await node.openShared(with: target.peer, host: target.host, port: target.port,
-                                                        edge: target.edge.opposite, position: position)
+                                                        edge: target.layout.edge.opposite, position: position)
                 capture(session, peerName: target.peer.name)
             } catch {
                 cooldownUntil = Date().addingTimeInterval(3)
@@ -133,15 +128,9 @@ final class SharedMouseController {
         activePeer = nil
         CGAssociateMouseAndMouseCursorPosition(1)
         CGDisplayShowCursor(CGMainDisplayID())
-        let bounds = desktop
-        let p = min(max(position ?? 0.5, 0), 1)
-        let inset: CGFloat = 40
-        let point: CGPoint = switch edge {
-        case .right: CGPoint(x: bounds.maxX - inset, y: bounds.minY + p * bounds.height)
-        case .left: CGPoint(x: bounds.minX + inset, y: bounds.minY + p * bounds.height)
-        case .top: CGPoint(x: bounds.minX + p * bounds.width, y: bounds.minY + inset)
-        case .bottom: CGPoint(x: bounds.minX + p * bounds.width, y: bounds.maxY - inset)
-        }
+        let back = layout ?? KvmLayout.whole(Box(Self.desktop), edge: .right)
+        let entry = back.entry(position: position ?? 0.5, inset: 40)
+        let point = CGPoint(x: entry.x, y: entry.y)
         CGWarpMouseCursorPosition(point)
         cooldownUntil = Date().addingTimeInterval(0.6)
         onChange?(nil)

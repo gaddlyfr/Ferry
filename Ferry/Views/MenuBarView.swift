@@ -254,6 +254,9 @@ struct DeviceRow: View {
                                systemImage: "cursorarrow.motionlines") {
                             model.sharedPeerID = model.sharedPeerID == device.id ? nil : device.id
                         }
+                        if model.sharedPeerID == device.id {
+                            Button("Układ ekranów…", systemImage: "rectangle.split.2x1") { LayoutWindow.show(model: model, device: device) }
+                        }
                         Divider()
                         Button("Zapomnij to urządzenie", role: .destructive) { model.forget(device) }
                     } label: { Image(systemName: "ellipsis") }
