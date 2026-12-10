@@ -1,103 +1,116 @@
 {
-  "clientNonce" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-  "clientPrivate" : "1111111111111111111111111111111111111111111111111111111111111111",
-  "clientPublic" : "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
-  "comment" : "Ferry protokół v1 — wektory testowe (wygenerowane CryptoKit). Klucze prywatne P-256 jako 32 bajty big-endian.",
-  "ecdh" : "ccfc261f58193c98ca4ad4a53bbac6f0ee29bc4d48438090446908622ca79af6",
-  "fileNames" : [
+  "beacon": {
+    "id": "8c0fd7a2-0000-4000-8000-000000000001",
+    "json": "{\"ferry\":1,\"id\":\"8c0fd7a2-0000-4000-8000-000000000001\",\"name\":\"PC Ani\",\"platform\":\"windows\",\"port\":47801}",
+    "name": "PC Ani",
+    "platform": "windows",
+    "port": 47801,
+    "rejected": [
+      "{\"most\":1,\"id\":\"x\",\"port\":47800}",
+      "{\"ferry\":2,\"id\":\"x\",\"port\":47800}",
+      "{\"ferry\":1,\"port\":47800}",
+      "{\"ferry\":1,\"id\":\"x\",\"port\":70000}"
+    ]
+  },
+  "clientNonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "clientPrivate": "1111111111111111111111111111111111111111111111111111111111111111",
+  "clientPublic": "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
+  "comment": "Ferry protokół v1 — wektory testowe (wygenerowane CryptoKit). Klucze prywatne P-256 jako 32 bajty big-endian.",
+  "ecdh": "ccfc261f58193c98ca4ad4a53bbac6f0ee29bc4d48438090446908622ca79af6",
+  "fileNames": [
     {
-      "in" : "raport.pdf",
-      "out" : "raport.pdf"
+      "in": "raport.pdf",
+      "out": "raport.pdf"
     },
     {
-      "in" : "folder/zdjęcie 1.jpg",
-      "out" : "folder/zdjęcie 1.jpg"
+      "in": "folder/zdjęcie 1.jpg",
+      "out": "folder/zdjęcie 1.jpg"
     },
     {
-      "in" : "../../etc/passwd",
-      "out" : "etc/passwd"
+      "in": "../../etc/passwd",
+      "out": "etc/passwd"
     },
     {
-      "in" : "/Users/x/a.txt",
-      "out" : "Users/x/a.txt"
+      "in": "/Users/x/a.txt",
+      "out": "Users/x/a.txt"
     },
     {
-      "in" : "a\\b\\c.txt",
-      "out" : "a/b/c.txt"
+      "in": "a\\b\\c.txt",
+      "out": "a/b/c.txt"
     },
     {
-      "in" : "C:\\Windows\\win.ini",
-      "out" : "C/Windows/win.ini"
+      "in": "C:\\Windows\\win.ini",
+      "out": "C/Windows/win.ini"
     },
     {
-      "in" : "zły<>:\"|?*plik.txt",
-      "out" : "złyplik.txt"
+      "in": "zły<>:\"|?*plik.txt",
+      "out": "złyplik.txt"
     },
     {
-      "in" : "kropka. . ",
-      "out" : "kropka"
+      "in": "kropka. . ",
+      "out": "kropka"
     },
     {
-      "in" : "CON",
-      "out" : "_CON"
+      "in": "CON",
+      "out": "_CON"
     },
     {
-      "in" : "nul.txt",
-      "out" : "_nul.txt"
+      "in": "nul.txt",
+      "out": "_nul.txt"
     },
     {
-      "in" : "com1",
-      "out" : "_com1"
+      "in": "com1",
+      "out": "_com1"
     },
     {
-      "in" : "console.txt",
-      "out" : "console.txt"
+      "in": "console.txt",
+      "out": "console.txt"
     },
     {
-      "in" : "..",
-      "out" : "plik"
+      "in": "..",
+      "out": "plik"
     },
     {
-      "in" : "",
-      "out" : "plik"
+      "in": "",
+      "out": "plik"
     },
     {
-      "in" : "a/./b",
-      "out" : "a/b"
+      "in": "a/./b",
+      "out": "a/b"
     },
     {
-      "in" : "tab\there.txt",
-      "out" : "tabhere.txt"
+      "in": "tab\there.txt",
+      "out": "tabhere.txt"
     }
   ],
-  "frames" : [
+  "frames": [
     {
-      "counter" : 0,
-      "direction" : "c2s",
-      "mode" : "paired",
-      "plaintext" : "017b2274223a2261757468227d",
-      "sealed" : "5faa8fefca2d085e6256e8f4bfeb60bd46401cb9452666b1f875cfc980"
+      "counter": 0,
+      "direction": "c2s",
+      "mode": "paired",
+      "plaintext": "017b2274223a2261757468227d",
+      "sealed": "5faa8fefca2d085e6256e8f4bfeb60bd46401cb9452666b1f875cfc980"
     },
     {
-      "counter" : 5,
-      "direction" : "s2c",
-      "mode" : "paired",
-      "plaintext" : "0200010203fafbfc",
-      "sealed" : "aa01927865ae8246d0081a49f82f1a4ffc59807a0224d12d"
+      "counter": 5,
+      "direction": "s2c",
+      "mode": "paired",
+      "plaintext": "0200010203fafbfc",
+      "sealed": "aa01927865ae8246d0081a49f82f1a4ffc59807a0224d12d"
     }
   ],
-  "pair" : {
-    "c2s" : "94cd0d0d528fe347474884708a5a20f9884877d5cb1b5a094c5094fdbdf7d619",
-    "code" : "036128",
-    "key" : "09a1dcce10c1559a846c6ea8187ea01e5e91d0e120f9850d24cf2f78f0ac70a3",
-    "s2c" : "f81bc47c95b1f31d4be913ccc4b6be056d77b67ecbbb2fe9affc520415329cb5"
+  "pair": {
+    "c2s": "94cd0d0d528fe347474884708a5a20f9884877d5cb1b5a094c5094fdbdf7d619",
+    "code": "036128",
+    "key": "09a1dcce10c1559a846c6ea8187ea01e5e91d0e120f9850d24cf2f78f0ac70a3",
+    "s2c": "f81bc47c95b1f31d4be913ccc4b6be056d77b67ecbbb2fe9affc520415329cb5"
   },
-  "paired" : {
-    "c2s" : "60cefbaf6f1002581ead80ae643f58e95e3422584e7436b4f8dc4b7c7312ecf0",
-    "key" : "3333333333333333333333333333333333333333333333333333333333333333",
-    "s2c" : "f396da184d18d0183f3b8d769ededee89f62854e4136492581cf787eec793979"
+  "paired": {
+    "c2s": "60cefbaf6f1002581ead80ae643f58e95e3422584e7436b4f8dc4b7c7312ecf0",
+    "key": "3333333333333333333333333333333333333333333333333333333333333333",
+    "s2c": "f396da184d18d0183f3b8d769ededee89f62854e4136492581cf787eec793979"
   },
-  "serverNonce" : "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
-  "serverPrivate" : "2222222222222222222222222222222222222222222222222222222222222222",
-  "serverPublic" : "04d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf350185e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285"
+  "serverNonce": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+  "serverPrivate": "2222222222222222222222222222222222222222222222222222222222222222",
+  "serverPublic": "04d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf350185e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285"
 }

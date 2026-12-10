@@ -10,9 +10,9 @@ struct Beacon: Equatable, Sendable {
     var port: UInt16
     var seen: Date
 
-    /// `{"most":1,"id":…,"name":…,"platform":…,"port":…}` (PROTOCOL 1).
+    /// `{"ferry":1,"id":…,"name":…,"platform":…,"port":…}` (PROTOCOL 1).
     static func parse(_ data: Data, host: String, now: Date = Date()) -> Beacon? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], (json["most"] as? Int) == 1,
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], (json["ferry"] as? Int) == 1,
               let id = json["id"] as? String, !id.isEmpty, id.count <= 64,
               let port = json["port"] as? Int, (1...65535).contains(port) else { return nil }
         return Beacon(id: id.lowercased(), name: String((json["name"] as? String ?? "?").prefix(64)),
@@ -21,7 +21,7 @@ struct Beacon: Equatable, Sendable {
     }
 
     static func payload(identity: LocalIdentity, port: UInt16) -> Data {
-        let json: [String: Any] = ["most": 1, "id": identity.id, "name": identity.name, "platform": identity.platform, "port": Int(port)]
+        let json: [String: Any] = ["ferry": 1, "id": identity.id, "name": identity.name, "platform": identity.platform, "port": Int(port)]
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
     }
 }
@@ -38,7 +38,7 @@ final class Discovery: @unchecked Sendable {
     private var socketFD: Int32 = -1
     private var timer: DispatchSourceTimer?
     private var readSource: DispatchSourceRead?
-    private let queue = DispatchQueue(label: "most.discovery")
+    private let queue = DispatchQueue(label: "ferry.discovery")
 
     init(identity: LocalIdentity, tcpPort: UInt16, udpPort: UInt16 = Discovery.defaultPort, onBeacon: @escaping @Sendable (Beacon) -> Void) {
         self.identity = identity

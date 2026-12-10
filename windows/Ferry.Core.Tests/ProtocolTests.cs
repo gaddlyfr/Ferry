@@ -91,6 +91,25 @@ public class ProtocolTests
         }
     }
 
+    /// <summary>Rozgłoszenie z wektorów — to samo czyta wersja na Maca.</summary>
+    [Fact]
+    public void BeaconMatchesVectors()
+    {
+        var beacon = V["beacon"]!.AsObject();
+        var parsed = Beacon.Parse(System.Text.Encoding.UTF8.GetBytes(beacon["json"]!.GetValue<string>()), "10.0.0.9");
+        Assert.NotNull(parsed);
+        Assert.Equal(beacon["id"]!.GetValue<string>(), parsed!.Id);
+        Assert.Equal(beacon["name"]!.GetValue<string>(), parsed.Name);
+        Assert.Equal(beacon["platform"]!.GetValue<string>(), parsed.Platform);
+        Assert.Equal(beacon["port"]!.GetValue<int>(), parsed.Port);
+        foreach (var rejected in beacon["rejected"]!.AsArray())
+            Assert.Null(Beacon.Parse(System.Text.Encoding.UTF8.GetBytes(rejected!.GetValue<string>()), "x"));
+        var own = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(Beacon.Payload(new LocalIdentity("a", "b"), 1))!;
+        var expected = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(beacon["json"]!.GetValue<string>())!;
+        Assert.Equal(expected.Select(p => p.Key).Order(), own.Select(p => p.Key).Order());
+        Assert.Equal(1, own["ferry"]!.GetValue<int>());
+    }
+
     [Fact]
     public void BeaconParsing()
     {

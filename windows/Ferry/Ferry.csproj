@@ -11,7 +11,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>Ferry</AssemblyName>
     <RootNamespace>Ferry</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <ApplicationIcon>Assets/ferry.ico</ApplicationIcon>
     <Product>Ferry</Product>
     <Description>Ferry — pliki i schowek między Windowsem a Makiem</Description>

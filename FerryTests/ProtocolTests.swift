@@ -68,6 +68,24 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(FerryCrypto.formatCode("012345"), "012 345")
     }
 
+    /// Rozgłoszenie z wektorów — to samo czyta wersja dla Windows (zmiana nazwy zepsuła to raz po cichu).
+    func testBeaconMatchesVectors() throws {
+        let beacon = vectors["beacon"] as! [String: Any]
+        let parsed = try XCTUnwrap(Beacon.parse(Data((beacon["json"] as! String).utf8), host: "10.0.0.9"))
+        XCTAssertEqual(parsed.id, beacon["id"] as? String)
+        XCTAssertEqual(parsed.name, beacon["name"] as? String)
+        XCTAssertEqual(parsed.platform, beacon["platform"] as? String)
+        XCTAssertEqual(Int(parsed.port), beacon["port"] as? Int)
+        for rejected in beacon["rejected"] as! [String] {
+            XCTAssertNil(Beacon.parse(Data(rejected.utf8), host: "x"), rejected)
+        }
+        // Własne rozgłoszenie musi dać się przeczytać według wektora (ten sam klucz protokołu).
+        let own = try XCTUnwrap(JSONSerialization.jsonObject(with: Beacon.payload(identity: LocalIdentity(id: "a", name: "b"), port: 1)) as? [String: Any])
+        let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: Data((beacon["json"] as! String).utf8)) as? [String: Any])
+        XCTAssertEqual(Set(own.keys), Set(expected.keys))
+        XCTAssertEqual(own["ferry"] as? Int, 1)
+    }
+
     func testBeaconParsing() {
         let identity = LocalIdentity(id: "abc", name: "Mac", platform: "mac")
         let beacon = Beacon.parse(Beacon.payload(identity: identity, port: 47800), host: "10.0.0.2")
