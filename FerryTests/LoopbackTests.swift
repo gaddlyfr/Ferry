@@ -45,6 +45,9 @@ final class TestDelegate: FerryNodeDelegate {
     func node(_ node: FerryNode, remoteAccessFor peer: PairedPeer) -> RemoteAccess? { access }
     func node(_ node: FerryNode, remoteSession peer: PairedPeer, kind: RemoteKind, active: Bool) { sessions.append((kind, active)) }
 
+    var status: PeerStatus?
+    func nodeStatus(_ node: FerryNode) -> PeerStatus? { status }
+
     func node(_ node: FerryNode, transfer: TransferUpdate) {
         switch transfer.phase {
         case let .finished(urls) where transfer.direction == .incoming: finished.append(urls)

@@ -47,6 +47,8 @@ protocol FerryNodeDelegate: AnyObject {
     /// Ktoś zaczął / skończył oglądać ten ekran albo sterować — do wskaźnika w pasku menu.
     func node(_ node: FerryNode, remoteSession peer: PairedPeer, kind: RemoteKind, active: Bool)
     func node(_ node: FerryNode, transfer: TransferUpdate)
+    /// Stan tego komputera dla drugiego; nil = udostępnianie wyłączone (PROTOCOL 7.1).
+    func nodeStatus(_ node: FerryNode) -> PeerStatus?
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -270,6 +272,7 @@ final class FerryNode: @unchecked Sendable {
     /// Obsługa rozszerzeń; `true` = rozmowa zakończona. Domyślnie: nieznana wiadomość.
     func serveExtension(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
         if try await serveSync(type, json: json, session: session, peer: peer) { return false }
+        if try await serveStatus(type, session: session) { return false }
         if try await serveScreen(type, json: json, session: session, peer: peer) { return true }
         throw FerryError.protocolViolation("nieznana wiadomość \(type)")
     }

@@ -32,3 +32,32 @@ extension LoopbackTests {
         XCTAssertNil(a.store.peer("bbbb")?.manualPort)
     }
 }
+
+extension LoopbackTests {
+    @MainActor
+    func testStatus() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        do {
+            _ = try await a.status(of: peerB, host: "127.0.0.1", port: b.port)
+            XCTFail("Udostępnianie stanu wyłączone")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
+        }
+        delegateB.status = PeerStatus(battery: 0.42, charging: true, cpu: 0.125, ram: 0.5, diskFree: 1000, diskTotal: 5000, uptime: 90000)
+        let status = try await a.status(of: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(status, delegateB.status)
+        XCTAssertTrue(status.summary.hasPrefix("⚡42% · CPU 13% · RAM 50%"), status.summary)
+
+        // Bez baterii pola nie ma.
+        XCTAssertNil(PeerStatus(cpu: 0.1).json["battery"])
+        XCTAssertNil(PeerStatus(json: PeerStatus(cpu: 0.1).json).battery)
+    }
+
+    func testSystemStatusReadsThisMac() {
+        let status = SystemStatus.read()
+        XCTAssertGreaterThan(status.diskTotal, 0)
+        XCTAssertGreaterThan(status.ram, 0)
+        XCTAssertGreaterThan(status.uptime, 0)
+    }
+}

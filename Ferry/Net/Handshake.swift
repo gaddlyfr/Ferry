@@ -19,7 +19,9 @@ enum Caps {
     static let screenConfig = "screen-config"
     static let h264 = "h264"
     static let kvm = "kvm"
-    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm]
+    // 1.4 (PROTOCOL 7)
+    static let status = "status"
+    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).

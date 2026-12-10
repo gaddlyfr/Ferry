@@ -134,6 +134,10 @@ final class FerryModel {
     var revealReceived: Bool {
         didSet { defaults.set(revealReceived, forKey: "revealReceived") }
     }
+    /// Pozwól sparowanym komputerom widzieć stan tego Maca (bateria, procesor, pamięć, dysk).
+    var shareStatus: Bool {
+        didSet { defaults.set(shareStatus, forKey: "shareStatus") }
+    }
     /// Urządzenie, z którym synchronizujemy `~/Ferry Sync` (nil = wyłączone).
     var syncPeerID: String? {
         didSet {
@@ -210,6 +214,7 @@ final class FerryModel {
         clipboardSync = defaults.object(forKey: "clipboardSync") as? Bool ?? true
         receiveFiles = defaults.object(forKey: "receiveFiles") as? Bool ?? true
         revealReceived = defaults.object(forKey: "revealReceived") as? Bool ?? false
+        shareStatus = defaults.object(forKey: "shareStatus") as? Bool ?? true
         identity = LocalIdentity(id: id, name: String(name.prefix(64)))
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
@@ -601,6 +606,8 @@ extension FerryModel: FerryNodeDelegate {
     }
 
     func nodeAcceptsFiles(_ node: FerryNode) -> Bool { receiveFiles }
+
+    func nodeStatus(_ node: FerryNode) -> PeerStatus? { shareStatus ? SystemStatus.read() : nil }
 
     func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder? {
         syncPeerID == peer.id ? syncFolder : nil
