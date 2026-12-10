@@ -75,14 +75,15 @@ struct MenuBarView: View {
     /// Tryb gościa: każdy w tej sieci może wysłać pliki — z paskiem odliczania.
     private var guestBanner: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            HStack(alignment: .top) {
                 Label("Tryb gościa: każdy w tej sieci może wysłać Ci pliki", systemImage: "person.badge.clock")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Theme.Colors.accentLight)
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
                 Button("Wyłącz") { model.setGuestMode(false) }.buttonStyle(.link).font(.caption)
             }
-            ProgressView(value: model.guestRemaining, total: FerryModel.guestDuration).controlSize(.small)
+            ProgressView(value: model.guestRemaining, total: FerryModel.guestDuration).controlSize(.small).tint(Theme.Colors.accent)
             Text("Jeszcze \(Int((model.guestRemaining / 60).rounded(.up))) min")
                 .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
         }
