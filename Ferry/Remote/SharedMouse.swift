@@ -20,6 +20,12 @@ final class SharedMouseController {
     private var connecting = false
     private var cooldownUntil = Date.distantPast
     private var layout: KvmLayout?
+    /// Przeciąganie plików przez krawędź (PROTOCOL 7.5): licznik schowka przeciągania przy wciśnięciu przycisku
+    /// i czy łapacz pod kursorem czeka na puszczenie.
+    private var dragChangeCount = NSPasteboard(name: .drag).changeCount
+    private var catching = false
+    /// Znacznik naszych własnych zdarzeń (przepuszczane bez zmian).
+    private static let marker: Int64 = 0x4645_5259
 
     var isRunning: Bool { tap != nil }
 
@@ -72,17 +78,32 @@ final class SharedMouseController {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         }
+        if event.getIntegerValueField(.eventSourceUserData) == Self.marker { return Unmanaged.passUnretained(event) }
         guard activePeer != nil else {
-            if type == .mouseMoved || type == .leftMouseDragged { checkEdge(event.location) }
+            if type == .leftMouseDown { dragChangeCount = NSPasteboard(name: .drag).changeCount }
+            if type == .mouseMoved || type == .leftMouseDragged { checkEdge(event.location, dragging: type == .leftMouseDragged) }
+            return Unmanaged.passUnretained(event)
+        }
+        // Puszczenie przycisku przy przeciąganiu plików: także tutaj, żeby trafiło w łapacz (Finder kończy przeciąganie).
+        if type == .leftMouseUp, catching {
+            forward(type, event)
+            catching = false
+            DropCatcher.shared.hide(after: 0.3)
             return Unmanaged.passUnretained(event)
         }
         forward(type, event)
         return nil // przechwycone — ten Mac ich nie dostaje
     }
 
-    private func checkEdge(_ point: CGPoint) {
+    private func checkEdge(_ point: CGPoint, dragging: Bool) {
         guard !connecting, activePeer == nil, Date() > cooldownUntil, let target = target(), let node else { return }
         guard let position = target.layout.exit(x: Int(point.x.rounded(.down)), y: Int(point.y.rounded(.down))) else { return }
+        // Przy krawędzi z wciśniętym przyciskiem i plikami w schowku przeciągania — łapacz pod kursorem.
+        let files = dragging ? DropCatcher.draggedFiles(since: dragChangeCount) : []
+        if !files.isEmpty {
+            DropCatcher.shared.show(at: point)
+            wiggle(at: point, edge: target.layout.edge)
+        }
         connecting = true
         layout = target.layout
         Task {
@@ -91,7 +112,9 @@ final class SharedMouseController {
                 let session = try await node.openShared(with: target.peer, host: target.host, port: target.port,
                                                         edge: target.layout.edge.opposite, position: position)
                 capture(session, peerName: target.peer.name)
+                if !files.isEmpty { sendDragged(files, session: session, target: target) }
             } catch {
+                if !files.isEmpty { DropCatcher.shared.hide() }
                 cooldownUntil = Date().addingTimeInterval(3)
                 onError?(error.localizedDescription)
             }
@@ -118,9 +141,44 @@ final class SharedMouseController {
         onChange?(peerName)
     }
 
+    /// Ruch o 1 pt w głąb ekranu i z powrotem — przeciąganie zauważa łapacz pod kursorem.
+    private func wiggle(at point: CGPoint, edge: ScreenEdge) {
+        let inward: CGPoint = switch edge {
+        case .right: CGPoint(x: point.x - 1, y: point.y)
+        case .left: CGPoint(x: point.x + 1, y: point.y)
+        case .top: CGPoint(x: point.x, y: point.y + 1)
+        case .bottom: CGPoint(x: point.x, y: point.y - 1)
+        }
+        for location in [inward, point] {
+            let event = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: location, mouseButton: .left)
+            event?.setIntegerValueField(.eventSourceUserData, value: Self.marker)
+            event?.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    /// Pliki przeciągnięte przez krawędź: druga strona (z `kvm-drag`) upuści je pod kursorem, starsza — do Pobranych.
+    private func sendDragged(_ files: [URL], session: SharedInput, target: (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)) {
+        catching = true
+        guard let node else { return }
+        let batch = UUID().uuidString.lowercased()
+        let canDrag = session.canDrag
+        Task {
+            if canDrag { try? await session.sendDrag(batch: batch, names: files.map(\.lastPathComponent)) }
+            do {
+                try await node.sendFiles(files, to: target.peer, host: target.host, port: target.port, dragBatch: canDrag ? batch : nil)
+            } catch {
+                onError?(error.localizedDescription)
+            }
+        }
+    }
+
     /// Oddaje kursor temu Macowi (przy krawędzi, w miejscu `position`).
     private func release(at position: Double?) {
         guard activePeer != nil else { return }
+        if catching {
+            catching = false
+            DropCatcher.shared.hide(after: 0.3)
+        }
         queue?.finish()
         queue = nil
         session?.close()
