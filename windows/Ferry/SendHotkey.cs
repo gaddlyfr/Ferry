@@ -28,8 +28,47 @@ public sealed class SendHotkey : IDisposable
                 Pressed?.Invoke(ExplorerSelection(GetForegroundWindow()));
                 handled = true;
             }
+            if (msg == WM_HOTKEY && wParam == PasteId)
+            {
+                PastePressed?.Invoke();
+                handled = true;
+            }
             return IntPtr.Zero;
         });
+    }
+
+    // ------------------------------------------------------------------ Ctrl+Alt+V: wklej z drugiego komputera
+
+    private const int PasteId = 0x4656;
+    private const uint VK_V = 0x56;
+    private bool _pasteRegistered;
+
+    public event Action? PastePressed;
+
+    public bool PasteEnabled
+    {
+        get => _pasteRegistered;
+        set
+        {
+            if (value == _pasteRegistered) return;
+            if (value) _pasteRegistered = RegisterHotKey(_window.Handle, PasteId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_V);
+            else
+            {
+                UnregisterHotKey(_window.Handle, PasteId);
+                _pasteRegistered = false;
+            }
+        }
+    }
+
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
+    /// <summary>Czeka, aż użytkownik puści Ctrl, Alt i Shift (inaczej wklejenie dałoby Ctrl+Alt+V), potem wysyła Ctrl+V.</summary>
+    public static async Task PasteAsync()
+    {
+        for (int i = 0; i < 40 && new[] { 0x11, 0x12, 0x10 }.Any(k => (GetAsyncKeyState(k) & 0x8000) != 0); i++) await Task.Delay(25);
+        const ushort VK_CONTROL = 0x11;
+        Win32.Send(Win32.Key(VK_CONTROL, true, false), Win32.Key((ushort)VK_V, true, false),
+            Win32.Key((ushort)VK_V, false, false), Win32.Key(VK_CONTROL, false, false));
     }
 
     public bool Enabled
@@ -77,6 +116,7 @@ public sealed class SendHotkey : IDisposable
     public void Dispose()
     {
         Enabled = false;
+        PasteEnabled = false;
         _window.Dispose();
     }
 }

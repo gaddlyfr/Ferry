@@ -83,6 +83,17 @@ public partial class App : Application
         };
         _hotkey.Enabled = _model.Settings.SendHotkey;
         _model.HotkeyChanged += enabled => _hotkey.Enabled = enabled;
+        _hotkey.PasteEnabled = _model.Settings.PasteHotkey;
+        _model.PasteHotkeyChanged += enabled => _hotkey.PasteEnabled = enabled;
+        _hotkey.PastePressed += async () =>
+        {
+            if (_model.PasteSource() is not { } source)
+            {
+                Balloon("Wklej z drugiego komputera", "Żaden sparowany komputer nie jest w sieci (albo jest ich kilka — wybierz w menu Więcej → Pobierz schowek).", null);
+                return;
+            }
+            if (await _model.PullClipboardAsync(source, paste: true) is { } error) Balloon($"Schowek z: {source.Name}", error, null);
+        };
         ListenForOtherInstances();
 
         // Aktualizacje: chwilę po starcie, potem co 6 godzin; instalacja sama, gdy nic się nie dzieje (co 30 min ponowna próba).

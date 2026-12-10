@@ -237,6 +237,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         _syncTimer.Start();
         SetupRemote();
         Node.StatusProvider = () => Settings.ShareStatus ? SystemStatus.Read() : null;
+        UpdateClipboardPull();
         _tick.Start();
         Refresh();
     }
@@ -648,6 +649,56 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Clipboard.Write(item.Content);
         Remember(item.Content, item.From);
         BroadcastClipboard(item.Content);
+    }
+
+    // ------------------------------------------------------------------ schowek na żądanie (Ctrl+Alt+V)
+
+    public bool AllowClipboardPull
+    {
+        get => Settings.AllowClipboardPull;
+        set { Settings.AllowClipboardPull = value; Settings.Save(); UpdateClipboardPull(); Raise(nameof(AllowClipboardPull)); }
+    }
+
+    public event Action<bool>? PasteHotkeyChanged;
+
+    public bool PasteHotkeyEnabled
+    {
+        get => Settings.PasteHotkey;
+        set { Settings.PasteHotkey = value; Settings.Save(); PasteHotkeyChanged?.Invoke(value); Raise(nameof(PasteHotkeyEnabled)); }
+    }
+
+    private void UpdateClipboardPull() =>
+        Node.ClipboardProvider = Settings.AllowClipboardPull ? () => _ui.Invoke(ClipboardWatcher.Read) : null;
+
+    /// <summary>Komputer, z którego wkleja Ctrl+Alt+V: ten ze wspólnej myszy, a jeśli go nie ma — jedyny sparowany w sieci.</summary>
+    public DeviceVM? PasteSource()
+    {
+        var online = OnlinePaired;
+        return online.FirstOrDefault(d => d.Id == Settings.KvmPeerId) ?? (online.Count == 1 ? online[0] : null);
+    }
+
+    /// <summary>Pobiera schowek drugiego komputera do tego; paste = od razu wkleja (Ctrl+V) w aktywnym oknie.</summary>
+    public async Task<string?> PullClipboardAsync(DeviceVM device, bool paste)
+    {
+        if (Address(device) is not { } address) return new FerryException(FerryError.Unreachable).Message;
+        var (peer, host, port) = address;
+        try
+        {
+            var content = await Task.Run(() => Node.GetClipboardAsync(peer, host, port));
+            Clipboard.Write(content);
+            Remember(content, device.Name);
+            LastClipboard = $"Pobrano z: {device.Name}, {DateTime.Now:HH:mm}";
+            if (paste) await SendHotkey.PasteAsync();
+            return null;
+        }
+        catch (FerryException e) when (e.Code == "disabled")
+        {
+            return $"{device.Name} nie pozwala pobierać schowka (ustawienia Ferry).";
+        }
+        catch (Exception e)
+        {
+            return e.Message;
+        }
     }
 
     public void ClearHistory()

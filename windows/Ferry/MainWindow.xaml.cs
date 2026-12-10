@@ -145,6 +145,12 @@ public partial class MainWindow : Window
         menu.Items.Add(folder);
         menu.Items.Add(view);
         menu.Items.Add(control);
+        var pull = new MenuItem { Header = "Pobierz schowek z tego komputera", Icon = "" };
+        pull.Click += async (_, _) =>
+        {
+            device.Error = await _model.PullClipboardAsync(device, paste: false) ?? "";
+        };
+        menu.Items.Add(pull);
         menu.Items.Add(new Separator());
         menu.Items.Add(sync);
         menu.Items.Add(shared);
