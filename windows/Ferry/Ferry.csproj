@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -11,7 +12,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>Ferry</AssemblyName>
     <RootNamespace>Ferry</RootNamespace>
-    <Version>1.2.1</Version>
+    <Version>1.3.0</Version>
     <ApplicationIcon>Assets/ferry.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>Ferry</Product>
@@ -28,6 +29,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Ferry.Core\Ferry.Core.csproj" />
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
     <Resource Include="Assets\ferry.png" />
   </ItemGroup>
 

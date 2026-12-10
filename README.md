@@ -14,7 +14,7 @@ Pliki i schowek między **Makiem a Windowsem** (i Mac ↔ Mac, PC ↔ PC) w domo
 - Komputery znajdują się same w tej samej sieci. Gdy sieć blokuje wykrywanie (np. szkolne Wi-Fi) — **Połącz po adresie IP…**.
 - **Obrazki w schowku** (np. zrzut ekranu) i **historia** ostatnich 20 wpisów z obu komputerów — kliknięcie wraca do schowka.
 - **Folder synchronizowany** `Ferry Sync` — ta sama zawartość na obu komputerach; usunięte trafiają do Kosza, przy konflikcie zostają obie wersje.
-- **Podgląd ekranu i sterowanie** drugim komputerem w oknie (oglądany komputer musi na to pozwolić w ustawieniach).
+- **Podgląd ekranu i sterowanie** drugim komputerem w oknie (oglądany komputer musi na to pozwolić w ustawieniach) — wideo **H.264** (Mac: VideoToolbox, Windows: Media Foundation), do 60 kl./s; rozdzielczość, kl./s i jakość do wyboru. Gdy któraś strona nie ma H.264 — automatycznie JPEG.
 - **Wspólna mysz i klawiatura** — wyjeżdżasz kursorem za krawędź ekranu i sterujesz drugim komputerem (powrót: z powrotem kursorem albo ⌃⌥⎋ / Ctrl+Alt+Esc).
 - Przerwane przesyłanie **wznawia się samo**; widać prędkość i czas do końca.
 - Skrót **⌃⌥F** (Mac, Finder) / **Ctrl+Alt+F** (Windows, Eksplorator) wysyła zaznaczone pliki; na Macu pliki można też upuścić na ikonę w pasku menu.

@@ -39,7 +39,11 @@ public partial class ViewerWindow : Window
         _ready = true;
         Title = screen.Control ? $"{name} — sterowanie" : $"{name} — podgląd";
         if (screen.Width > 0 && screen.Height > 0) Height = Width * screen.Height / screen.Width + 40;
-        Closed += (_, _) => screen.Dispose();
+        Closed += (_, _) =>
+        {
+            screen.Dispose();
+            _h264?.Dispose();
+        };
         _ = ReceiveAsync();
         if (!screen.Control) return;
         Frame.MouseMove += (_, e) => Send(Position(e));
@@ -82,40 +86,113 @@ public partial class ViewerWindow : Window
         });
     }
 
-    private ScreenFrame? _pending;
+    private readonly Queue<ScreenFrame> _pending = new();
     private int _decoding;
+    private MfH264Decoder? _h264;
+    private bool _waitingForKey;
+    private WriteableBitmap? _bitmap;
 
-    /// <summary>Dekodowanie w tle; gdy przyjdą dwie klatki naraz, pokazywana jest tylko najnowsza.</summary>
+    /// <summary>Dekodowanie w tle. JPEG: przy zaległościach tylko najnowsza klatka. H.264: każda po kolei (klatki P zależą od
+    /// poprzednich), pokazywana ostatnia zdekodowana; po błędzie — prośba o klatkę kluczową.</summary>
     private void Submit(ScreenFrame frame)
     {
-        Volatile.Write(ref _pending, frame);
-        if (Interlocked.Exchange(ref _decoding, 1) == 1) return;
-        _ = Task.Run(() =>
+        lock (_pending)
         {
-            while (Interlocked.Exchange(ref _pending, null) is { } next)
-            {
-                var image = new BitmapImage();
-                image.BeginInit();
-                image.CacheOption = BitmapCacheOption.OnLoad;
-                image.StreamSource = new MemoryStream(next.Jpeg);
-                image.EndInit();
-                image.Freeze();
-                Dispatcher.Invoke(() => Show(image, next));
-            }
-            Volatile.Write(ref _decoding, 0);
-            if (Volatile.Read(ref _pending) != null) Submit(Volatile.Read(ref _pending)!);
-        });
+            if (frame.Codec == ScreenCodec.Jpeg) _pending.Clear();
+            _pending.Enqueue(frame);
+        }
+        if (Interlocked.Exchange(ref _decoding, 1) == 1) return;
+        _ = Task.Run(Drain);
     }
 
-    private void Show(BitmapImage image, ScreenFrame frame)
+    private void Drain()
+    {
+        while (true)
+        {
+            ScreenFrame[] batch;
+            lock (_pending)
+            {
+                if (_pending.Count == 0)
+                {
+                    Volatile.Write(ref _decoding, 0);
+                    return;
+                }
+                batch = _pending.ToArray();
+                _pending.Clear();
+            }
+            BitmapSource? jpeg = null;
+            (int W, int H, byte[] Bgra)? raw = null;
+            ScreenFrame? shownFrame = null;
+            foreach (var frame in batch)
+            {
+                try
+                {
+                    if (frame.Codec == ScreenCodec.H264)
+                    {
+                        if (_waitingForKey && !frame.IsKey) continue;
+                        _h264 ??= new MfH264Decoder();
+                        var decoded = _h264.Decode(frame.Jpeg, frame.Width, frame.Height);
+                        if (decoded == null) continue; // dekoder bywa o klatkę „do tyłu” — następna to nadrobi
+                        _waitingForKey = false;
+                        raw = decoded;
+                        shownFrame = frame;
+                    }
+                    else
+                    {
+                        var image = new BitmapImage();
+                        image.BeginInit();
+                        image.CacheOption = BitmapCacheOption.OnLoad;
+                        image.StreamSource = new MemoryStream(frame.Jpeg);
+                        image.EndInit();
+                        image.Freeze();
+                        jpeg = image;
+                        shownFrame = frame;
+                    }
+                }
+                catch (Exception)
+                {
+                    // Dekoder się zgubił — od nowa od klatki kluczowej.
+                    _h264?.Dispose();
+                    _h264 = null;
+                    _waitingForKey = true;
+                    _ = _screen.RequestKeyframeAsync();
+                }
+            }
+            if (shownFrame == null) continue;
+            var shown = shownFrame;
+            if (raw is { } r) Dispatcher.Invoke(() => ShowRaw(r.W, r.H, r.Bgra, shown));
+            else if (jpeg != null) Dispatcher.Invoke(() => Show(jpeg, shown));
+        }
+    }
+
+    /// <summary>Klatka H.264 (BGRA) do jednego bufora WriteableBitmap — bez nowych obiektów co klatkę.</summary>
+    private void ShowRaw(int width, int height, byte[] bgra, ScreenFrame frame)
+    {
+        if (_bitmap == null || _bitmap.PixelWidth != width || _bitmap.PixelHeight != height)
+        {
+            _bitmap = new WriteableBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+            Frame.Source = _bitmap;
+        }
+        _bitmap.WritePixels(new Int32Rect(0, 0, width, height), bgra, width * 4, 0);
+        Status.Visibility = Visibility.Collapsed;
+        Count(frame);
+    }
+
+    private void Show(BitmapSource image, ScreenFrame frame)
     {
         Frame.Source = image;
+        _bitmap = null;
         Status.Visibility = Visibility.Collapsed;
-        // Licznik: klatki z ostatniej sekundy i rozmiar obrazu.
+        Count(frame);
+    }
+
+    private void Count(ScreenFrame frame)
+    {
+        // Licznik: klatki z ostatniej sekundy, rozmiar i kodek.
         var now = DateTime.UtcNow;
         _frames.Enqueue(now);
         while (_frames.Count > 0 && now - _frames.Peek() > TimeSpan.FromSeconds(1)) _frames.Dequeue();
-        Meter.Text = $"{_frames.Count} kl./s · {frame.Width}×{frame.Height}";
+        Meter.Text = $"{_frames.Count} kl./s · {frame.Width}×{frame.Height} · {(frame.Codec == ScreenCodec.H264 ? "H.264" : "JPEG")}";
     }
 
     private void Send(InputEvent e) => _ = _screen.SendAsync(e);

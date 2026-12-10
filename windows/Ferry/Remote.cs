@@ -97,16 +97,59 @@ public sealed class ScreenCapturer : IScreenSource
     private ScreenFrame? _lastFrame;
     private readonly object _lock = new();
 
-    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings) => Task.Run(() =>
+    private readonly MfH264Encoder _h264 = new();
+    private bool _keyRequested;
+    public bool SupportsH264 => WindowsH264.Available;
+
+    public void RequestKeyframe()
     {
+        lock (_lock)
+        {
+            _keyRequested = true;
+            _h264.RequestKeyframe();
+        }
+    }
+
+    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings, ScreenCodec codec = ScreenCodec.Jpeg) => Task.Run(() =>
+    {
+        if (codec == ScreenCodec.H264) return CaptureH264(settings);
         byte[] pixels;
         int width, height, stride;
         // Etap 1 (pod blokadą, krótki): kopia ekranu w docelowym rozmiarze do tablicy pikseli.
         lock (_lock)
         {
+            pixels = Grab(settings, out width, out height, out stride, out bool same);
+            // Obraz się nie zmienił — bez kodowania i bez wysyłania.
+            if (same && _lastFrame != null) return _lastFrame with { IsRepeat = true };
+        }
+        return EncodeJpeg(pixels, width, height, stride, settings);
+    });
+
+    /// <summary>H.264: kopia ekranu → NV12 → koder (klatki P zależą od poprzednich, więc wszystko po kolei pod blokadą).</summary>
+    private ScreenFrame CaptureH264(ScreenSettings settings)
+    {
+        lock (_lock)
+        {
+            var pixels = Grab(settings, out int width, out int height, out int stride, out bool same, even: true);
+            if (same && !_keyRequested) return new ScreenFrame([], width, height, IsRepeat: true, Codec: ScreenCodec.H264, IsKey: false);
+            _keyRequested = false;
+            var nv12 = new byte[width * height * 3 / 2];
+            ColorConvert.Bgr24ToNv12(pixels, width, height, stride, nv12);
+            var bitrate = H264Rates.BitsPerSecond(width, height, settings.Quality, settings.Fps);
+            var encoded = _h264.Encode(nv12, width, height, settings.Fps, bitrate);
+            if (encoded is not { } frame) return new ScreenFrame([], width, height, IsRepeat: true, Codec: ScreenCodec.H264, IsKey: false);
+            return new ScreenFrame(frame.Data, width, height, Codec: ScreenCodec.H264, IsKey: frame.IsKey);
+        }
+    }
+
+    /// <summary>Kopia ekranu w docelowym rozmiarze (StretchBlt) do tablicy BGR24; same = identyczna z poprzednią.</summary>
+    private byte[] Grab(ScreenSettings settings, out int width, out int height, out int stride, out bool same, bool even = false)
+    {
+        {
             var bounds = Forms.Screen.PrimaryScreen!.Bounds;
             width = Math.Min(settings.MaxWidth, bounds.Width);
             height = (int)Math.Round(bounds.Height * (double)width / bounds.Width);
+            if (even) { width &= ~1; height &= ~1; } // H.264 / NV12 wymagają parzystych wymiarów
             if (_bitmap == null || _bitmap.Width != width || _bitmap.Height != height)
             {
                 _bitmap?.Dispose();
@@ -140,15 +183,18 @@ public sealed class ScreenCapturer : IScreenSource
             }
             var data = _bitmap.LockBits(new Drawing.Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
             stride = data.Stride;
-            pixels = new byte[stride * height];
+            var pixels = new byte[stride * height];
             Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
             _bitmap.UnlockBits(data);
-            // Obraz się nie zmienił — bez kodowania i bez wysyłania.
-            if (_previous != null && _lastFrame != null && _previous.AsSpan().SequenceEqual(pixels))
-                return _lastFrame with { IsRepeat = true };
+            same = _previous != null && _previous.AsSpan().SequenceEqual(pixels);
             _previous = pixels;
+            return pixels;
         }
-        // Etap 2 (bez blokady): kodowanie JPEG — może się nakładać z kopią następnej klatki.
+    }
+
+    /// <summary>Kodowanie JPEG (bez blokady — może się nakładać z kopią następnej klatki).</summary>
+    private ScreenFrame EncodeJpeg(byte[] pixels, int width, int height, int stride, ScreenSettings settings)
+    {
         var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
         try
         {
@@ -172,7 +218,7 @@ public sealed class ScreenCapturer : IScreenSource
             handle.Free();
         }
         throw new FerryException(FerryError.Remote, "too-big");
-    });
+    }
 }
 
 /// <summary>Wykonuje zdarzenia z drugiego komputera przez SendInput.</summary>

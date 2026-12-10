@@ -174,7 +174,9 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Store = new PeerStore(Settings.Folder);
         Downloads = Path.Combine(KnownFolders.DownloadsFolder, "Ferry");
         var name = Settings.DeviceName.Length > 64 ? Settings.DeviceName[..64] : Settings.DeviceName;
-        Node = new FerryNode(new LocalIdentity(Settings.DeviceId, name), Store, Downloads, this);
+        // H.264 tylko, gdy Media Foundation umie kodować i dekodować (inaczej podgląd w JPEG).
+        var caps = WindowsH264.Available ? Caps.All.Append(Caps.H264).ToHashSet() : Caps.All;
+        Node = new FerryNode(new LocalIdentity(Settings.DeviceId, name) { Caps = caps }, Store, Downloads, this);
         Clipboard.Copied += content =>
         {
             Remember(content, null);
@@ -649,7 +651,8 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             try
             {
                 var settings = new ScreenSettings(Settings.ScreenWidth, Settings.ScreenFps, Settings.ScreenQuality).Clamped;
-                var screen = await Node.OpenScreenAsync(peer, host, port, settings, control);
+                var screen = await Node.OpenScreenAsync(peer, host, port, settings, control,
+                    WindowsH264.Available ? ScreenCodec.H264 : ScreenCodec.Jpeg);
                 await _ui.InvokeAsync(() => new ViewerWindow(screen, device.Name, this, settings).Show());
             }
             catch (FerryException e) when (e.Code == "disabled")
