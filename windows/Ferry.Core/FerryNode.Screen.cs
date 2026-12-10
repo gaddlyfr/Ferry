@@ -44,12 +44,15 @@ public sealed partial class FerryNode
         var slot = new FrameSlot();
         var queue = new FrameQueue();
         if (codec == ScreenCodec.H264) queue.Push(first, int.MaxValue); else slot.Put(first);
+        // H.264 z kilku wątków: klatki z numerem idą do kolejki ściśle po kolei (czekają na brakującą poprzedniczkę).
+        var reorder = new SortedDictionary<long, ScreenFrame>();
+        long nextOrder = first.Order > 0 ? first.Order + 1 : 0;
         var lastProduced = DateTime.UtcNow;
         using var stop = new CancellationTokenSource();
         // Przechwytywanie + kodowanie: osobne zadania w tempie fps (dwa naraz na szybszych komputerach — kopia jednej
         // klatki nakłada się z kodowaniem poprzedniej); nieruchomy obraz nie trafia do bufora.
-        // H.264 koduje klatki po kolei (jeden wątek) — klatki P muszą iść w kolejności.
-        int workers = codec == ScreenCodec.H264 ? 1 : Environment.ProcessorCount >= 4 ? 2 : 1;
+        // H.264 też dwa wątki: kopia ekranu i konwersja równolegle, samo kodowanie po kolei w źródle (numer Order).
+        int workers = Environment.ProcessorCount >= 4 ? 2 : 1;
         long stamp = 0, newest = 0;
         var producers = Enumerable.Range(0, workers).Select(index => Task.Run(async () =>
         {
@@ -69,7 +72,27 @@ public sealed partial class FerryNode
                         if (codec == ScreenCodec.H264)
                         {
                             // Kolejka dłuższa niż ~1 s — sieć nie nadąża: czyścimy i zaczynamy od klatki kluczowej.
-                            if (!queue.Push(frame, Math.Max(current.Fps, 10))) source.RequestKeyframe();
+                            if (frame.Order <= 0)
+                            {
+                                if (!queue.Push(frame, Math.Max(current.Fps, 10))) source.RequestKeyframe();
+                            }
+                            else
+                            {
+                                reorder[frame.Order] = frame;
+                                if (nextOrder == 0) nextOrder = reorder.Keys.First();
+                                while (reorder.Remove(nextOrder, out var ready))
+                                {
+                                    nextOrder++;
+                                    if (!queue.Push(ready, Math.Max(current.Fps, 10))) source.RequestKeyframe();
+                                }
+                                // Poprzedniczka nie przyszła (błąd w wątku) — porzucamy zaległe, od nowa od klatki kluczowej.
+                                if (reorder.Count > 8)
+                                {
+                                    reorder.Clear();
+                                    nextOrder = 0;
+                                    source.RequestKeyframe();
+                                }
+                            }
                         }
                         // Tylko nowsza od już wystawionej (drugi wątek mógł skończyć wcześniej).
                         else if (mine > newest) { newest = mine; slot.Put(frame); }

@@ -6,6 +6,22 @@ namespace Ferry.Core.Tests;
 public class ColorTests
 {
     [Fact]
+    public void ParallelConversionMatchesSingleThreaded()
+    {
+        const int w = 1282, h = 724, stride = 1282 * 3 + 2; // nie wielokrotność pasa, wiersze z dopełnieniem
+        var bgr = new byte[stride * h];
+        new Random(7).NextBytes(bgr);
+        byte[] serial = new byte[w * h * 3 / 2], parallel = new byte[w * h * 3 / 2];
+        ColorConvert.Bgr24ToNv12(bgr.AsSpan(), w, h, stride, serial.AsSpan());
+        ColorConvert.Bgr24ToNv12(bgr, w, h, stride, parallel);
+        Assert.Equal(serial, parallel);
+        byte[] back1 = new byte[w * h * 4], back2 = new byte[w * h * 4];
+        ColorConvert.Nv12ToBgra32(serial.AsSpan(), w, h, w, w * h, back1.AsSpan());
+        ColorConvert.Nv12ToBgra32(serial, w, h, w, w * h, back2);
+        Assert.Equal(back1, back2);
+    }
+
+    [Fact]
     public void Bgr24ToNv12AndBackKeepsColors()
     {
         int w = 64, h = 32, stride = w * 3 + 4; // wiersze z wyrównaniem jak w Bitmap

@@ -3,12 +3,26 @@ namespace Ferry.Core;
 /// <summary>Konwersje kolorów dla H.264 (BT.601, zakres ograniczony): BGR24 → NV12 (koder) i NV12 → BGRA32 (dekoder).</summary>
 public static class ColorConvert
 {
+    /// <summary>Wierszy na jedno zadanie przy podziale na rdzenie (parzyste — NV12 łączy wiersze parami).</summary>
+    private const int Band = 64;
+
+    /// <summary>BGR24 → NV12 na kilku rdzeniach (pasy wierszy).</summary>
+    public static void Bgr24ToNv12(byte[] bgr, int width, int height, int stride, byte[] nv12)
+    {
+        if (width * height < 640 * 480) { Bgr24ToNv12(bgr.AsSpan(), width, height, stride, nv12.AsSpan()); return; }
+        Parallel.For(0, (height + Band - 1) / Band, band =>
+            Bgr24ToNv12Rows(bgr, width, height, stride, nv12, band * Band, Math.Min(height, (band + 1) * Band)));
+    }
+
     /// <summary>BGR24 (wiersze co <paramref name="stride"/> bajtów) → NV12 (Y: width×height, potem UV przeplatane: width×height/2).</summary>
-    public static void Bgr24ToNv12(ReadOnlySpan<byte> bgr, int width, int height, int stride, Span<byte> nv12)
+    public static void Bgr24ToNv12(ReadOnlySpan<byte> bgr, int width, int height, int stride, Span<byte> nv12) =>
+        Bgr24ToNv12Rows(bgr, width, height, stride, nv12, 0, height);
+
+    private static void Bgr24ToNv12Rows(ReadOnlySpan<byte> bgr, int width, int height, int stride, Span<byte> nv12, int from, int to)
     {
         var y = nv12[..(width * height)];
         var uv = nv12.Slice(width * height, width * height / 2);
-        for (int row = 0; row < height; row += 2)
+        for (int row = from; row < to; row += 2)
         {
             var line0 = bgr.Slice(row * stride, width * 3);
             var line1 = bgr.Slice((row + 1) * stride, width * 3);
@@ -35,10 +49,21 @@ public static class ColorConvert
 
     private static byte Luma(int r, int g, int b) => (byte)(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
 
-    /// <summary>NV12 (wiersze co <paramref name="nvStride"/>, płaszczyzna UV od <paramref name="uvOffset"/>) → BGRA32 (wiersze co width×4).</summary>
-    public static void Nv12ToBgra32(ReadOnlySpan<byte> nv12, int width, int height, int nvStride, int uvOffset, Span<byte> bgra)
+    /// <summary>NV12 → BGRA32 na kilku rdzeniach (pasy wierszy).</summary>
+    public static void Nv12ToBgra32(byte[] nv12, int width, int height, int nvStride, int uvOffset, byte[] bgra)
     {
-        for (int row = 0; row < height; row++)
+        if (width * height < 640 * 480) { Nv12ToBgra32(nv12.AsSpan(), width, height, nvStride, uvOffset, bgra.AsSpan()); return; }
+        Parallel.For(0, (height + Band - 1) / Band, band =>
+            Nv12ToBgra32Rows(nv12, width, nvStride, uvOffset, bgra, band * Band, Math.Min(height, (band + 1) * Band)));
+    }
+
+    /// <summary>NV12 (wiersze co <paramref name="nvStride"/>, płaszczyzna UV od <paramref name="uvOffset"/>) → BGRA32 (wiersze co width×4).</summary>
+    public static void Nv12ToBgra32(ReadOnlySpan<byte> nv12, int width, int height, int nvStride, int uvOffset, Span<byte> bgra) =>
+        Nv12ToBgra32Rows(nv12, width, nvStride, uvOffset, bgra, 0, height);
+
+    private static void Nv12ToBgra32Rows(ReadOnlySpan<byte> nv12, int width, int nvStride, int uvOffset, Span<byte> bgra, int from, int to)
+    {
+        for (int row = from; row < to; row++)
         {
             var yRow = nv12.Slice(row * nvStride, width);
             var uvRow = nv12.Slice(uvOffset + row / 2 * nvStride, width);

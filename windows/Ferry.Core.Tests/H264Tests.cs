@@ -25,25 +25,32 @@ public sealed class RecordedScreen : IScreenSource
 
     public bool SupportsH264 => true;
 
+    /// <summary>Jak Windows: klatki dostają numer Order przy kodowaniu, ale wątki kończą w losowej kolejności.</summary>
+    public bool Jitter;
+    private long _order;
+
     public void RequestKeyframe()
     {
         Interlocked.Increment(ref KeyRequests);
         lock (Frames) _wantKey = true;
     }
 
-    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings, ScreenCodec codec = ScreenCodec.Jpeg)
+    public async Task<ScreenFrame> CaptureAsync(ScreenSettings settings, ScreenCodec codec = ScreenCodec.Jpeg)
     {
+        ScreenFrame frame;
         lock (Frames)
         {
-            if (codec == ScreenCodec.Jpeg) return Task.FromResult(new ScreenFrame("jpeg"u8.ToArray(), 320, 180));
+            if (codec == ScreenCodec.Jpeg) return new ScreenFrame("jpeg"u8.ToArray(), 320, 180);
             if (_wantKey)
             {
                 while (!Frames[_index % Frames.Count].Key) _index++;
                 _wantKey = false;
             }
             var (key, data) = Frames[_index++ % Frames.Count];
-            return Task.FromResult(new ScreenFrame(data, 320, 180, Codec: ScreenCodec.H264, IsKey: key));
+            frame = new ScreenFrame(data, 320, 180, Codec: ScreenCodec.H264, IsKey: key, Order: Jitter ? ++_order : 0);
         }
+        if (Jitter) await Task.Delay(Random.Shared.Next(0, 25));
+        return frame;
     }
 }
 
@@ -100,6 +107,21 @@ public sealed class H264Tests : IDisposable
         await screen.RequestKeyframeAsync();
         for (int i = 0; i < 100 && source.KeyRequests == before; i++) await Task.Delay(20);
         Assert.True(source.KeyRequests > before);
+    }
+
+    [Fact]
+    public async Task NumberedFramesFromParallelWorkersAreSentInOrder()
+    {
+        var source = new RecordedScreen { Jitter = true };
+        var peerB = await Make(source);
+        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, new ScreenSettings(640, 60, 0.6));
+        var received = new ConcurrentQueue<ScreenFrame>();
+        _ = screen.ReceiveFramesAsync(f => { received.Enqueue(f); return Task.CompletedTask; });
+        for (int i = 0; i < 300 && received.Count < 40; i++) await Task.Delay(20);
+        var frames = received.ToArray();
+        Assert.True(frames.Length >= 40, $"odebrano {frames.Length}");
+        // Mimo losowej kolejności kończenia — dokładnie kolejność z kodera (nagranie po kolei, w kółko).
+        for (int i = 0; i < 40; i++) Assert.Equal(source.Frames[i % source.Frames.Count].Data, frames[i].Jpeg);
     }
 
     [Fact]

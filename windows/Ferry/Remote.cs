@@ -98,7 +98,9 @@ public sealed class ScreenCapturer : IScreenSource
     private readonly object _lock = new();
 
     private readonly MfH264Encoder _h264 = new();
+    private readonly object _encodeLock = new();
     private bool _keyRequested;
+    private long _grabStamp, _encodedStamp, _order;
     public bool SupportsH264 => WindowsH264.Available;
 
     public void RequestKeyframe()
@@ -125,22 +127,34 @@ public sealed class ScreenCapturer : IScreenSource
         return EncodeJpeg(pixels, width, height, stride, settings);
     });
 
-    /// <summary>H.264: kopia ekranu → NV12 → koder (klatki P zależą od poprzednich, więc wszystko po kolei pod blokadą).</summary>
+    /// <summary>H.264 w trzech etapach: kopia ekranu (pod blokadą przechwytywania), konwersja do NV12 (bez blokady, równolegle
+    /// z następną kopią), kodowanie (po kolei pod blokadą kodera; klatka starsza od już zakodowanej jest pomijana).
+    /// Zakodowane klatki dostają kolejny numer Order — wysyłka idzie w tej kolejności.</summary>
     private ScreenFrame CaptureH264(ScreenSettings settings)
     {
+        byte[] pixels;
+        int width, height, stride;
+        long mine;
         lock (_lock)
         {
-            var pixels = Grab(settings, out int width, out int height, out int stride, out bool same, even: true);
-            if (same && !_keyRequested) return new ScreenFrame([], width, height, IsRepeat: true, Codec: ScreenCodec.H264, IsKey: false);
+            mine = ++_grabStamp;
+            pixels = Grab(settings, out width, out height, out stride, out bool same, even: true);
+            if (same && !_keyRequested) return Skipped(width, height);
             _keyRequested = false;
-            var nv12 = new byte[width * height * 3 / 2];
-            ColorConvert.Bgr24ToNv12(pixels, width, height, stride, nv12);
+        }
+        var nv12 = new byte[width * height * 3 / 2];
+        ColorConvert.Bgr24ToNv12(pixels, width, height, stride, nv12);
+        lock (_encodeLock)
+        {
+            if (mine < _encodedStamp) return Skipped(width, height); // drugi wątek zakodował już nowszy obraz
+            _encodedStamp = mine;
             var bitrate = H264Rates.BitsPerSecond(width, height, settings.Quality, settings.Fps);
-            var encoded = _h264.Encode(nv12, width, height, settings.Fps, bitrate);
-            if (encoded is not { } frame) return new ScreenFrame([], width, height, IsRepeat: true, Codec: ScreenCodec.H264, IsKey: false);
-            return new ScreenFrame(frame.Data, width, height, Codec: ScreenCodec.H264, IsKey: frame.IsKey);
+            if (_h264.Encode(nv12, width, height, settings.Fps, bitrate) is not { } frame) return Skipped(width, height);
+            return new ScreenFrame(frame.Data, width, height, Codec: ScreenCodec.H264, IsKey: frame.IsKey, Order: ++_order);
         }
     }
+
+    private static ScreenFrame Skipped(int width, int height) => new([], width, height, IsRepeat: true, Codec: ScreenCodec.H264, IsKey: false);
 
     /// <summary>Kopia ekranu w docelowym rozmiarze (StretchBlt) do tablicy BGR24; same = identyczna z poprzednią.</summary>
     private byte[] Grab(ScreenSettings settings, out int width, out int height, out int stride, out bool same, bool even = false)

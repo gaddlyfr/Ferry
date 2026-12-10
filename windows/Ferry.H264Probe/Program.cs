@@ -123,7 +123,29 @@ foreach (var (bw, bh) in new[] { (1920, 1080), (1280, 720) })
         times.Add(sw.Elapsed.TotalMilliseconds);
     }
     var steady = times.Skip(5).OrderBy(t => t).ToList();
-    Console.WriteLine($"POMIAR {bw}×{bh}: konwersja BGR→NV12 {convert:F1} ms, kodowanie mediana {steady[steady.Count / 2]:F1} ms, max {steady[^1]:F1} ms");
+    sw.Restart();
+    for (int i = 0; i < 20; i++) ColorConvert.Bgr24ToNv12(bgr.AsSpan(), bw, bh, bw * 3, nv.AsSpan());
+    double convertSerial = sw.Elapsed.TotalMilliseconds / 20;
+    Console.WriteLine($"POMIAR {bw}×{bh}: konwersja BGR→NV12 {convert:F1} ms (1 rdzeń {convertSerial:F1}), kodowanie mediana {steady[steady.Count / 2]:F1} ms, max {steady[^1]:F1} ms");
+    // Strona odbiorcza: dekodowanie + NV12→BGRA.
+    var encoded = new List<byte[]>();
+    using (var enc2 = new MfH264Encoder())
+        for (int n = 0; n < 40; n++)
+        {
+            for (int y = 0; y < bh; y++) bgr[y * bw * 3 + (n * 30 % (bw * 3))] ^= 0xFF;
+            ColorConvert.Bgr24ToNv12(bgr, bw, bh, bw * 3, nv);
+            encoded.AddRange(enc2.EncodeAll(nv, bw, bh, 60, H264Rates.BitsPerSecond(bw, bh, 0.6, 60)).Select(f => f.Data));
+        }
+    using var dec = new MfH264Decoder();
+    var dtimes = new List<double>();
+    foreach (var data in encoded)
+    {
+        sw.Restart();
+        dec.Decode(data, bw, bh);
+        dtimes.Add(sw.Elapsed.TotalMilliseconds);
+    }
+    var dsteady = dtimes.Skip(5).OrderBy(t => t).ToList();
+    Console.WriteLine($"POMIAR {bw}×{bh}: dekodowanie + NV12→BGRA mediana {dsteady[dsteady.Count / 2]:F1} ms, max {dsteady[^1]:F1} ms");
 }
 Console.WriteLine("ICodecAPI koder: " + string.Join(", ", new (string, Guid, object)[]
 {

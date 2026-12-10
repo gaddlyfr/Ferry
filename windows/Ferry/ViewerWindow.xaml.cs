@@ -160,9 +160,19 @@ public partial class ViewerWindow : Window
             }
             if (shownFrame == null) continue;
             var shown = shownFrame;
-            if (raw is { } r) Dispatcher.Invoke(() => ShowRaw(r.W, r.H, r.Bgra, shown));
-            else if (jpeg != null) Dispatcher.Invoke(() => Show(jpeg, shown));
+            if (raw is { } r) Present(() => ShowRaw(r.W, r.H, r.Bgra, shown));
+            else if (jpeg != null) Present(() => Show(jpeg, shown));
         }
+    }
+
+    private Action? _present;
+
+    /// <summary>Do wątku okna bez czekania: dekodowanie leci dalej, a okno rysuje zawsze najnowszą gotową klatkę
+    /// (pośrednie, których nie zdążyło narysować, przepadają — dekoder H.264 i tak je przetworzył).</summary>
+    private void Present(Action show)
+    {
+        if (Interlocked.Exchange(ref _present, show) != null) return; // rysowanie już zaplanowane — weźmie najnowszą
+        Dispatcher.BeginInvoke(() => Interlocked.Exchange(ref _present, null)?.Invoke());
     }
 
     /// <summary>Klatka H.264 (BGRA) do jednego bufora WriteableBitmap — bez nowych obiektów co klatkę.</summary>

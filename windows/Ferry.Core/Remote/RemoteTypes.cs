@@ -64,7 +64,8 @@ public static class ScreenEdges
 public enum ScreenCodec { Jpeg, H264 }
 
 /// <summary>Klatka ekranu (JPEG albo H.264 Annex B). IsRepeat — obraz się nie zmienił (nie trzeba wysyłać).</summary>
-public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height, bool IsRepeat = false, ScreenCodec Codec = ScreenCodec.Jpeg, bool IsKey = true);
+/// <param name="Order">H.264: numer kolejny z kodera (1, 2, 3…), gdy klatki kodują równoległe wątki — wysyłka w tej kolejności; 0 = bez numeru.</param>
+public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height, bool IsRepeat = false, ScreenCodec Codec = ScreenCodec.Jpeg, bool IsKey = true, long Order = 0);
 
 /// <summary>Kolejka klatek H.264: nic nie ginie (klatki P zależą od poprzednich); przy zapchaniu — czyszczenie i klatka kluczowa.</summary>
 public sealed class FrameQueue
