@@ -11,6 +11,10 @@ using Ferry.Core;
 //   sync <host> <port> <id> <folder> jedna runda synchronizacji (prowadzi ten komputer)
 //   peers                           sparowane urządzenia
 //   serve --sync <folder>           zgoda na synchronizację z każdym sparowanym
+//   serve --guest --status --clip <tekst>   tryb gościa, udostępnianie stanu, schowek do pobrania (1.4)
+//   status|clip-get|displays <host> <port> <id>     rozszerzenia 1.4 (PROTOCOL 7)
+//   guest-send <host> <port> <id> <pliki…>          wysyłka jako gość (bez parowania)
+//   kvm-drag <host> <port> <id> <pliki…>            przeciąganie plików przez krawędź we wspólnej myszy
 
 var argsList = args.ToList();
 string Option(string name, string fallback)
@@ -30,6 +34,9 @@ var syncDir = Option("--sync", "");
 var screenTest = Flag("--screen-test");
 var h264 = Option("--h264", ""); // nagrany strumień H.264 (testvectors/screen-h264.bin) — ekran testowy nadaje H.264
 var h264Dump = Option("--h264-dump", ""); // screen: zapisz odebrane klatki H.264 (do sprawdzenia dekoderem na Macu)
+var guestMode = Flag("--guest");
+var shareStatus = Flag("--status");
+var clipText = Option("--clip", "");
 Directory.CreateDirectory(data);
 
 var idFile = Path.Combine(data, "id.txt");
@@ -45,6 +52,10 @@ var host = new ConsoleHost(yes)
     Recorded = h264.Length > 0 ? RecordedH264.Load(h264) : null,
 };
 using var node = new FerryNode(identity, store, Path.Combine(data, "dl"), host);
+if (guestMode) node.GuestAllowed = () => true;
+if (shareStatus) node.StatusProvider = () => new PeerStatus(0.5, false, 0.25, 0.5, 100, 1000, 3600);
+if (clipText.Length > 0) node.ClipboardProvider = () => ClipboardContent.FromText(clipText);
+node.DragReceived += (batch, paths) => Console.WriteLine($"DRAGGED {batch} {string.Join("|", paths.Select(Path.GetFileName))}");
 
 if (argsList.Count == 0)
 {
@@ -59,7 +70,7 @@ try
         case "serve":
         {
             node.Start(argsList.Count > 1 ? int.Parse(argsList[1]) : FerryNode.DefaultPort);
-            using var discovery = new Discovery(identity, node.Port, b => { });
+            using var discovery = new Discovery(identity, node.Port, b => { }) { Guest = () => guestMode };
             if (!argsList.Contains("--no-discovery")) discovery.Start();
             Console.WriteLine($"READY {node.Port} {identity.Id}");
             await Task.Delay(Timeout.Infinite);
@@ -162,6 +173,48 @@ try
             try { await session.Channel.SendAsync(new System.Text.Json.Nodes.JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
             return 0;
         }
+        case "status":
+        {
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            var status = await node.GetStatusAsync(peer, argsList[1], int.Parse(argsList[2]));
+            Console.WriteLine($"STATUS {status.ToJson().ToJsonString()}");
+            return 0;
+        }
+        case "clip-get":
+        {
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            var content = await node.GetClipboardAsync(peer, argsList[1], int.Parse(argsList[2]));
+            Console.WriteLine(content.Png is { } png ? $"CLIPGET image {png.Length}" : $"CLIPGET text {JsonSerializer.Serialize(content.Text)}");
+            return 0;
+        }
+        case "displays":
+        {
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            var list = await node.GetDisplaysAsync(peer, argsList[1], int.Parse(argsList[2]));
+            Console.WriteLine($"DISPLAYS {string.Join(",", list.Select(d => $"{d.Id}:{d.Width}x{d.Height}:{(d.Main ? "main" : "side")}"))}");
+            return 0;
+        }
+        case "guest-send":
+        {
+            var guest = GuestPeer.For(argsList[3], "?", "mac");
+            await node.SendFilesAsync(argsList.Skip(4), guest, argsList[1], int.Parse(argsList[2]));
+            Console.WriteLine("GUEST OK");
+            return 0;
+        }
+        case "kvm-drag":
+        {
+            // kvm-drag <host> <port> <id> <pliki…> — wjazd przez lewą krawędź z przeciąganymi plikami, potem puszczenie przycisku
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            var (dragHost, dragPort) = (argsList[1], int.Parse(argsList[2]));
+            var files = argsList.Skip(4).ToList();
+            using var shared = await node.OpenSharedAsync(peer, dragHost, dragPort, ScreenEdge.Left, 0.5);
+            var batch = Guid.NewGuid().ToString("N");
+            if (shared.CanDrag) await shared.SendDragAsync(batch, files.Select(Path.GetFileName)!);
+            await node.SendFilesAsync(files, peer, dragHost, dragPort, dragBatch: shared.CanDrag ? batch : null);
+            await shared.SendAsync(InputEvent.Press(0, false));
+            Console.WriteLine($"DRAG OK canDrag={shared.CanDrag} batch={batch}");
+            return 0;
+        }
         case "peers":
             foreach (var p in store.All) Console.WriteLine($"{p.Id}\t{p.Name}\t{p.Platform}\t{p.LastHost}:{p.LastPort}");
             return 0;
@@ -261,6 +314,10 @@ sealed class TestScreen(RecordedH264? recorded) : IScreenSource, IInputSink
     }
 
     public void EndShared() => Console.WriteLine("SHARED END");
+
+    public IReadOnlyList<DisplayInfo> Displays => [new(0, "Główny", 1920, 1080, true), new(1, "Ekran 2", 1080, 1920, false)];
+
+    public void Drag(string batch, IReadOnlyList<string> names) => Console.WriteLine($"DRAG {batch} {string.Join("|", names)}");
 }
 
 /// <summary>Nagrany strumień H.264 (z kodera Maca): odtwarzany w kółko; prośba o klatkę kluczową — skok do najbliższej kluczowej.</summary>
