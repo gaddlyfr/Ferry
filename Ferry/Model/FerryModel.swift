@@ -134,6 +134,10 @@ final class FerryModel {
     var revealReceived: Bool {
         didSet { defaults.set(revealReceived, forKey: "revealReceived") }
     }
+    /// Pozwól sparowanym komputerom pobrać schowek na żądanie (ich skrót ⌃⌥V / Ctrl+Alt+V).
+    var allowClipboardPull: Bool {
+        didSet { defaults.set(allowClipboardPull, forKey: "allowClipboardPull") }
+    }
     /// Pozwól sparowanym komputerom widzieć stan tego Maca (bateria, procesor, pamięć, dysk).
     var shareStatus: Bool {
         didSet { defaults.set(shareStatus, forKey: "shareStatus") }
@@ -215,6 +219,7 @@ final class FerryModel {
         receiveFiles = defaults.object(forKey: "receiveFiles") as? Bool ?? true
         revealReceived = defaults.object(forKey: "revealReceived") as? Bool ?? false
         shareStatus = defaults.object(forKey: "shareStatus") as? Bool ?? true
+        allowClipboardPull = defaults.object(forKey: "allowClipboardPull") as? Bool ?? true
         identity = LocalIdentity(id: id, name: String(name.prefix(64)))
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
@@ -608,6 +613,11 @@ extension FerryModel: FerryNodeDelegate {
     func nodeAcceptsFiles(_ node: FerryNode) -> Bool { receiveFiles }
 
     func nodeStatus(_ node: FerryNode) -> PeerStatus? { shareStatus ? SystemStatus.read() : nil }
+
+    func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull {
+        guard allowClipboardPull else { return .disabled }
+        return clipboard.current.map { .content($0) } ?? .empty
+    }
 
     func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder? {
         syncPeerID == peer.id ? syncFolder : nil

@@ -48,6 +48,9 @@ final class TestDelegate: FerryNodeDelegate {
     var status: PeerStatus?
     func nodeStatus(_ node: FerryNode) -> PeerStatus? { status }
 
+    var pull: ClipboardPull = .disabled
+    func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull { pull }
+
     func node(_ node: FerryNode, transfer: TransferUpdate) {
         switch transfer.phase {
         case let .finished(urls) where transfer.direction == .incoming: finished.append(urls)

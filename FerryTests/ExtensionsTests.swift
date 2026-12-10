@@ -61,3 +61,29 @@ extension LoopbackTests {
         XCTAssertGreaterThan(status.uptime, 0)
     }
 }
+
+extension LoopbackTests {
+    @MainActor
+    func testClipboardOnDemand() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        for (pull, code) in [(ClipboardPull.disabled, "disabled"), (.empty, "empty")] {
+            delegateB.pull = pull
+            do {
+                _ = try await a.clipboard(of: peerB, host: "127.0.0.1", port: b.port)
+                XCTFail(code)
+            } catch {
+                XCTAssertEqual(error as? FerryError, .remote(code: code, message: nil))
+            }
+        }
+        delegateB.pull = .content(.text("ze schowka B ✅"))
+        let text = try await a.clipboard(of: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(text, .text("ze schowka B ✅"))
+
+        let png = Data((0..<600_000).map { UInt8($0 % 251) }) // > 2 kawałki
+        delegateB.pull = .content(.image(png))
+        let image = try await a.clipboard(of: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(image, .image(png))
+        XCTAssertEqual(delegateA.clips, [], "Pobranie nie zapisuje niczego w schowku odbiorcy przez delegata")
+    }
+}

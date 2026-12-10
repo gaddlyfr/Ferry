@@ -49,6 +49,8 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, transfer: TransferUpdate)
     /// Stan tego komputera dla drugiego; nil = udostępnianie wyłączone (PROTOCOL 7.1).
     func nodeStatus(_ node: FerryNode) -> PeerStatus?
+    /// Schowek dla `clip-get` (PROTOCOL 7.2).
+    func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -273,6 +275,7 @@ final class FerryNode: @unchecked Sendable {
     func serveExtension(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
         if try await serveSync(type, json: json, session: session, peer: peer) { return false }
         if try await serveStatus(type, session: session) { return false }
+        if try await serveClipGet(type, session: session) { return false }
         if try await serveScreen(type, json: json, session: session, peer: peer) { return true }
         throw FerryError.protocolViolation("nieznana wiadomość \(type)")
     }
