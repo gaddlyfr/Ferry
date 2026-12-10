@@ -12,6 +12,12 @@ struct DeviceItem: Identifiable, Equatable {
     var online: Bool
     var host: String?
     var port: UInt16?
+    /// Osiągnięte po adresie (Tailscale/VPN/inna podsieć), nie z rozgłoszeń.
+    var direct = false
+    /// Stały adres wpisany ręcznie.
+    var manualHost: String?
+    /// Niesparowane z włączonym trybem gościa — można mu wysłać pliki.
+    var acceptsGuests = false
 
     var symbol: String { platform == "windows" ? "desktopcomputer" : "laptopcomputer" }
 }
@@ -296,14 +302,33 @@ final class FerryModel {
         let now = Date()
         var items: [DeviceItem] = paired.map { peer in
             let beacon = beacons[peer.id]
-            let online = beacon.map { now.timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
-            return DeviceItem(id: peer.id, name: beacon?.name ?? peer.name, platform: peer.platform, paired: true, online: online,
-                              host: online ? beacon?.host : peer.lastHost, port: online ? beacon?.port : peer.lastPort)
+            let heard = beacon.map { now.timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
+            let reached = heard ? nil : self.reached[peer.id].flatMap { now.timeIntervalSince($0.at) < Self.reachWindow ? $0 : nil }
+            var item = DeviceItem(id: peer.id, name: beacon?.name ?? peer.name, platform: peer.platform, paired: true,
+                                  online: heard || reached != nil)
+            item.direct = reached != nil
+            item.manualHost = peer.manualHost
+            if heard {
+                item.host = beacon?.host
+                item.port = beacon?.port
+            } else if let reached {
+                item.host = reached.host
+                item.port = reached.port
+            } else if let manual = peer.manualHost {
+                item.host = manual
+                item.port = peer.manualPort
+            } else {
+                item.host = peer.lastHost
+                item.port = peer.lastPort
+            }
+            return item
         }
         for beacon in beacons.values where !items.contains(where: { $0.id == beacon.id }) {
             guard now.timeIntervalSince(beacon.seen) < Self.onlineWindow else { continue }
-            items.append(DeviceItem(id: beacon.id, name: beacon.name, platform: beacon.platform, paired: false, online: true,
-                                    host: beacon.host, port: beacon.port))
+            var item = DeviceItem(id: beacon.id, name: beacon.name, platform: beacon.platform, paired: false, online: true,
+                                  host: beacon.host, port: beacon.port)
+            item.acceptsGuests = beacon.guest
+            items.append(item)
         }
         return items.sorted {
             if $0.paired != $1.paired { return $0.paired }
@@ -325,6 +350,53 @@ final class FerryModel {
         let now = Date()
         beacons = beacons.filter { now.timeIntervalSince($0.value.seen) < 60 }
         paired = store.all
+        probeUnheard()
+    }
+
+    // MARK: Urządzenia po adresie (Tailscale, VPN, inna podsieć)
+
+    /// Jak długo urządzenie osiągnięte po adresie liczy się jako „w sieci”.
+    static let reachWindow: TimeInterval = 25
+    private var reached: [String: (host: String, port: UInt16, at: Date)] = [:]
+    private var probing: Set<String> = []
+    private var lastProbe = Date.distantPast
+
+    /// Co 10 s: sparowane urządzenia, których nie słychać w rozgłoszeniach, sprawdzane pod stałym i ostatnim adresem.
+    private func probeUnheard() {
+        guard Date().timeIntervalSince(lastProbe) >= 10 else { return }
+        lastProbe = Date()
+        let now = Date()
+        for peer in paired {
+            if let beacon = beacons[peer.id], now.timeIntervalSince(beacon.seen) < Self.onlineWindow { continue }
+            guard !probing.contains(peer.id) else { continue }
+            var candidates: [(String, UInt16)] = []
+            if let host = peer.manualHost { candidates.append((host, peer.manualPort ?? FerryNode.defaultPort)) }
+            if let host = peer.lastHost, host != peer.manualHost || peer.lastPort != peer.manualPort {
+                candidates.append((host, peer.lastPort ?? FerryNode.defaultPort))
+            }
+            guard !candidates.isEmpty else { continue }
+            probing.insert(peer.id)
+            let node = node
+            Task {
+                var found: (String, UInt16)?
+                for candidate in candidates {
+                    if let who = await node.identify(host: candidate.0, port: candidate.1), who.id == peer.id {
+                        found = candidate
+                        break
+                    }
+                }
+                probing.remove(peer.id)
+                if let found { reached[peer.id] = (found.0, found.1, Date()) }
+                paired = store.all
+            }
+        }
+    }
+
+    /// Usuwa stały adres urządzenia (wraca do wykrywania w sieci lokalnej).
+    func clearManualAddress(_ device: DeviceItem) {
+        store.setManual(id: device.id, host: nil, port: nil)
+        reached[device.id] = nil
+        paired = store.all
     }
 
     func refreshNow() {
@@ -341,20 +413,28 @@ final class FerryModel {
         pair(host: host, port: device.port ?? FerryNode.defaultPort)
     }
 
-    /// „192.168.1.20” albo „192.168.1.20:47800”.
+    /// „192.168.1.20” albo „192.168.1.20:47800”. Adres już sparowanego urządzenia (np. Tailscale) — tylko zapamiętujemy
+    /// go jako stały, bez ponownego parowania.
     func pair(address: String) {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let parts = text.split(separator: ":")
         let port = parts.count == 2 ? UInt16(parts[1]) : nil
-        pair(host: String(parts[0]), port: port ?? FerryNode.defaultPort)
+        pair(host: String(parts[0]), port: port ?? FerryNode.defaultPort, manual: true)
     }
 
-    private func pair(host: String, port: UInt16) {
+    private func pair(host: String, port: UInt16, manual: Bool = false) {
         pairingError = nil
         Task {
             do {
-                try await node.pair(host: host, port: port)
+                if manual, let known = await node.identify(host: host, port: port) {
+                    store.setManual(id: known.id, host: host, port: port)
+                    reached[known.id] = (host, port, Date())
+                    paired = store.all
+                    return
+                }
+                let peer = try await node.pair(host: host, port: port)
+                if manual { store.setManual(id: peer.id, host: host, port: port) }
             } catch FerryError.declined {
                 pairingError = nil
             } catch {

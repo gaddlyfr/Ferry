@@ -149,10 +149,10 @@ struct MenuBarView: View {
             }
             if showManual {
                 HStack {
-                    TextField("Adres IP, np. 192.168.1.20", text: $manualAddress)
+                    TextField("Adres IP (też Tailscale), np. 192.168.1.20", text: $manualAddress)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(connectManual)
-                    Button("Paruj", action: connectManual)
+                    Button("Połącz", action: connectManual)
                         .disabled(manualAddress.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } else {
@@ -257,6 +257,10 @@ struct DeviceRow: View {
                         if model.sharedPeerID == device.id {
                             Button("Układ ekranów…", systemImage: "rectangle.split.2x1") { LayoutWindow.show(model: model, device: device) }
                         }
+                        if device.manualHost != nil {
+                            Divider()
+                            Button("Usuń stały adres (\(device.manualHost ?? ""))", systemImage: "network.slash") { model.clearManualAddress(device) }
+                        }
                         Divider()
                         Button("Zapomnij to urządzenie", role: .destructive) { model.forget(device) }
                     } label: { Image(systemName: "ellipsis") }
@@ -297,6 +301,7 @@ struct DeviceRow: View {
 
     private var status: String {
         if !device.paired { return String(localized: "W pobliżu · niesparowane") }
+        if device.online, device.direct { return device.host.map { String(localized: "Po adresie · \($0)") } ?? String(localized: "W sieci") }
         if device.online { return device.host.map { String(localized: "W sieci · \($0)") } ?? String(localized: "W sieci") }
         return String(localized: "Poza siecią")
     }
