@@ -4,7 +4,7 @@ import Foundation
 
 extension FerryNode {
     /// Klatki wysłane bez potwierdzenia (PROTOCOL 6.4).
-    static let framesInFlight = 2
+    static let framesInFlight = 4
 
     /// Strona udostępniająca ekran / sterowana. Zwraca true, jeśli to była sesja ekranu (rozmowa skończona).
     func serveScreen(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
@@ -39,35 +39,42 @@ extension FerryNode {
         }
 
         let (acks, ackContinuation) = AsyncStream<Void>.makeStream()
-        let sender = Task {
-            var pending: ScreenFrame? = first
-            var iterator = acks.makeAsyncIterator()
-            var inFlight = 0
+        let slot = FrameSlot()
+        await slot.put(first)
+        // Przechwytywanie + kodowanie: osobne zadanie, w tempie `fps`; nieruchomy obraz nie trafia do bufora.
+        let producer = Task {
             while !Task.isCancelled {
-                // Najwyżej 2 klatki bez potwierdzenia — opóźnienie sieci nie zjada klatek na sekundę.
-                while inFlight >= Self.framesInFlight {
-                    guard await iterator.next() != nil else { return }
-                    inFlight -= 1
-                }
                 let started = Date()
                 let current = settings.value
-                let frame: ScreenFrame
-                if let pending_ = pending {
-                    frame = pending_
-                    pending = nil
-                } else {
-                    frame = try await source.capture(current)
-                }
-                try await channel.send(["t": "frame", "w": frame.width, "h": frame.height])
-                try await channel.send(chunk: frame.jpeg)
-                inFlight += 1
+                let frame = try await source.capture(current)
+                if !frame.isRepeat { await slot.put(frame) }
                 let wait = 1 / Double(current.fps) - Date().timeIntervalSince(started)
                 if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
             }
         }
+        // Wysyłka: najnowsza klatka, gdy w drodze jest mniej niż `framesInFlight`.
+        let sender = Task {
+            var iterator = acks.makeAsyncIterator()
+            var inFlight = 0
+            var lastSequence = 0
+            while !Task.isCancelled {
+                while inFlight >= Self.framesInFlight {
+                    guard await iterator.next() != nil else { return }
+                    inFlight -= 1
+                }
+                guard let (frame, sequence) = await slot.next(after: lastSequence, heartbeat: 5) else { continue }
+                if sequence == lastSequence, Task.isCancelled { return }
+                lastSequence = sequence
+                try await channel.send(["t": "frame", "w": frame.width, "h": frame.height])
+                try await channel.send(chunk: frame.jpeg)
+                inFlight += 1
+            }
+        }
         defer {
+            producer.cancel()
             sender.cancel()
             ackContinuation.finish()
+            Task { await slot.finish() }
         }
         while true {
             channel.channel.setTimeout(30)
@@ -188,14 +195,14 @@ final class RemoteScreen: @unchecked Sendable {
         try? await channel.send(message)
     }
 
-    /// Odbiera klatki aż do zamknięcia; po każdej potwierdza (`ack`), więc szybkość dopasowuje się do sieci.
+    /// Odbiera klatki aż do zamknięcia. Potwierdza (`ack`) zaraz po odebraniu — wyświetlanie nie hamuje nadawcy.
     func receiveFrames(_ onFrame: @escaping @Sendable (ScreenFrame) async -> Void) async throws {
         while true {
             channel.channel.setTimeout(30)
             let header = try await channel.expect("frame")
             guard case let .chunk(jpeg) = try await channel.receive() else { throw FerryError.protocolViolation("klatka") }
-            await onFrame(ScreenFrame(jpeg: jpeg, width: header["w"] as? Int ?? 0, height: header["h"] as? Int ?? 0))
             try await channel.send(["t": "ack"])
+            await onFrame(ScreenFrame(jpeg: jpeg, width: header["w"] as? Int ?? 0, height: header["h"] as? Int ?? 0))
         }
     }
 

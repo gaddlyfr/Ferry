@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 
 /// Okno z ekranem drugiego komputera; przy sterowaniu mysz i klawiatura w oknie idą do niego.
@@ -43,14 +44,12 @@ enum ScreenViewerWindow {
         _ = observer
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        let decoder = FrameDecoder { image, frame in
+            view.show(image)
+            controls.frameArrived(width: frame.width, height: frame.height)
+        }
         Task {
-            try? await screen.receiveFrames { frame in
-                let image = NSImage(data: frame.jpeg)
-                await MainActor.run {
-                    view.image = image
-                    controls.frameArrived(width: frame.width, height: frame.height)
-                }
-            }
+            try? await screen.receiveFrames { frame in await decoder.submit(frame) }
             await MainActor.run {
                 view.disconnected = true
                 view.needsDisplay = true
@@ -62,8 +61,20 @@ enum ScreenViewerWindow {
 /// Widok klatek + przechwytywanie myszy i klawiatury (gdy sterowanie dozwolone).
 final class ScreenView: NSView {
     let screen: RemoteScreen
-    var image: NSImage? { didSet { needsDisplay = true } }
+    private var hasImage = false
     var disconnected = false
+
+    /// Klatka na warstwie (bez rysowania w draw — szybciej).
+    func show(_ image: CGImage) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = image
+        CATransaction.commit()
+        if !hasImage {
+            hasImage = true
+            needsDisplay = true
+        }
+    }
     private var tracking: NSTrackingArea?
     private var heldModifiers: Set<String> = []
 
@@ -72,6 +83,8 @@ final class ScreenView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
+        layer?.contentsGravity = .resize
+        layerContentsRedrawPolicy = .never
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -80,10 +93,9 @@ final class ScreenView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.setFill()
-        bounds.fill()
-        image?.draw(in: bounds)
-        if disconnected || image == nil {
+        if disconnected || !hasImage {
+            NSColor.black.setFill()
+            bounds.fill()
             let text = disconnected ? String(localized: "Połączenie zakończone") : String(localized: "Łączenie…")
             let attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 15)]
             let size = text.size(withAttributes: attributes)
@@ -216,6 +228,36 @@ final class ScreenControls: NSStackView {
         frames.removeAll { now.timeIntervalSince($0) > 1 }
         size = "\(width)×\(height)"
         meter.stringValue = "\(frames.count) kl./s · \(size)"
+    }
+}
+
+/// Dekodowanie JPEG w tle; gdy przyjdą dwie klatki naraz, pokazywana jest tylko najnowsza.
+actor FrameDecoder {
+    private let display: @MainActor (CGImage, ScreenFrame) -> Void
+    private var pending: ScreenFrame?
+    private var busy = false
+
+    init(display: @escaping @MainActor (CGImage, ScreenFrame) -> Void) {
+        self.display = display
+    }
+
+    func submit(_ frame: ScreenFrame) {
+        pending = frame
+        guard !busy else { return }
+        busy = true
+        Task.detached(priority: .userInitiated) { await self.drain() }
+    }
+
+    private func drain() async {
+        while let frame = pending {
+            pending = nil
+            let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+            if let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
+               let image = CGImageSourceCreateImageAtIndex(source, 0, options) {
+                await MainActor.run { display(image, frame) }
+            }
+        }
+        busy = false
     }
 }
 

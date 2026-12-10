@@ -65,21 +65,11 @@ public partial class ViewerWindow : Window
     {
         try
         {
-            await _screen.ReceiveFramesAsync(frame => Dispatcher.InvokeAsync(() =>
+            await _screen.ReceiveFramesAsync(frame =>
             {
-                var image = new BitmapImage();
-                image.BeginInit();
-                image.CacheOption = BitmapCacheOption.OnLoad;
-                image.StreamSource = new MemoryStream(frame.Jpeg);
-                image.EndInit();
-                Frame.Source = image;
-                Status.Visibility = Visibility.Collapsed;
-                // Licznik: klatki z ostatniej sekundy i rozmiar obrazu.
-                var now = DateTime.UtcNow;
-                _frames.Enqueue(now);
-                while (_frames.Count > 0 && now - _frames.Peek() > TimeSpan.FromSeconds(1)) _frames.Dequeue();
-                Meter.Text = $"{_frames.Count} kl./s · {frame.Width}×{frame.Height}";
-            }).Task);
+                Submit(frame);
+                return Task.CompletedTask;
+            });
         }
         catch (Exception)
         {
@@ -90,6 +80,42 @@ public partial class ViewerWindow : Window
             Status.Text = "Połączenie zakończone";
             Status.Visibility = Visibility.Visible;
         });
+    }
+
+    private ScreenFrame? _pending;
+    private int _decoding;
+
+    /// <summary>Dekodowanie w tle; gdy przyjdą dwie klatki naraz, pokazywana jest tylko najnowsza.</summary>
+    private void Submit(ScreenFrame frame)
+    {
+        Volatile.Write(ref _pending, frame);
+        if (Interlocked.Exchange(ref _decoding, 1) == 1) return;
+        _ = Task.Run(() =>
+        {
+            while (Interlocked.Exchange(ref _pending, null) is { } next)
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.StreamSource = new MemoryStream(next.Jpeg);
+                image.EndInit();
+                image.Freeze();
+                Dispatcher.Invoke(() => Show(image, next));
+            }
+            Volatile.Write(ref _decoding, 0);
+            if (Volatile.Read(ref _pending) != null) Submit(Volatile.Read(ref _pending)!);
+        });
+    }
+
+    private void Show(BitmapImage image, ScreenFrame frame)
+    {
+        Frame.Source = image;
+        Status.Visibility = Visibility.Collapsed;
+        // Licznik: klatki z ostatniej sekundy i rozmiar obrazu.
+        var now = DateTime.UtcNow;
+        _frames.Enqueue(now);
+        while (_frames.Count > 0 && now - _frames.Peek() > TimeSpan.FromSeconds(1)) _frames.Dequeue();
+        Meter.Text = $"{_frames.Count} kl./s · {frame.Width}×{frame.Height}";
     }
 
     private void Send(InputEvent e) => _ = _screen.SendAsync(e);

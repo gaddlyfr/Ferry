@@ -61,8 +61,63 @@ public static class ScreenEdges
     };
 }
 
-/// <summary>Klatka ekranu w JPEG.</summary>
-public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height);
+/// <summary>Klatka ekranu w JPEG. IsRepeat — obraz się nie zmienił (nie trzeba wysyłać).</summary>
+public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height, bool IsRepeat = false);
+
+/// <summary>Ostatnia gotowa klatka: przechwytywanie i wysyłanie działają równolegle, wysyłana jest zawsze najnowsza.</summary>
+public sealed class FrameSlot
+{
+    private readonly object _lock = new();
+    private ScreenFrame? _frame;
+    private int _sequence;
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Put(ScreenFrame frame)
+    {
+        TaskCompletionSource changed;
+        lock (_lock)
+        {
+            _frame = frame;
+            _sequence++;
+            changed = _changed;
+            _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        changed.TrySetResult();
+    }
+
+    /// <summary>Najnowsza klatka nowsza niż after; gdy przez heartbeat nic nowego — ostatnia ponownie.</summary>
+    public async Task<(ScreenFrame Frame, int Sequence)?> NextAsync(int after, TimeSpan heartbeat, CancellationToken cancel)
+    {
+        Task changed;
+        lock (_lock)
+        {
+            if (_sequence > after && _frame != null) return (_frame, _sequence);
+            changed = _changed.Task;
+        }
+        await Task.WhenAny(changed, Task.Delay(heartbeat, cancel));
+        cancel.ThrowIfCancellationRequested();
+        lock (_lock) return _frame == null ? null : (_frame, _sequence);
+    }
+}
+
+/// <summary>Dokładny zegar systemowy na Windows (1 ms zamiast 15,6 ms) na czas podglądu — inaczej pauzy między klatkami się wydłużają.</summary>
+public sealed class HighResolutionTimer : IDisposable
+{
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint period);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint period);
+    private readonly bool _active;
+
+    public HighResolutionTimer()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try { _active = timeBeginPeriod(1) == 0; } catch (Exception) { /* brak winmm */ }
+    }
+
+    public void Dispose()
+    {
+        if (_active) timeEndPeriod(1);
+    }
+}
 
 /// <summary>Ustawienia podglądu: szerokość, klatki na sekundę i jakość JPEG (PROTOCOL 6.4).</summary>
 public sealed record ScreenSettings(int MaxWidth = 1920, int Fps = 30, double Quality = 0.6)

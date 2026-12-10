@@ -211,7 +211,7 @@ final class InteropTests: XCTestCase {
         XCTAssertTrue(output.text.contains(#""k":"move","x":0.5,"y":0.25"#), output.text)
         for _ in 0..<100 where await frames.count < 3 { try await Task.sleep(nanoseconds: 20_000_000) }
         let first = await frames.frames.first
-        XCTAssertEqual(first.map { String(decoding: $0.jpeg, as: UTF8.self) }, "klatka 1")
+        XCTAssertTrue(first.map { String(decoding: $0.jpeg, as: UTF8.self).hasPrefix("klatka ") } ?? false)
         screen.close()
         receiving.cancel()
 

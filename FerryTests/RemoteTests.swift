@@ -106,7 +106,7 @@ final class RemoteTests: XCTestCase {
         for _ in 0..<150 where await frames.count < 3 || sink.events.count < 3 { try await Task.sleep(nanoseconds: 20_000_000) }
         let received = await frames.frames
         XCTAssertGreaterThanOrEqual(received.count, 3)
-        XCTAssertEqual(String(decoding: received[0].jpeg, as: UTF8.self), "klatka 1")
+        XCTAssertTrue(String(decoding: received[0].jpeg, as: UTF8.self).hasPrefix("klatka "), "Wysyłana jest najnowsza klatka")
         XCTAssertEqual(sink.events, [.move(x: 0.5, y: 0.25), .button(0, down: true), .key(code: "KeyA", down: true)])
         XCTAssertEqual(delegateB.sessions.first.map { $0.0 == .screen && $0.1 }, true)
         screen.close()

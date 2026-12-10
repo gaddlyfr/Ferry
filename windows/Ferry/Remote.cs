@@ -84,7 +84,7 @@ internal static class Win32
 public sealed class ScreenCapturer : IScreenSource
 {
     private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
-    private const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000, HALFTONE = 4;
+    private const int SRCCOPY = 0x00CC0020, HALFTONE = 4;
 
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
@@ -93,18 +93,25 @@ public sealed class ScreenCapturer : IScreenSource
     [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr previous);
 
     private Drawing.Bitmap? _bitmap; // ten sam bufor dla kolejnych klatek
+    private byte[]? _previous;
+    private ScreenFrame? _lastFrame;
     private readonly object _lock = new();
 
     public Task<ScreenFrame> CaptureAsync(ScreenSettings settings) => Task.Run(() =>
     {
+        byte[] pixels;
+        int width, height, stride;
+        // Etap 1 (pod blokadą, krótki): kopia ekranu w docelowym rozmiarze do tablicy pikseli.
         lock (_lock)
         {
             var bounds = Forms.Screen.PrimaryScreen!.Bounds;
-            int width = Math.Min(settings.MaxWidth, bounds.Width), height = (int)Math.Round(bounds.Height * (double)width / bounds.Width);
+            width = Math.Min(settings.MaxWidth, bounds.Width);
+            height = (int)Math.Round(bounds.Height * (double)width / bounds.Width);
             if (_bitmap == null || _bitmap.Width != width || _bitmap.Height != height)
             {
                 _bitmap?.Dispose();
                 _bitmap = new Drawing.Bitmap(width, height, PixelFormat.Format24bppRgb);
+                _previous = null;
             }
             using (var g = Drawing.Graphics.FromImage(_bitmap))
             {
@@ -114,7 +121,8 @@ public sealed class ScreenCapturer : IScreenSource
                 {
                     SetStretchBltMode(dest, HALFTONE);
                     SetBrushOrgEx(dest, 0, 0, IntPtr.Zero);
-                    StretchBlt(dest, 0, 0, width, height, screen, bounds.X, bounds.Y, bounds.Width, bounds.Height, SRCCOPY | CAPTUREBLT);
+                    // Bez CAPTUREBLT — ta flaga mocno spowalnia kopię (DWM i tak składa okna półprzezroczyste).
+                    StretchBlt(dest, 0, 0, width, height, screen, bounds.X, bounds.Y, bounds.Width, bounds.Height, SRCCOPY);
                     var cursor = new Win32.CURSORINFO { cbSize = Marshal.SizeOf<Win32.CURSORINFO>() };
                     if (Win32.GetCursorInfo(ref cursor) && (cursor.flags & Win32.CURSOR_SHOWING) != 0)
                     {
@@ -130,17 +138,40 @@ public sealed class ScreenCapturer : IScreenSource
                     g.ReleaseHdc(dest);
                 }
             }
-            // Za duża klatka (> 1 MiB) — niższa jakość.
+            var data = _bitmap.LockBits(new Drawing.Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            stride = data.Stride;
+            pixels = new byte[stride * height];
+            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            _bitmap.UnlockBits(data);
+            // Obraz się nie zmienił — bez kodowania i bez wysyłania.
+            if (_previous != null && _lastFrame != null && _previous.AsSpan().SequenceEqual(pixels))
+                return _lastFrame with { IsRepeat = true };
+            _previous = pixels;
+        }
+        // Etap 2 (bez blokady): kodowanie JPEG — może się nakładać z kopią następnej klatki.
+        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            using var image = new Drawing.Bitmap(width, height, stride, PixelFormat.Format24bppRgb, handle.AddrOfPinnedObject());
             foreach (var quality in new[] { settings.Quality, settings.Quality * 0.7, 0.3 })
             {
                 using var output = new MemoryStream();
                 using var parameters = new EncoderParameters(1);
                 parameters.Param[0] = new EncoderParameter(Encoder.Quality, (long)Math.Round(quality * 100));
-                _bitmap.Save(output, Jpeg, parameters);
-                if (output.Length < 1_000_000) return new ScreenFrame(output.ToArray(), width, height);
+                image.Save(output, Jpeg, parameters);
+                if (output.Length < 1_000_000)
+                {
+                    var frame = new ScreenFrame(output.ToArray(), width, height);
+                    lock (_lock) _lastFrame = frame;
+                    return frame;
+                }
             }
-            throw new FerryException(FerryError.Remote, "too-big");
         }
+        finally
+        {
+            handle.Free();
+        }
+        throw new FerryException(FerryError.Remote, "too-big");
     });
 }
 

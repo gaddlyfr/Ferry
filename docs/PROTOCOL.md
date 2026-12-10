@@ -143,7 +143,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 ### 6.4 Podgląd ekranu i sterowanie (`screen`)
 
 - Klient: `{"t":"screen-start","maxWidth":1600,"fps":30,"quality":0.6,"control":true|false}` — `fps` 1…60 (domyślnie 15), `quality` JPEG 0,2…0,95 (domyślnie 0,6), `maxWidth` 320…3840 → serwer `{"t":"ok","control":true|false,"w":…,"h":…}` albo `error` `disabled` (podgląd niedozwolony w ustawieniach). `control` = czy sterowanie jest dozwolone.
-- Serwer wysyła `{"t":"frame","w":W,"h":H}` + jeden kawałek `0x02` (JPEG ≤ 1 MiB). Bez potwierdzenia (`{"t":"ack"}` od klienta po każdej klatce) mogą być w drodze najwyżej **2** klatki; nie częściej niż `fps`.
+- Serwer wysyła `{"t":"frame","w":W,"h":H}` + jeden kawałek `0x02` (JPEG ≤ 1 MiB). Bez potwierdzenia (`{"t":"ack"}` od klienta po każdej klatce, wysyłane zaraz po odebraniu) mogą być w drodze najwyżej **4** klatki; nie częściej niż `fps`. Gdy obraz się nie zmienia, serwer nie wysyła nic (najwyżej powtórkę ostatniej klatki co 5 s).
 - W trakcie (rozszerzenie `screen-config`, gdy obie strony je mają): klient `{"t":"screen-config","maxWidth":…,"fps":…,"quality":…}` zmienia ustawienia bez ponownego łączenia (pola opcjonalne, bez odpowiedzi).
 - Klient może w dowolnej chwili wysłać `input` (ignorowane, gdy sterowanie niedozwolone):
   - `{"t":"input","k":"move","x":0.5,"y":0.25}` — współrzędne 0…1 względem udostępnianego ekranu

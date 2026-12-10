@@ -79,7 +79,7 @@ public sealed class RemoteTests : IDisposable
         await screen.SendAsync(InputEvent.Key("KeyA", true));
         for (int i = 0; i < 150 && (frames.Count < 3 || _screen.Events.Count < 3); i++) await Task.Delay(20);
         Assert.True(frames.Count >= 3);
-        Assert.Equal("klatka 1", System.Text.Encoding.UTF8.GetString(frames.First().Jpeg));
+        Assert.StartsWith("klatka ", System.Text.Encoding.UTF8.GetString(frames.First().Jpeg));
         Assert.Equal([InputEvent.Move(0.5, 0.25), InputEvent.Press(0, true), InputEvent.Key("KeyA", true)], _screen.Events.ToArray());
         Assert.Contains((RemoteKind.Screen, true), _hostB.Sessions);
     }

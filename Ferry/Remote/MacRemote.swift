@@ -33,32 +33,49 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
     private var delivered = 0
     private let queue = DispatchQueue(label: "ferry.capture")
 
+    private var lastFrame: ScreenFrame?
+    private let encoder = HardwareJPEG()
+
     func capture(_ settings: ScreenSettings) async throws -> ScreenFrame {
         try await ensureStream(settings)
-        // Czekamy na nową klatkę; przy nieruchomym ekranie po 0,5 s powtarzamy ostatnią.
-        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? 3 : 0.5)
+        // Czekamy na nową klatkę (najwyżej dwa okresy); brak = obraz się nie zmienił → powtórka bez kodowania.
+        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? 3 : max(2 / Double(settings.fps), 0.05))
         while Date() < deadline {
             lock.lock()
             let fresh = sequence > delivered
             lock.unlock()
             if fresh { break }
-            try await Task.sleep(nanoseconds: 4_000_000)
+            try await Task.sleep(nanoseconds: 2_000_000)
         }
         lock.lock()
         let buffer = latest
+        let fresh = sequence > delivered
         delivered = sequence
+        let previous = lastFrame
         lock.unlock()
+        if !fresh, var previous {
+            previous.isRepeat = true
+            return previous
+        }
         guard let buffer else { throw FerryError.remote(code: "io", message: String(localized: "Brak ekranu do udostępnienia.")) }
-        var image: CGImage?
-        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
-        guard let image else { throw FerryError.remote(code: "io", message: nil) }
-        // Za duża klatka (> 1 MiB) — niższa jakość.
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        // Sprzętowy JPEG (VideoToolbox), za duży (> 1 MiB) — niższa jakość; zapasowo zwykłe kodowanie.
         for quality in [settings.quality, settings.quality * 0.7, 0.3] {
-            if let jpeg = Self.jpeg(image, quality: quality), jpeg.count < 1_000_000 {
-                return ScreenFrame(jpeg: jpeg, width: image.width, height: image.height)
+            if let jpeg = encoder.encode(buffer, quality: quality) ?? Self.softwareJPEG(buffer, quality: quality), jpeg.count < 1_000_000 {
+                let frame = ScreenFrame(jpeg: jpeg, width: width, height: height)
+                lock.lock()
+                lastFrame = frame
+                lock.unlock()
+                return frame
             }
         }
         throw FerryError.remote(code: "too-big", message: nil)
+    }
+
+    static func softwareJPEG(_ buffer: CVPixelBuffer, quality: Double) -> Data? {
+        var image: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
+        return image.flatMap { jpeg($0, quality: quality) }
     }
 
     private func latestBuffer() -> CVPixelBuffer? {
@@ -120,6 +137,7 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
         stream = nil
         streamSize = nil
         latest = nil
+        lastFrame = nil
         lock.unlock()
         Task { try? await running?.stopCapture() }
     }
@@ -263,3 +281,55 @@ final class InputInjector: InputSink, @unchecked Sendable {
         moveTo(CGPoint(x: min(max(target.x, bounds.minX), bounds.maxX - 1), y: min(max(target.y, bounds.minY), bounds.maxY - 1)))
     }
 }
+
+/// Sprzętowe kodowanie JPEG (VideoToolbox, na Apple Silicon w układzie multimediów). nil = niedostępne → kodowanie programowe.
+final class HardwareJPEG: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: VTCompressionSession?
+    private var size = (0, 0)
+    private var broken = false
+
+    func encode(_ buffer: CVPixelBuffer, quality: Double) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !broken else { return nil }
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        if session == nil || size != (width, height) {
+            if let session { VTCompressionSessionInvalidate(session) }
+            session = nil
+            var created: VTCompressionSession?
+            let status = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_JPEG,
+                                                    encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil,
+                                                    outputCallback: nil, refcon: nil, compressionSessionOut: &created)
+            guard status == noErr, let created else {
+                broken = true
+                return nil
+            }
+            VTSessionSetProperty(created, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+            session = created
+            size = (width, height)
+        }
+        guard let session else { return nil }
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_Quality, value: NSNumber(value: quality))
+        var result: Data?
+        let status = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: .zero, duration: .invalid,
+                                                     frameProperties: nil, infoFlagsOut: nil) { status, _, sample in
+            guard status == noErr, let sample, let block = CMSampleBufferGetDataBuffer(sample) else { return }
+            var length = 0
+            var pointer: UnsafeMutablePointer<CChar>?
+            if CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &pointer) == noErr,
+               let pointer {
+                result = Data(bytes: pointer, count: length)
+            }
+        }
+        guard status == noErr else {
+            broken = true
+            return nil
+        }
+        VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+        // Poprawny JPEG zaczyna się od FF D8.
+        guard let result, result.count > 2, result[result.startIndex] == 0xFF, result[result.startIndex + 1] == 0xD8 else { return nil }
+        return result
+    }
+}
+

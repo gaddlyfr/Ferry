@@ -18,7 +18,7 @@ public sealed partial class FerryNode
     }
 
     /// <summary>Klatki wysłane bez potwierdzenia (PROTOCOL 6.4).</summary>
-    public const int FramesInFlight = 2;
+    public const int FramesInFlight = 4;
 
     private async Task ServeScreenSessionAsync(JsonObject message, Session session, PairedPeer peer)
     {
@@ -34,29 +34,49 @@ public sealed partial class FerryNode
         var first = await source.CaptureAsync(settings);
         await channel.SendAsync(new JsonObject { ["t"] = "ok", ["control"] = control, ["w"] = first.Width, ["h"] = first.Height });
         host.RemoteSession(peer, RemoteKind.Screen, true);
+        using var timer = new HighResolutionTimer();
         var acks = Channel.CreateUnbounded<bool>();
+        var slot = new FrameSlot();
+        slot.Put(first);
         using var stop = new CancellationTokenSource();
-        var sender = Task.Run(async () =>
+        // Przechwytywanie + kodowanie: osobne zadania w tempie fps (dwa naraz na szybszych komputerach — kopia jednej
+        // klatki nakłada się z kodowaniem poprzedniej); nieruchomy obraz nie trafia do bufora.
+        int workers = Environment.ProcessorCount >= 4 ? 2 : 1;
+        long stamp = 0, newest = 0;
+        var producers = Enumerable.Range(0, workers).Select(index => Task.Run(async () =>
         {
-            var frame = first;
-            int inFlight = 0;
+            await Task.Delay(TimeSpan.FromSeconds(index / (double)Math.Max(Volatile.Read(ref settings).Fps, 1) / workers), stop.Token);
             while (!stop.IsCancellationRequested)
             {
-                // Najwyżej 2 klatki bez potwierdzenia — opóźnienie sieci nie zjada klatek na sekundę.
+                var started = DateTime.UtcNow;
+                var current = Volatile.Read(ref settings);
+                var mine = Interlocked.Increment(ref stamp);
+                var frame = await source.CaptureAsync(current);
+                // Tylko nowsza od już wystawionej (drugi wątek mógł skończyć wcześniej).
+                if (!frame.IsRepeat)
+                    lock (slot)
+                        if (mine > newest) { newest = mine; slot.Put(frame); }
+                var wait = TimeSpan.FromSeconds(workers / (double)current.Fps) - (DateTime.UtcNow - started);
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, stop.Token);
+            }
+        })).ToArray();
+        var producer = Task.WhenAll(producers);
+        // Wysyłka: najnowsza klatka, gdy w drodze jest mniej niż FramesInFlight.
+        var sender = Task.Run(async () =>
+        {
+            int inFlight = 0, last = 0;
+            while (!stop.IsCancellationRequested)
+            {
                 while (inFlight >= FramesInFlight)
                 {
                     await acks.Reader.ReadAsync(stop.Token);
                     inFlight--;
                 }
-                var started = DateTime.UtcNow;
-                var current = Volatile.Read(ref settings);
-                frame ??= await source.CaptureAsync(current);
-                await channel.SendAsync(new JsonObject { ["t"] = "frame", ["w"] = frame.Width, ["h"] = frame.Height });
-                await channel.SendChunkAsync(frame.Jpeg);
-                frame = null;
+                if (await slot.NextAsync(last, TimeSpan.FromSeconds(5), stop.Token) is not { } next) continue;
+                last = next.Sequence;
+                await channel.SendAsync(new JsonObject { ["t"] = "frame", ["w"] = next.Frame.Width, ["h"] = next.Frame.Height });
+                await channel.SendChunkAsync(next.Frame.Jpeg);
                 inFlight++;
-                var wait = TimeSpan.FromSeconds(1.0 / current.Fps) - (DateTime.UtcNow - started);
-                if (wait > TimeSpan.Zero) await Task.Delay(wait, stop.Token);
             }
         });
         try
@@ -83,7 +103,7 @@ public sealed partial class FerryNode
         finally
         {
             stop.Cancel();
-            try { await sender; } catch (Exception) { /* zakończone */ }
+            try { await Task.WhenAll(producer, sender); } catch (Exception) { /* zakończone */ }
             host.RemoteSession(peer, RemoteKind.Screen, false);
         }
     }
@@ -207,8 +227,9 @@ public sealed class RemoteScreen(SecureChannel channel, bool control, int width,
             var header = await Channel.ExpectAsync("frame");
             var data = await Channel.ReceiveAsync();
             if (data.Chunk == null) throw new FerryException(FerryError.Protocol, "klatka");
-            await onFrame(new ScreenFrame(data.Chunk, (int)FerryNode.Long(header, "w"), (int)FerryNode.Long(header, "h")));
+            // Potwierdzenie zaraz po odebraniu — wyświetlanie nie hamuje nadawcy.
             await Channel.SendAsync(new JsonObject { ["t"] = "ack" });
+            await onFrame(new ScreenFrame(data.Chunk, (int)FerryNode.Long(header, "w"), (int)FerryNode.Long(header, "h")));
         }
     }
 

@@ -65,6 +65,46 @@ struct ScreenFrame: Sendable {
     let jpeg: Data
     let width: Int
     let height: Int
+    /// Obraz się nie zmienił od poprzedniej klatki — nie trzeba jej wysyłać.
+    var isRepeat = false
+}
+
+/// Ostatnia gotowa klatka: przechwytywanie i wysyłanie działają równolegle, wysyłana jest zawsze najnowsza.
+actor FrameSlot {
+    private var frame: ScreenFrame?
+    private var sequence = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func put(_ frame: ScreenFrame) {
+        self.frame = frame
+        sequence += 1
+        let ready = waiters
+        waiters.removeAll()
+        for waiter in ready { waiter.resume() }
+    }
+
+    /// Najnowsza klatka nowsza niż `after`; gdy przez `heartbeat` nic nowego — ostatnia ponownie (podtrzymanie połączenia).
+    func next(after: Int, heartbeat: TimeInterval) async -> (ScreenFrame, Int)? {
+        if sequence > after, let frame { return (frame, sequence) }
+        let deadline = Task {
+            try? await Task.sleep(nanoseconds: UInt64(heartbeat * 1_000_000_000))
+            self.wakeAll()
+        }
+        await withCheckedContinuation { waiters.append($0) }
+        deadline.cancel()
+        guard let frame else { return nil }
+        return (frame, sequence)
+    }
+
+    private func wakeAll() {
+        let ready = waiters
+        waiters.removeAll()
+        for waiter in ready { waiter.resume() }
+    }
+
+    func finish() {
+        wakeAll()
+    }
 }
 
 /// Ustawienia podglądu: rozdzielczość (szerokość), klatki na sekundę i jakość JPEG (PROTOCOL 6.4).
