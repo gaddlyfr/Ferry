@@ -63,7 +63,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Wysyła pliki: jeden komputer w sieci — od razu; kilka — menu z wyborem; żaden — komunikat.
     func send(_ urls: [URL]) {
         let targets = model.onlinePaired
+        let paired = model.devices.filter(\.paired)
         switch targets.count {
+        case 0 where paired.count == 1:
+            // Jedyny sparowany komputer jest poza siecią — pliki czekają w kolejce.
+            model.sendFiles(urls, to: paired[0])
         case 0:
             let alert = NSAlert()
             alert.messageText = String(localized: "Brak komputerów w sieci")

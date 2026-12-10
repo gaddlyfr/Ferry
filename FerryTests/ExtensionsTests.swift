@@ -149,3 +149,27 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(many.names, "1, 2, 3 i 2 więcej")
     }
 }
+
+final class SendQueueTests: XCTestCase {
+    @MainActor
+    func testQueueSurvivesRestartAndSkipsMissingFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "ferry-queue-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let kept = dir.appending(path: "zostaje.txt"), gone = dir.appending(path: "znika.txt")
+        try Data("a".utf8).write(to: kept)
+        try Data("b".utf8).write(to: gone)
+        let queue = SendQueue(directory: dir)
+        queue.add([kept, gone], for: "pc")
+        queue.add([kept], for: "pc")
+        queue.add([kept], for: "mac")
+        XCTAssertEqual(queue.count(for: "pc"), 2)
+        try FileManager.default.removeItem(at: gone)
+        let reloaded = SendQueue(directory: dir)
+        XCTAssertEqual(reloaded.take("pc").map(\.lastPathComponent), ["zostaje.txt"], "Bez powtórzeń i bez usuniętych")
+        XCTAssertTrue(reloaded.items(for: "pc").isEmpty)
+        XCTAssertEqual(reloaded.count(for: "mac"), 1)
+        reloaded.clear("mac")
+        XCTAssertTrue(SendQueue(directory: dir).items(for: "mac").isEmpty)
+    }
+}

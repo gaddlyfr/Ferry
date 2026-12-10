@@ -125,6 +125,11 @@ final class FerryModel {
     private var tick: Timer?
     /// Historia przesyłania (200 ostatnich, na dysku).
     let history: TransferHistory
+    /// Kolejka „wyślij, gdy się pojawi”.
+    let queue: SendQueue
+    /// Zmienia się przy zmianie kolejki (odświeża wiersze urządzeń).
+    private(set) var queueVersion = 0
+    private var queueHold: [String: Date] = [:]
 
     // MARK: Ustawienia
 
@@ -246,6 +251,7 @@ final class FerryModel {
         savedKvmLayout = defaults.data(forKey: "kvmLayout").flatMap { try? JSONDecoder().decode(KvmLayout.self, from: $0) }
         store = PeerStore(directory: support)
         history = TransferHistory(directory: support)
+        queue = SendQueue(directory: support)
         downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         node = FerryNode(identity: identity, store: store, downloads: downloads)
         updates = UpdateChecker(repository: "Ferry")
@@ -344,9 +350,11 @@ final class FerryModel {
     var onlinePaired: [DeviceItem] { devices.filter { $0.paired && $0.online } }
 
     private func heard(_ beacon: Beacon) {
+        let wasOnline = beacons[beacon.id].map { Date().timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
         beacons[beacon.id] = beacon
         if store.peer(beacon.id) != nil {
             store.touch(id: beacon.id, name: beacon.name, host: beacon.host, port: beacon.port)
+            if !wasOnline { flushQueues() }
         }
     }
 
@@ -355,6 +363,7 @@ final class FerryModel {
         beacons = beacons.filter { now.timeIntervalSince($0.value.seen) < 60 }
         paired = store.all
         probeUnheard()
+        flushQueues()
     }
 
     // MARK: Urządzenia po adresie (Tailscale, VPN, inna podsieć)
@@ -469,17 +478,73 @@ final class FerryModel {
 
     func sendFiles(_ urls: [URL], to device: DeviceItem) {
         guard !urls.isEmpty else { return }
-        guard let (peer, host, port) = address(of: device) else {
-            deviceErrors[device.id] = FerryError.unreachable.localizedDescription
+        // Niesparowane z trybem gościa — wysyłka bez parowania (PROTOCOL 7.4).
+        if !device.paired {
+            guard device.acceptsGuests, let host = device.host else { return }
+            let guest = PairedPeer.guest(id: device.id, name: device.name, platform: device.platform)
+            let port = device.port ?? FerryNode.defaultPort
+            deviceErrors[device.id] = nil
+            Task {
+                do {
+                    try await node.sendFiles(urls, to: guest, host: host, port: port)
+                } catch {
+                    deviceErrors[device.id] = error.localizedDescription
+                }
+            }
+            return
+        }
+        // Poza siecią — pliki czekają w kolejce i pójdą, gdy urządzenie się pojawi.
+        guard device.online, let (peer, host, port) = address(of: device) else {
+            enqueue(urls, for: device)
             return
         }
         deviceErrors[device.id] = nil
         Task {
             do {
                 try await node.sendFiles(urls, to: peer, host: host, port: port)
+            } catch let error as FerryError where error.isTransient {
+                // Rozgłoszenie jest, a połączenia nie ma — do kolejki, następna próba za minutę (inaczej pętla).
+                queueHold[device.id] = Date().addingTimeInterval(60)
+                enqueue(urls, for: device)
             } catch {
                 deviceErrors[device.id] = error.localizedDescription
             }
+        }
+    }
+
+    // MARK: Kolejka „wyślij, gdy się pojawi”
+
+    private func enqueue(_ urls: [URL], for device: DeviceItem) {
+        guard device.paired else { return }
+        let first = queue.items(for: device.id).isEmpty
+        queue.add(urls, for: device.id)
+        queueVersion += 1
+        deviceErrors[device.id] = nil
+        if first {
+            notify(title: String(localized: "W kolejce do: \(device.name)"), body: String(localized: "Wyślę, gdy komputer pojawi się w sieci."))
+        }
+    }
+
+    /// „W kolejce: 3 pliki · wyślę, gdy będzie w sieci”; nil = pusto.
+    func queuedText(for device: DeviceItem) -> String? {
+        _ = queueVersion
+        let count = queue.count(for: device.id)
+        guard count > 0 else { return nil }
+        return String(localized: "W kolejce: \(count) plików · wyślę, gdy będzie w sieci")
+    }
+
+    func cancelQueue(_ device: DeviceItem) {
+        queue.clear(device.id)
+        queueVersion += 1
+    }
+
+    /// Urządzenia w sieci — wysyłamy to, co na nie czekało.
+    private func flushQueues() {
+        for device in devices where device.paired && device.online && !queue.items(for: device.id).isEmpty {
+            if let until = queueHold[device.id], Date() < until { continue }
+            let urls = queue.take(device.id)
+            queueVersion += 1
+            if !urls.isEmpty { sendFiles(urls, to: device) }
         }
     }
 
