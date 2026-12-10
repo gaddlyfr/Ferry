@@ -1,0 +1,482 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Threading;
+using Most.Core;
+
+namespace Most;
+
+public abstract class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        return true;
+    }
+
+    protected void Raise(params string[] names)
+    {
+        foreach (var name in names) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+}
+
+/// <summary>Urządzenie na liście: sparowane i/lub widoczne w sieci.</summary>
+public sealed class DeviceVM(string id) : Observable
+{
+    private string _name = "", _platform = "mac", _error = "";
+    private bool _paired, _online, _busy;
+    private string? _host;
+    private int? _port;
+
+    public string Id { get; } = id;
+    public string Name { get => _name; set => Set(ref _name, value); }
+    public string Platform { get => _platform; set { if (Set(ref _platform, value)) Raise(nameof(Glyph)); } }
+    public bool Paired { get => _paired; set { if (Set(ref _paired, value)) Raise(nameof(Status), nameof(NotPaired)); } }
+    public bool NotPaired => !_paired;
+    public bool Online { get => _online; set { if (Set(ref _online, value)) Raise(nameof(Status)); } }
+    public string? Host { get => _host; set { if (Set(ref _host, value)) Raise(nameof(Status)); } }
+    public int? Port { get => _port; set => Set(ref _port, value); }
+    public bool Busy { get => _busy; set => Set(ref _busy, value); }
+    public string Error { get => _error; set { if (Set(ref _error, value)) Raise(nameof(HasError)); } }
+    public bool HasError => _error.Length > 0;
+
+    /// <summary>Laptop (Mac) albo komputer stacjonarny (Windows) — Segoe Fluent Icons.</summary>
+    public string Glyph => _platform == "windows" ? "" : "";
+
+    public string Status => !_paired ? "W pobliżu · niesparowane"
+        : _online ? (_host != null ? $"W sieci · {_host}" : "W sieci")
+        : "Poza siecią";
+}
+
+/// <summary>Przesyłanie z postępem.</summary>
+public sealed class TransferVM(Guid id, string peerName, bool incoming) : Observable
+{
+    private int _files;
+    private long _total, _done;
+    private string _state = "running", _error = "";
+
+    public Guid Id { get; } = id;
+    public bool Incoming { get; } = incoming;
+    public string Glyph => Incoming ? "" : ""; // pobieranie / wysyłanie
+    public List<string> Paths { get; set; } = [];
+    public DateTime Date { get; } = DateTime.Now;
+
+    public string Title => $"{(Incoming ? "Od" : "Do")}: {peerName} · {PluralFiles(_files)}";
+    public int Files { get => _files; set { if (Set(ref _files, value)) Raise(nameof(Title)); } }
+    public long Total { get => _total; set { if (Set(ref _total, value)) Raise(nameof(Progress), nameof(Detail)); } }
+    public long Done { get => _done; set { if (Set(ref _done, value)) Raise(nameof(Progress)); } }
+    public double Progress => _total > 0 ? Math.Min(100, 100.0 * _done / _total) : (Running ? 0 : 100);
+    public string State { get => _state; set { if (Set(ref _state, value)) Raise(nameof(Running), nameof(Finished), nameof(Failed), nameof(CanReveal)); } }
+    public bool Running => _state == "running";
+    public bool Finished => _state == "done";
+    public bool Failed => _state == "failed";
+    public bool CanReveal => Finished && Incoming;
+    public string Error { get => _error; set => Set(ref _error, value); }
+    public string Detail => $"{FormatBytes(_total)} · {Date:HH:mm}";
+
+    public static string PluralFiles(int n)
+    {
+        if (n == 1) return "1 plik";
+        int last = n % 10, lastTwo = n % 100;
+        return last is >= 2 and <= 4 && lastTwo is < 12 or > 14 ? $"{n} pliki" : $"{n} plików";
+    }
+
+    public static string FormatBytes(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / 1048576.0:0.#} MB",
+        _ => $"{bytes / 1073741824.0:0.##} GB",
+    };
+}
+
+/// <summary>Stan aplikacji: sieć, urządzenia, przesyłanie, schowek. Zdarzenia sieci trafiają na wątek interfejsu.</summary>
+public sealed class AppModel : Observable, IMostHost, IDisposable
+{
+    public static readonly TimeSpan OnlineWindow = TimeSpan.FromSeconds(15);
+
+    public Settings Settings { get; }
+    public PeerStore Store { get; }
+    public MostNode Node { get; }
+    public string Downloads { get; }
+    public ObservableCollection<DeviceVM> Devices { get; } = [];
+    public ObservableCollection<TransferVM> Transfers { get; } = [];
+    public ClipboardWatcher Clipboard { get; } = new();
+
+    private readonly Dispatcher _ui = Application.Current.Dispatcher;
+    private readonly Dictionary<string, Beacon> _beacons = new();
+    private Discovery? _discovery;
+    private readonly DispatcherTimer _tick;
+    private string _pairingError = "", _startError = "", _lastClipboard = "";
+    private List<string> _pendingFiles = [];
+
+    /// <summary>Okno parowania jest pokazywane przez App (zdarzenie z kodem).</summary>
+    public event Func<PairingRequest, Task<bool>>? PairingRequested;
+    public event Action<string>? PairingFinished;
+    public event Action<string, string, string?>? Notify;
+
+    public AppModel()
+    {
+        Settings = Settings.Load();
+        Store = new PeerStore(Settings.Folder);
+        Downloads = Path.Combine(KnownFolders.DownloadsFolder, "Most");
+        var name = Settings.DeviceName.Length > 64 ? Settings.DeviceName[..64] : Settings.DeviceName;
+        Node = new MostNode(new LocalIdentity(Settings.DeviceId, name), Store, Downloads, this);
+        Clipboard.TextCopied += BroadcastClipboard;
+        Store.Changed += () => _ui.BeginInvoke(Refresh);
+        _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _tick.Tick += (_, _) => Refresh();
+    }
+
+    public void Start()
+    {
+        try
+        {
+            Node.Start();
+        }
+        catch (Exception)
+        {
+            StartError = $"Nie udało się otworzyć portu {MostNode.DefaultPort}. Inny program go używa?";
+            return;
+        }
+        try
+        {
+            _discovery = new Discovery(Node.Identity, Node.Port, b => _ui.BeginInvoke(() => Heard(b)));
+            _discovery.Start();
+        }
+        catch (Exception)
+        {
+            StartError = "Wykrywanie w sieci nie działa (port UDP 47801 zajęty). Możesz połączyć się po adresie IP.";
+        }
+        Clipboard.Enabled = Settings.ClipboardSync;
+        _tick.Start();
+        Refresh();
+    }
+
+    // ------------------------------------------------------------------ właściwości dla interfejsu
+
+    public string PairingError { get => _pairingError; set { if (Set(ref _pairingError, value)) Raise(nameof(HasPairingError)); } }
+    public bool HasPairingError => _pairingError.Length > 0;
+    public string StartError { get => _startError; set { if (Set(ref _startError, value)) Raise(nameof(HasStartError)); } }
+    public bool HasStartError => _startError.Length > 0;
+    public string LastClipboard { get => _lastClipboard; set { if (Set(ref _lastClipboard, value)) Raise(nameof(HasLastClipboard)); } }
+    public bool HasLastClipboard => _lastClipboard.Length > 0;
+    public bool NoDevices => Devices.Count == 0;
+    public bool HasTransfers => Transfers.Count > 0;
+    public string DeviceName => Node.Identity.Name;
+    public IEnumerable<string> LocalAddresses => Discovery.LocalAddresses();
+
+    /// <summary>Pliki z „Wyślij do”, gdy jest kilka komputerów do wyboru.</summary>
+    public List<string> PendingFiles
+    {
+        get => _pendingFiles;
+        set { _pendingFiles = value; Raise(nameof(PendingFiles), nameof(HasPendingFiles), nameof(PendingText)); }
+    }
+    public bool HasPendingFiles => _pendingFiles.Count > 0;
+    public string PendingText => $"Wybierz komputer dla: {TransferVM.PluralFiles(_pendingFiles.Count)}";
+
+    public bool ClipboardSync
+    {
+        get => Settings.ClipboardSync;
+        set
+        {
+            if (Settings.ClipboardSync == value) return;
+            Settings.ClipboardSync = value;
+            Settings.Save();
+            Clipboard.Enabled = value;
+            Raise(nameof(ClipboardSync));
+        }
+    }
+
+    public bool ReceiveFiles
+    {
+        get => Settings.ReceiveFiles;
+        set { Settings.ReceiveFiles = value; Settings.Save(); Raise(nameof(ReceiveFiles)); }
+    }
+
+    public bool OpenFolderAfterReceive
+    {
+        get => Settings.OpenFolderAfterReceive;
+        set { Settings.OpenFolderAfterReceive = value; Settings.Save(); Raise(nameof(OpenFolderAfterReceive)); }
+    }
+
+    // ------------------------------------------------------------------ urządzenia
+
+    private void Heard(Beacon beacon)
+    {
+        _beacons[beacon.Id] = beacon;
+        if (Store.Get(beacon.Id) != null) Store.Touch(beacon.Id, beacon.Name, beacon.Host, beacon.Port);
+        Refresh();
+    }
+
+    /// <summary>Aktualizuje listę w miejscu (bez przebudowy — zostają zaznaczenia i przewinięcie).</summary>
+    public void Refresh()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var id in _beacons.Where(b => now - b.Value.Seen > TimeSpan.FromMinutes(1)).Select(b => b.Key).ToList()) _beacons.Remove(id);
+        var wanted = new List<DeviceVM>();
+        foreach (var peer in Store.All)
+        {
+            var vm = Devices.FirstOrDefault(d => d.Id == peer.Id) ?? new DeviceVM(peer.Id);
+            _beacons.TryGetValue(peer.Id, out var beacon);
+            var online = beacon != null && now - beacon.Seen < OnlineWindow;
+            vm.Name = beacon?.Name ?? peer.Name;
+            vm.Platform = peer.Platform;
+            vm.Paired = true;
+            vm.Online = online;
+            vm.Host = online ? beacon!.Host : peer.LastHost;
+            vm.Port = online ? beacon!.Port : peer.LastPort;
+            wanted.Add(vm);
+        }
+        foreach (var beacon in _beacons.Values.Where(b => now - b.Seen < OnlineWindow && wanted.All(w => w.Id != b.Id)))
+        {
+            var vm = Devices.FirstOrDefault(d => d.Id == beacon.Id) ?? new DeviceVM(beacon.Id);
+            vm.Name = beacon.Name;
+            vm.Platform = beacon.Platform;
+            vm.Paired = false;
+            vm.Online = true;
+            vm.Host = beacon.Host;
+            vm.Port = beacon.Port;
+            wanted.Add(vm);
+        }
+        var ordered = wanted.OrderByDescending(d => d.Paired).ThenByDescending(d => d.Online)
+            .ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        for (int i = Devices.Count - 1; i >= 0; i--)
+            if (!ordered.Contains(Devices[i])) Devices.RemoveAt(i);
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            int at = Devices.IndexOf(ordered[i]);
+            if (at < 0) Devices.Insert(i, ordered[i]);
+            else if (at != i) Devices.Move(at, i);
+        }
+        Raise(nameof(NoDevices));
+    }
+
+    public List<DeviceVM> OnlinePaired => Devices.Where(d => d.Paired && d.Online).ToList();
+
+    public void AnnounceNow() => _discovery?.AnnounceNow();
+
+    // ------------------------------------------------------------------ parowanie
+
+    public void Pair(DeviceVM device)
+    {
+        if (device.Host != null) _ = PairAsync(device.Host, device.Port ?? MostNode.DefaultPort);
+    }
+
+    /// <summary>„192.168.1.20” albo „192.168.1.20:47800”.</summary>
+    public void Pair(string address)
+    {
+        var text = address.Trim();
+        if (text.Length == 0) return;
+        var parts = text.Split(':');
+        int port = parts.Length == 2 && int.TryParse(parts[1], out var p) ? p : MostNode.DefaultPort;
+        _ = PairAsync(parts[0], port);
+    }
+
+    private async Task PairAsync(string host, int port)
+    {
+        PairingError = "";
+        try
+        {
+            await Task.Run(() => Node.PairAsync(host, port));
+        }
+        catch (MostException e) when (e.Error == MostError.Declined)
+        {
+        }
+        catch (MostException e)
+        {
+            PairingError = e.Message;
+        }
+        Refresh();
+    }
+
+    public void Forget(DeviceVM device)
+    {
+        Store.Remove(device.Id);
+        Refresh();
+    }
+
+    // ------------------------------------------------------------------ wysyłanie
+
+    private (PairedPeer, string, int)? Address(DeviceVM device)
+    {
+        var peer = Store.Get(device.Id);
+        return peer == null || device.Host == null ? null : (peer, device.Host, device.Port ?? MostNode.DefaultPort);
+    }
+
+    public void SendFiles(IEnumerable<string> paths, DeviceVM device)
+    {
+        var list = paths.ToList();
+        if (list.Count == 0) return;
+        if (Address(device) is not { } address)
+        {
+            device.Error = new MostException(MostError.Unreachable).Message;
+            return;
+        }
+        var (peer, host, port) = address;
+        device.Error = "";
+        _ = Task.Run(async () =>
+        {
+            try { await Node.SendFilesAsync(list, peer, host, port); }
+            catch (Exception e) { await _ui.InvokeAsync(() => device.Error = e.Message); }
+        });
+    }
+
+    /// <summary>„Wyślij do” z Eksploratora: jeden komputer w sieci → od razu; kilka → wybór w oknie.</summary>
+    public bool SendFromExplorer(List<string> paths)
+    {
+        var targets = OnlinePaired;
+        if (targets.Count == 1)
+        {
+            SendFiles(paths, targets[0]);
+            return false;
+        }
+        PendingFiles = paths;
+        return true;
+    }
+
+    public void SendPending(DeviceVM device)
+    {
+        var files = PendingFiles;
+        PendingFiles = [];
+        SendFiles(files, device);
+    }
+
+    public void SendClipboard(DeviceVM device)
+    {
+        var text = ClipboardWatcher.ReadText();
+        if (string.IsNullOrEmpty(text))
+        {
+            device.Error = "Schowek nie zawiera tekstu.";
+            return;
+        }
+        SendText(text, device, manual: true);
+    }
+
+    private void BroadcastClipboard(string text)
+    {
+        if (!Settings.ClipboardSync) return;
+        foreach (var device in OnlinePaired) SendText(text, device, manual: false);
+    }
+
+    private void SendText(string text, DeviceVM device, bool manual)
+    {
+        if (Address(device) is not { } address) return;
+        var (peer, host, port) = address;
+        device.Busy = true;
+        _ = Task.Run(async () =>
+        {
+            string error = "";
+            try
+            {
+                await Node.SendClipboardAsync(text, peer, host, port);
+            }
+            catch (MostException e) when (!manual && e.Code == "disabled")
+            {
+                // Druga strona ma wyłączony wspólny schowek — przy automatycznym wysyłaniu to nie błąd.
+            }
+            catch (Exception e)
+            {
+                error = e.Message;
+            }
+            await _ui.InvokeAsync(() => { device.Busy = false; device.Error = error; });
+        });
+    }
+
+    public void OpenDownloads() => KnownFolders.Open(Downloads);
+
+    public void Reveal(TransferVM transfer)
+    {
+        var existing = transfer.Paths.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p));
+        if (existing == null) OpenDownloads(); else KnownFolders.Reveal(existing);
+    }
+
+    public void ClearFinished()
+    {
+        foreach (var t in Transfers.Where(t => !t.Running).ToList()) Transfers.Remove(t);
+        Raise(nameof(HasTransfers));
+    }
+
+    // ------------------------------------------------------------------ IMostHost (wątki sieci)
+
+    public async Task<bool> ConfirmPairingAsync(Hello peer, string code, bool incoming, CancellationToken cancelled)
+    {
+        var request = new PairingRequest(peer.Id, peer.Name, peer.Platform, code, incoming, cancelled);
+        var task = await _ui.InvokeAsync(() => PairingRequested?.Invoke(request) ?? Task.FromResult(false));
+        return await task;
+    }
+
+    public void PairingEnded(string peerId) => _ui.BeginInvoke(() => PairingFinished?.Invoke(peerId));
+
+    public void Paired(PairedPeer peer) => _ui.BeginInvoke(() =>
+    {
+        PairingError = "";
+        Refresh();
+    });
+
+    public bool ReceivedClipboard(string text, PairedPeer from)
+    {
+        if (!Settings.ClipboardSync) return false;
+        _ui.Invoke(() =>
+        {
+            Clipboard.Write(text);
+            LastClipboard = $"Ostatnio z: {from.Name}, {DateTime.Now:HH:mm}";
+        });
+        return true;
+    }
+
+    public bool AcceptsFiles => Settings.ReceiveFiles;
+
+    public void Transfer(TransferUpdate update) => _ui.BeginInvoke(() =>
+    {
+        var vm = Transfers.FirstOrDefault(t => t.Id == update.Id);
+        if (vm == null)
+        {
+            vm = new TransferVM(update.Id, update.PeerName, update.Incoming);
+            Transfers.Insert(0, vm);
+            while (Transfers.Count > 8) Transfers.RemoveAt(Transfers.Count - 1);
+            Raise(nameof(HasTransfers));
+        }
+        switch (update.Phase)
+        {
+            case TransferPhase.Started:
+                vm.Files = update.Files;
+                vm.Total = update.Bytes;
+                break;
+            case TransferPhase.Progress:
+                vm.Done = update.Bytes;
+                break;
+            case TransferPhase.Finished:
+                vm.Paths = update.Paths?.ToList() ?? [];
+                vm.Done = vm.Total;
+                vm.State = "done";
+                if (vm.Incoming)
+                {
+                    Notify?.Invoke($"Odebrano z: {update.PeerName}", string.Join(", ", vm.Paths.Select(Path.GetFileName)), vm.Paths.FirstOrDefault());
+                    if (Settings.OpenFolderAfterReceive && vm.Paths.Count > 0) KnownFolders.Reveal(vm.Paths[0]);
+                }
+                break;
+            case TransferPhase.Failed:
+                vm.State = "failed";
+                vm.Error = update.Error ?? "Błąd";
+                break;
+        }
+    });
+
+    public void Dispose()
+    {
+        _tick.Stop();
+        _discovery?.Dispose();
+        Node.Dispose();
+        Clipboard.Dispose();
+    }
+}
+
+/// <summary>Prośba o parowanie dla okna z kodem.</summary>
+public sealed record PairingRequest(string PeerId, string Name, string Platform, string Code, bool Incoming, CancellationToken Cancelled);

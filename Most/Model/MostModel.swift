@@ -13,7 +13,7 @@ struct DeviceItem: Identifiable, Equatable {
     var host: String?
     var port: UInt16?
 
-    var symbol: String { platform == "windows" ? "pc" : "laptopcomputer" }
+    var symbol: String { platform == "windows" ? "desktopcomputer" : "laptopcomputer" }
 }
 
 /// Przesyłanie (pliki) do pokazania z postępem.

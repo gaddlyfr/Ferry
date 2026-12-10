@@ -34,7 +34,7 @@ struct PairingView: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.l) {
             if let prompt = model.pairingPrompt {
-                Image(systemName: prompt.platform == "windows" ? "pc" : "laptopcomputer")
+                Image(systemName: prompt.platform == "windows" ? "desktopcomputer" : "laptopcomputer")
                     .font(.system(size: 34))
                     .foregroundStyle(Theme.accentGradient)
                 Text(prompt.incoming ? "\(prompt.name) chce się połączyć" : "Parowanie z: \(prompt.name)")
