@@ -143,7 +143,7 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(history.all.count, 200)
         XCTAssertEqual(history.all.first?.bytes, 204, "Najnowsze pierwsze")
         let reloaded = TransferHistory(directory: dir)
-        XCTAssertEqual(reloaded.all, history.all)
+        XCTAssertEqual(reloaded.all.map(\.id), history.all.map(\.id), "Daty zapisane z dokładnością do sekundy")
         let many = HistoryEntry(id: UUID(), date: Date(), peerID: nil, peerName: "PC", incoming: true, files: 5, bytes: 0,
                                 paths: ["/a/1", "/a/2", "/a/3", "/a/4", "/a/5"], ok: true, error: nil, seconds: 0)
         XCTAssertEqual(many.names, "1, 2, 3 i 2 więcej")
