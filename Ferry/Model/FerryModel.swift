@@ -890,6 +890,17 @@ final class FerryModel {
         clipHistory.removeAll()
     }
 
+    // MARK: Telefon
+
+    /// Plik z telefonu (strona Ferry w przeglądarce) — do historii i powiadomienie.
+    func phoneReceived(_ url: URL, size: Int64) {
+        history.add(HistoryEntry(id: UUID(), date: Date(), peerID: nil, peerName: String(localized: "Telefon"), incoming: true, files: 1,
+                                 bytes: size, paths: [url.path], ok: true, error: nil, seconds: 0))
+        historyVersion += 1
+        notify(title: String(localized: "Odebrano z telefonu"), body: url.lastPathComponent, reveal: [url])
+        if revealReceived { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+
     // MARK: Przeciąganie przez krawędź (odbiorca)
 
     /// Pliki przeciągnięte z drugiego komputera dotarły: przycisk wciąż wciśnięty → upuszczenie pod kursorem,

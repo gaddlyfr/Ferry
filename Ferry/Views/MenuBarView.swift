@@ -231,6 +231,8 @@ struct MenuBarView: View {
                     .buttonStyle(.borderless)
                 Button("Historia", systemImage: "clock.arrow.circlepath") { HistoryWindow.show(model: model) }
                     .buttonStyle(.borderless)
+                Button("Telefon", systemImage: "iphone.gen3") { PhoneWindow.show(model: model) }
+                    .buttonStyle(.borderless)
                 Spacer()
                 Button("Zakończ") { NSApp.terminate(nil) }
                     .buttonStyle(.borderless)
