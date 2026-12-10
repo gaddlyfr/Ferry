@@ -215,6 +215,7 @@ public partial class App : Application
         menu.Items.Add("Ustawienia…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Zakończ", null, (_, _) => Quit());
+        WindowTheme.Apply(menu);
         _tray.ContextMenuStrip = menu;
         _tray.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) _window?.Toggle(); };
         _tray.BalloonTipClicked += (_, _) =>

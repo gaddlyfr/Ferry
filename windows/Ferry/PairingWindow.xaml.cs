@@ -14,6 +14,7 @@ public partial class PairingWindow : Window
     public PairingWindow(PairingRequest request)
     {
         InitializeComponent();
+        WindowTheme.Apply(this);
         PeerId = request.PeerId;
         Glyph.Text = request.Platform == "windows" ? "" : "";
         Heading.Text = request.Incoming ? $"{request.Name} chce się połączyć" : $"Parowanie z: {request.Name}";

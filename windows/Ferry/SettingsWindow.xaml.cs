@@ -12,6 +12,7 @@ public partial class SettingsWindow : Window
         _model = model;
         DataContext = model;
         InitializeComponent();
+        WindowTheme.Apply(this);
         NameBox.Text = model.Settings.DeviceName;
         var addresses = string.Join(", ", model.LocalAddresses);
         Addresses.Text = addresses.Length > 0 ? $"Adres w sieci: {addresses}" : "";

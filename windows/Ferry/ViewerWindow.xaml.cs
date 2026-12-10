@@ -23,6 +23,7 @@ public partial class ViewerWindow : Window
     public ViewerWindow(RemoteScreen screen, string name, AppModel model, ScreenSettings settings)
     {
         InitializeComponent();
+        WindowTheme.Apply(this);
         _screen = screen;
         _model = model;
         foreach (var (n, _) in Widths) ResolutionBox.Items.Add(n);
