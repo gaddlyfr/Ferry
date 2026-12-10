@@ -87,6 +87,9 @@
                             <Button Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="OnHistory">
                                 <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE81C;" BaselineAlignment="Center"/>  Historia</TextBlock>
                             </Button>
+                            <Button Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="OnPhone" ToolTip="Pliki z telefonu i na telefon — przez przeglądarkę, kod QR">
+                                <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE8EA;" BaselineAlignment="Center"/>  Telefon</TextBlock>
+                            </Button>
                         </StackPanel>
                         <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnQuit">
                             <TextBlock Foreground="{StaticResource TextDim}"><Run FontFamily="{StaticResource Icons}" Text="&#xE7E8;" BaselineAlignment="Center"/>  Zakończ</TextBlock>

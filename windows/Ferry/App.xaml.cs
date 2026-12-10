@@ -230,6 +230,7 @@ public partial class App : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Otwórz Ferry", null, (_, _) => _window?.ShowNearTray());
         menu.Items.Add("Folder Ferry", null, (_, _) => _model?.OpenDownloads());
+        menu.Items.Add("Telefon (kod QR)…", null, (_, _) => _window?.OpenPhone());
         menu.Items.Add("Ustawienia…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Zakończ", null, (_, _) => Quit());

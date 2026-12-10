@@ -1135,6 +1135,14 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public TransferHistory TransferLog { get; } = new(Settings.Folder);
 
+    /// <summary>Plik z telefonu (strona Ferry w przeglądarce) — do historii i dymek.</summary>
+    public void PhoneReceived(string path, long size)
+    {
+        TransferLog.Add(new HistoryEntry(Guid.NewGuid(), DateTime.UtcNow, null, "Telefon", true, 1, size, [path], true, null, 0));
+        Notify?.Invoke("Odebrano z telefonu", Path.GetFileName(path), path);
+        if (Settings.OpenFolderAfterReceive) KnownFolders.Reveal(path);
+    }
+
     /// <summary>„Wyślij ponownie” z historii — tylko wysłane, gdy pliki jeszcze istnieją, a urządzenie jest sparowane.</summary>
     public string? Resend(HistoryEntry entry)
     {

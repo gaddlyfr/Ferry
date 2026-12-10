@@ -61,6 +61,30 @@ public partial class MainWindow : Window
     private void OnOpenFolder(object sender, RoutedEventArgs e) => _model.OpenDownloads();
 
     private HistoryWindow? _history;
+    private PhoneWindow? _phone;
+
+    private void OnPhone(object sender, RoutedEventArgs e) => OpenPhone();
+
+    /// <summary>Okno „Telefon” (jedno naraz — serwer dla telefonu działa, dopóki jest otwarte).</summary>
+    public void OpenPhone()
+    {
+        Hide();
+        if (_phone is { IsLoaded: true })
+        {
+            _phone.Activate();
+            return;
+        }
+        try
+        {
+            _phone = new PhoneWindow(_model);
+            _phone.Show();
+            _phone.Activate();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Ferry");
+        }
+    }
 
     private void OnHistory(object sender, RoutedEventArgs e)
     {
