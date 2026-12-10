@@ -70,7 +70,7 @@
                 <StackPanel>
                     <CheckBox Style="{StaticResource Switch}" Content="Wspólny schowek (wysyłaj i odbieraj tekst)" IsChecked="{Binding ClipboardSync}"/>
                     <Border Style="{StaticResource Divider}"/>
-                    <CheckBox Style="{StaticResource Switch}" Content="Pozwól sparowanym komputerom pobrać schowek na żądanie (Ctrl+Alt+V / ⌃⌥V)" IsChecked="{Binding AllowClipboardPull}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Pozwól pobierać schowek na żądanie (Ctrl+Alt+V)" IsChecked="{Binding AllowClipboardPull}"/>
                     <Border Style="{StaticResource Divider}"/>
                     <CheckBox Style="{StaticResource Switch}" Content="Odbieraj pliki" IsChecked="{Binding ReceiveFiles}"/>
                     <Border Style="{StaticResource Divider}"/>
@@ -114,7 +114,7 @@
                     <Border Style="{StaticResource Divider}"/>
                     <CheckBox Style="{StaticResource Switch}" Content="Pozwól sterować myszą i klawiaturą" IsChecked="{Binding AllowControl}"/>
                     <Border Style="{StaticResource Divider}"/>
-                    <CheckBox Style="{StaticResource Switch}" Content="Pokazuj sparowanym komputerom stan tego komputera (bateria, procesor, pamięć, dysk)" IsChecked="{Binding ShareStatus}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Pokazuj stan tego komputera (bateria, CPU, dysk)" IsChecked="{Binding ShareStatus}"/>
                     <Border Style="{StaticResource Divider}"/>
                     <CheckBox Style="{StaticResource Switch}" Content="Zamieniaj Ctrl i ⌘ przy sterowaniu Makiem i z Maca" IsChecked="{Binding SwapCommandControl}"/>
                     <TextBlock Text="Gdy ktoś ogląda ten ekran albo steruje, w okienku Ferry widać ostrzeżenie i pojawia się dymek. Okna uruchomione jako administrator nie przyjmują sterowania."

@@ -70,7 +70,7 @@ public sealed class DeviceVM(string id) : Observable
     public bool LowBattery { get => _lowBattery; set => Set(ref _lowBattery, value); }
 
     public string Status => !_paired ? "W pobliżu · niesparowane"
-        : _online ? (_host != null ? $"W sieci · {_host}{(_direct ? " (po adresie)" : "")}" : "W sieci")
+        : _online ? (_host != null ? $"{(_direct ? "Po adresie" : "W sieci")} · {_host}" : "W sieci")
         : "Poza siecią";
 }
 
