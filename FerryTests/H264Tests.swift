@@ -55,6 +55,36 @@ final class H264Tests: XCTestCase {
         XCTAssertNotNil(H264Decoder().decode(key), "Nowy dekoder rusza od klatki kluczowej")
     }
 
+    /// Strumień nagrany koderem Media Foundation na prawdziwym Windowsie (GitHub Actions, 1280×720, 60 klatek,
+    /// kluczowe 0 i 30) — dekoder Maca musi oddać każdą klatkę od razu i z właściwymi kolorami.
+    func testDecodesStreamFromWindowsEncoder() throws {
+        let url = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "testvectors/screen-h264-windows.bin")
+        let bytes = [UInt8](try Data(contentsOf: url))
+        var frames: [(Data, Bool)] = []
+        var p = 0
+        while p < bytes.count {
+            let len = Int(bytes[p + 1]) << 24 | Int(bytes[p + 2]) << 16 | Int(bytes[p + 3]) << 8 | Int(bytes[p + 4])
+            frames.append((Data(bytes[(p + 5)..<(p + 5 + len)]), bytes[p] == 1))
+            p += 5 + len
+        }
+        XCTAssertEqual(frames.count, 60)
+        XCTAssertTrue(frames[0].1)
+        let decoder = H264Decoder()
+        for (i, (data, _)) in frames.enumerated() {
+            let image = try XCTUnwrap(decoder.decode(data), "klatka \(i) z Windows")
+            XCTAssertEqual(CVPixelBufferGetWidth(image), 1280)
+            XCTAssertEqual(CVPixelBufferGetHeight(image), 720)
+            if i == 0 {
+                // Lewy górny róg wzoru: B=0, G=0, R=64.
+                CVPixelBufferLockBaseAddress(image, .readOnly)
+                let px = CVPixelBufferGetBaseAddress(image)!.assumingMemoryBound(to: UInt8.self)
+                XCTAssertLessThan(Int(px[0]), 16); XCTAssertLessThan(Int(px[1]), 16); XCTAssertEqual(Double(px[2]), 64, accuracy: 12)
+                CVPixelBufferUnlockBaseAddress(image, .readOnly)
+            }
+        }
+    }
+
     func testNalUnitParsing() {
         let data = Data([0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 4, 5])
         XCTAssertEqual(H264Format.nalUnits(data), [Data([0x67, 1, 2]), Data([0x68, 3]), Data([0x65, 4, 5])])
