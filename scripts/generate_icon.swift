@@ -1,6 +1,6 @@
 #!/usr/bin/env swift
-// Generuje ikonę Most: czarne tło, fioletowy łuk mostu łączący dwa świecące punkty (dwa komputery).
-// Użycie: swift scripts/generate_icon.swift Most/Resources/Assets.xcassets/AppIcon.appiconset [docs/logo.png]
+// Generuje ikonę Ferry: czarne tło, fioletowy łuk łączący dwa świecące punkty (dwa komputery).
+// Użycie: swift scripts/generate_icon.swift Ferry/Resources/Assets.xcassets/AppIcon.appiconset [docs/logo.png]
 import CoreGraphics
 import Foundation
 import ImageIO

@@ -2,7 +2,7 @@
   "clientNonce" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "clientPrivate" : "1111111111111111111111111111111111111111111111111111111111111111",
   "clientPublic" : "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
-  "comment" : "Most protokół v1 — wektory testowe (wygenerowane CryptoKit). Klucze prywatne P-256 jako 32 bajty big-endian.",
+  "comment" : "Ferry protokół v1 — wektory testowe (wygenerowane CryptoKit). Klucze prywatne P-256 jako 32 bajty big-endian.",
   "ecdh" : "ccfc261f58193c98ca4ad4a53bbac6f0ee29bc4d48438090446908622ca79af6",
   "fileNames" : [
     {
@@ -76,26 +76,26 @@
       "direction" : "c2s",
       "mode" : "paired",
       "plaintext" : "017b2274223a2261757468227d",
-      "sealed" : "185d5c622ab3fff6be55ab46e4327e7305a583c0f5974f896a74d02c19"
+      "sealed" : "5faa8fefca2d085e6256e8f4bfeb60bd46401cb9452666b1f875cfc980"
     },
     {
       "counter" : 5,
       "direction" : "s2c",
       "mode" : "paired",
       "plaintext" : "0200010203fafbfc",
-      "sealed" : "ff5f1ce91f6477bf466208f1b0b9d801ecdfc7ba473f012c"
+      "sealed" : "aa01927865ae8246d0081a49f82f1a4ffc59807a0224d12d"
     }
   ],
   "pair" : {
-    "c2s" : "ec8bc4c20f002fc26e971ec8a04d8b362d700b00bc1e1d7749db96e0dbcd7b22",
-    "code" : "460463",
-    "key" : "cf4b9dade13879b0b5e58f8aea00d72f85bf28a08b9bd0bb21abdfa9af947a9b",
-    "s2c" : "b5a79157fc4a2ae16fe2715c4f71bb691ef60036080159d1c96633a7795f9aec"
+    "c2s" : "94cd0d0d528fe347474884708a5a20f9884877d5cb1b5a094c5094fdbdf7d619",
+    "code" : "036128",
+    "key" : "09a1dcce10c1559a846c6ea8187ea01e5e91d0e120f9850d24cf2f78f0ac70a3",
+    "s2c" : "f81bc47c95b1f31d4be913ccc4b6be056d77b67ecbbb2fe9affc520415329cb5"
   },
   "paired" : {
-    "c2s" : "250d429a9b49d9f3b2a0f9972dfa3b6150780b79ef10b3cc17f1e5901e2391e6",
+    "c2s" : "60cefbaf6f1002581ead80ae643f58e95e3422584e7436b4f8dc4b7c7312ecf0",
     "key" : "3333333333333333333333333333333333333333333333333333333333333333",
-    "s2c" : "aec98e39d05e83f5a5bbb83802c1c04ed950f9900316631fccd004929d022eb2"
+    "s2c" : "f396da184d18d0183f3b8d769ededee89f62854e4136492581cf787eec793979"
   },
   "serverNonce" : "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
   "serverPrivate" : "2222222222222222222222222222222222222222222222222222222222222222",

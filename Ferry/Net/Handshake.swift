@@ -1,0 +1,141 @@
+import CryptoKit
+import Foundation
+
+/// To urządzenie w protokole.
+struct LocalIdentity: Sendable, Equatable {
+    var id: String
+    var name: String
+    var platform: String = "mac"
+}
+
+/// Wiadomość `hello` (PROTOCOL 3.1).
+struct Hello: Sendable, Equatable {
+    var id: String
+    var name: String
+    var platform: String
+    var mode: FerryCrypto.Mode
+    var key: Data
+    var nonce: Data
+
+    var json: [String: Any] {
+        ["t": "hello", "v": 1, "id": id, "name": name, "platform": platform, "mode": mode.rawValue,
+         "key": key.base64EncodedString(), "nonce": nonce.base64EncodedString()]
+    }
+
+    init(id: String, name: String, platform: String, mode: FerryCrypto.Mode, key: Data, nonce: Data) {
+        self.id = id
+        self.name = name
+        self.platform = platform
+        self.mode = mode
+        self.key = key
+        self.nonce = nonce
+    }
+
+    init(json: [String: Any]) throws {
+        if json["t"] as? String == "error" {
+            throw FerryError.remote(code: json["code"] as? String ?? "?", message: json["message"] as? String)
+        }
+        guard json["t"] as? String == "hello" else { throw FerryError.protocolViolation("oczekiwano hello") }
+        guard (json["v"] as? Int) == 1 else { throw FerryError.remote(code: "version", message: nil) }
+        guard let id = json["id"] as? String, !id.isEmpty, id.count <= 64,
+              let modeText = json["mode"] as? String, let mode = FerryCrypto.Mode(rawValue: modeText),
+              let key = (json["key"] as? String).flatMap({ Data(base64Encoded: $0) }), key.count == 65,
+              let nonce = (json["nonce"] as? String).flatMap({ Data(base64Encoded: $0) }), nonce.count == 32 else {
+            throw FerryError.protocolViolation("zły hello")
+        }
+        self.id = id.lowercased()
+        self.name = String((json["name"] as? String ?? "?").prefix(64))
+        self.platform = (json["platform"] as? String) == "windows" ? "windows" : "mac"
+        self.mode = mode
+        self.key = key
+        self.nonce = nonce
+    }
+}
+
+/// Wynik uzgodnienia: kanał szyfrowany + kim jest druga strona.
+struct Session {
+    let channel: SecureChannel
+    let peer: Hello
+    let mode: FerryCrypto.Mode
+    /// Tylko przy parowaniu.
+    let code: String?
+    let pairKey: Data?
+}
+
+enum Handshake {
+    static func plain(_ json: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: json, options: [.withoutEscapingSlashes])
+    }
+
+    static func parse(_ data: Data) throws -> [String: Any] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw FerryError.protocolViolation("zły JSON")
+        }
+        return json
+    }
+
+    /// Strona łącząca się. `pairedKey` = nil → parowanie.
+    static func client(_ channel: FrameChannel, identity: LocalIdentity, pairedKey: Data?) async throws -> Session {
+        let mode: FerryCrypto.Mode = pairedKey == nil ? .pair : .paired
+        let privateKey = P256.KeyAgreement.PrivateKey()
+        let hello = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: mode,
+                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32))
+        try await channel.send(plain(hello.json))
+        let replyData = try await channel.receive()
+        let reply = try Hello(json: parse(replyData))
+        let ecdh = try FerryCrypto.sharedSecret(privateKey, peerPublicKey: reply.key)
+        let keys = FerryCrypto.deriveKeys(mode: mode, ecdh: ecdh, clientNonce: hello.nonce, serverNonce: reply.nonce, pairedKey: pairedKey)
+        let secure = SecureChannel(channel: channel, sendKey: keys.clientToServer, receiveKey: keys.serverToClient)
+        if mode == .paired {
+            try await secure.send(["t": "auth"])
+            do {
+                _ = try await secure.expect("auth")
+            } catch FerryError.connectionClosed, FerryError.protocolViolation {
+                // Serwer nie odszyfrował naszego „auth” — klucze się nie zgadzają.
+                throw FerryError.unknownDevice
+            }
+        }
+        return Session(channel: secure, peer: reply, mode: mode, code: keys.code, pairKey: keys.pairKey)
+    }
+
+    /// Strona nasłuchująca. `keyFor` zwraca zapisany klucz urządzenia; `canPair` — czy wolno teraz parować.
+    static func server(
+        _ channel: FrameChannel,
+        identity: LocalIdentity,
+        keyFor: (String) -> Data?,
+        canPair: () -> Bool
+    ) async throws -> Session {
+        let request: Hello
+        do {
+            let requestData = try await channel.receive()
+            request = try Hello(json: parse(requestData))
+        } catch FerryError.remote(code: "version", _) {
+            try? await channel.send(plain(["t": "error", "code": "version"]))
+            throw FerryError.remote(code: "version", message: nil)
+        }
+        var pairedKey: Data?
+        if request.mode == .paired {
+            guard let key = keyFor(request.id) else {
+                try? await channel.send(plain(["t": "error", "code": "unknown-device"]))
+                throw FerryError.unknownDevice
+            }
+            pairedKey = key
+        } else if !canPair() {
+            try? await channel.send(plain(["t": "error", "code": "busy"]))
+            throw FerryError.remote(code: "busy", message: nil)
+        }
+        let privateKey = P256.KeyAgreement.PrivateKey()
+        let reply = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: request.mode,
+                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32))
+        let ecdh = try FerryCrypto.sharedSecret(privateKey, peerPublicKey: request.key)
+        try await channel.send(plain(reply.json))
+        let keys = FerryCrypto.deriveKeys(mode: request.mode, ecdh: ecdh, clientNonce: request.nonce, serverNonce: reply.nonce,
+                                         pairedKey: pairedKey)
+        let secure = SecureChannel(channel: channel, sendKey: keys.serverToClient, receiveKey: keys.clientToServer)
+        if request.mode == .paired {
+            _ = try await secure.expect("auth")
+            try await secure.send(["t": "auth"])
+        }
+        return Session(channel: secure, peer: request, mode: request.mode, code: keys.code, pairKey: keys.pairKey)
+    }
+}

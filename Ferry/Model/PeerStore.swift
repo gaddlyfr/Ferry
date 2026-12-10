@@ -1,0 +1,100 @@
+import Foundation
+
+/// Sparowane urządzenie (zapisane po udanym parowaniu).
+struct PairedPeer: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var platform: String
+    /// Klucz z parowania (32 bajty).
+    var key: Data
+    /// Ostatni znany adres — do połączenia, gdy rozgłoszenia nie docierają.
+    var lastHost: String?
+    var lastPort: UInt16?
+    var pairedAt: Date = Date()
+}
+
+/// Sparowane urządzenia w `~/Library/Application Support/Ferry/peers.json` (prawa 0600).
+///
+/// Nie w pęku kluczy: przy podpisie ad hoc macOS pytałby o dostęp po każdej aktualizacji aplikacji.
+/// Bezpieczny do użycia z wielu wątków (sieć czyta klucze poza wątkiem głównym).
+final class PeerStore: @unchecked Sendable {
+    private let url: URL
+    private let lock = NSLock()
+    private var peers: [String: PairedPeer] = [:]
+
+    init(directory: URL) {
+        url = directory.appending(path: "peers.json")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        if let data = try? Data(contentsOf: url), let list = try? JSONDecoder.ferry.decode([PairedPeer].self, from: data) {
+            peers = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        }
+    }
+
+    var all: [PairedPeer] {
+        lock.lock()
+        defer { lock.unlock() }
+        return peers.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func peer(_ id: String) -> PairedPeer? {
+        lock.lock()
+        defer { lock.unlock() }
+        return peers[id]
+    }
+
+    func key(for id: String) -> Data? { peer(id)?.key }
+
+    func save(_ peer: PairedPeer) {
+        lock.lock()
+        peers[peer.id] = peer
+        lock.unlock()
+        persist()
+    }
+
+    /// Aktualizuje nazwę i adres, jeśli urządzenie jest sparowane (bez zmiany klucza).
+    func touch(id: String, name: String?, host: String?, port: UInt16?) {
+        lock.lock()
+        guard var peer = peers[id] else { lock.unlock(); return }
+        var changed = false
+        if let name, !name.isEmpty, name != peer.name { peer.name = name; changed = true }
+        if let host, host != peer.lastHost { peer.lastHost = host; changed = true }
+        if let port, port != peer.lastPort { peer.lastPort = port; changed = true }
+        peers[id] = peer
+        lock.unlock()
+        if changed { persist() }
+    }
+
+    func remove(_ id: String) {
+        lock.lock()
+        peers[id] = nil
+        lock.unlock()
+        persist()
+    }
+
+    private func persist() {
+        lock.lock()
+        let list = Array(peers.values)
+        lock.unlock()
+        guard let data = try? JSONEncoder.ferry.encode(list) else { return }
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}
+
+extension JSONEncoder {
+    static let ferry: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
+    }()
+}
+
+extension JSONDecoder {
+    static let ferry: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+}

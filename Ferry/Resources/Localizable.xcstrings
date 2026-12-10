@@ -1,0 +1,1108 @@
+{
+  "sourceLanguage": "pl",
+  "strings": {
+    "%@ chce się połączyć": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wants to connect"
+          }
+        }
+      }
+    },
+    "%lld plików": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files"
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pliki"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld plików"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld plik"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pliku"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Adres IP, np. 192.168.1.20": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP address, e.g. 192.168.1.20"
+          }
+        }
+      }
+    },
+    "Adres w sieci: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network address: %@"
+          }
+        }
+      }
+    },
+    "Aktualizacje": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates"
+          }
+        }
+      }
+    },
+    "Brak komputerów w sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No computers on the network"
+          }
+        }
+      }
+    },
+    "Brak odpowiedzi drugiego komputera.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer is not responding."
+          }
+        }
+      }
+    },
+    "Brak prośby o parowanie.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pairing request."
+          }
+        }
+      }
+    },
+    "Brak. Sparuj komputer z menu w pasku.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None. Pair a computer from the menu bar."
+          }
+        }
+      }
+    },
+    "Błąd drugiego komputera: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error on the other computer: %@"
+          }
+        }
+      }
+    },
+    "Błąd protokołu: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protocol error: %@"
+          }
+        }
+      }
+    },
+    "Czekam na potwierdzenie na drugim komputerze…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for confirmation on the other computer…"
+          }
+        }
+      }
+    },
+    "Do: %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To: %@ · %@"
+          }
+        }
+      }
+    },
+    "Dostępna nowa wersja: %@ (masz %@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New version available: %@ (you have %@)."
+          }
+        }
+      }
+    },
+    "Dostępna wersja %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ available"
+          }
+        }
+      }
+    },
+    "Drugi komputer jest zajęty innym parowaniem.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer is busy with another pairing."
+          }
+        }
+      }
+    },
+    "Drugi komputer ma niezgodną wersję Ferry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer has an incompatible version of Ferry."
+          }
+        }
+      }
+    },
+    "Drugi komputer ma wyłączony odbiór.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving is turned off on the other computer."
+          }
+        }
+      }
+    },
+    "Drugi komputer nie mógł zapisać pliku.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer could not save the file."
+          }
+        }
+      }
+    },
+    "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer no longer knows this device — pair it again."
+          }
+        }
+      }
+    },
+    "Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry"
+          }
+        }
+      }
+    },
+    "Folder Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry folder"
+          }
+        }
+      }
+    },
+    "Instalowanie…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing…"
+          }
+        }
+      }
+    },
+    "Instaluj aktualizacje samodzielnie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install updates automatically"
+          }
+        }
+      }
+    },
+    "Kod %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code %@"
+          }
+        }
+      }
+    },
+    "Kod: %@. Sprawdź, czy na drugim komputerze widać ten sam.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code: %@. Check that the other computer shows the same one."
+          }
+        }
+      }
+    },
+    "Kody są takie same — paruj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codes match — pair"
+          }
+        }
+      }
+    },
+    "Masz najnowszą wersję (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have the latest version (%@)."
+          }
+        }
+      }
+    },
+    "Nazwa": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "Nie można połączyć się z urządzeniem. Sprawdź, czy oba komputery są w tej samej sieci.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't connect to the device. Make sure both computers are on the same network."
+          }
+        }
+      }
+    },
+    "Nie udało się otworzyć portu %u. Inny program go używa?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open port %u. Is another app using it?"
+          }
+        }
+      }
+    },
+    "Nie udało się podmienić aplikacji: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't replace the app: %@"
+          }
+        }
+      }
+    },
+    "Nie udało się sprawdzić aktualizacji.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check for updates."
+          }
+        }
+      }
+    },
+    "Niedozwolona nazwa pliku.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File name not allowed."
+          }
+        }
+      }
+    },
+    "Nowa wersja pobiera się w tle, a aplikacja uruchamia się ponownie na sekundę — nic nie musisz klikać. Sprawdzanie łączy się tylko z publicznym API GitHuba; stara wersja trafia do Kosza.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new version downloads in the background and the app restarts for a second — no clicks needed. Checking only contacts GitHub's public API; the old version goes to the Trash."
+          }
+        }
+      }
+    },
+    "Od: %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From: %@ · %@"
+          }
+        }
+      }
+    },
+    "Odbieraj pliki": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receive files"
+          }
+        }
+      }
+    },
+    "Odbieranie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receiving"
+          }
+        }
+      }
+    },
+    "Odebrano z: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received from: %@"
+          }
+        }
+      }
+    },
+    "Odrzuć": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decline"
+          }
+        }
+      }
+    },
+    "Ogólne": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
+          }
+        }
+      }
+    },
+    "Ostatnio z: %@, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last from: %@, %@"
+          }
+        }
+      }
+    },
+    "Otwórz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "Paczka ma inną wersję (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The package has a different version (%@)."
+          }
+        }
+      }
+    },
+    "Paczka nie pochodzi z GitHuba.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The package doesn't come from GitHub."
+          }
+        }
+      }
+    },
+    "Paczka zawiera inną aplikację (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The package contains a different app (%@)."
+          }
+        }
+      }
+    },
+    "Parowanie odrzucone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing declined."
+          }
+        }
+      }
+    },
+    "Parowanie z: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing with: %@"
+          }
+        }
+      }
+    },
+    "Parowanie: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing: %@"
+          }
+        }
+      }
+    },
+    "Paruj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair"
+          }
+        }
+      }
+    },
+    "Plik dotarł uszkodzony (zła suma kontrolna).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file arrived damaged (checksum mismatch)."
+          }
+        }
+      }
+    },
+    "Pliki trafiają do: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files are saved to: %@"
+          }
+        }
+      }
+    },
+    "Pobieranie…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading…"
+          }
+        }
+      }
+    },
+    "Pobierz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        }
+      }
+    },
+    "Pobierz %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download %@"
+          }
+        }
+      }
+    },
+    "Pobierze nową wersję, podmieni aplikację i uruchomi ją ponownie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads the new version, replaces the app and restarts it"
+          }
+        }
+      }
+    },
+    "Podpis aplikacji w paczce jest nieprawidłowy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app signature in the package is invalid."
+          }
+        }
+      }
+    },
+    "Pokaż w Finderze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        }
+      }
+    },
+    "Pokaż w Finderze po odebraniu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder after receiving"
+          }
+        }
+      }
+    },
+    "Ponowne uruchamianie…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restarting…"
+          }
+        }
+      }
+    },
+    "Poza siecią": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline"
+          }
+        }
+      }
+    },
+    "Połącz po adresie IP…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect by IP address…"
+          }
+        }
+      }
+    },
+    "Połączenie zostało przerwane.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection was interrupted."
+          }
+        }
+      }
+    },
+    "Przesyłanie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfers"
+          }
+        }
+      }
+    },
+    "Schowek nie zawiera tekstu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard doesn't contain text."
+          }
+        }
+      }
+    },
+    "Schowek z menedżerów haseł nie jest wysyłany. Wszystko idzie bezpośrednio między komputerami w sieci lokalnej, szyfrowane (AES-256-GCM) — bez chmury.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard contents from password managers are never sent. Everything goes directly between computers on your local network, encrypted (AES-256-GCM) — no cloud."
+          }
+        }
+      }
+    },
+    "Sparowane urządzenia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paired devices"
+          }
+        }
+      }
+    },
+    "Sparuj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair"
+          }
+        }
+      }
+    },
+    "Sprawdzaj aktualizacje automatycznie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for updates automatically"
+          }
+        }
+      }
+    },
+    "Sprawdzanie łączy się tylko z publicznym API GitHuba. Aktualizacja instaluje się po kliknięciu „Zainstaluj” — stara wersja trafia do Kosza.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking only contacts GitHub's public API. The update installs when you click “Install” — the old version goes to the Trash."
+          }
+        }
+      }
+    },
+    "Sprawdzanie…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        }
+      }
+    },
+    "Sprawdź teraz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check now"
+          }
+        }
+      }
+    },
+    "Sprawdź, czy na drugim komputerze widać ten sam kod. Inny kod = nie paruj.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check that the other computer shows the same code. Different code = don't pair."
+          }
+        }
+      }
+    },
+    "Szukam komputerów w sieci…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking for computers on the network…"
+          }
+        }
+      }
+    },
+    "Tak widzą ten Mac inne komputery. Nowa nazwa działa po ponownym uruchomieniu Ferry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is how other computers see this Mac. A new name takes effect after restarting Ferry."
+          }
+        }
+      }
+    },
+    "Ten komputer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This computer"
+          }
+        }
+      }
+    },
+    "To urządzenie nie jest sparowane.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device isn't paired."
+          }
+        }
+      }
+    },
+    "Upuść, żeby wysłać do: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop to send to: %@"
+          }
+        }
+      }
+    },
+    "Uruchamiaj przy logowaniu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open at login"
+          }
+        }
+      }
+    },
+    "Uruchom Ferry na drugim komputerze (Mac albo Windows) w tej samej sieci Wi-Fi.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Ferry on the other computer (Mac or Windows) on the same Wi-Fi network."
+          }
+        }
+      }
+    },
+    "Uruchom Ferry na drugim komputerze i sparuj go z menu w pasku.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Ferry on the other computer and pair it from the menu bar."
+          }
+        }
+      }
+    },
+    "Ustawienia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings"
+          }
+        }
+      }
+    },
+    "Ustawienia Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry Settings"
+          }
+        }
+      }
+    },
+    "W paczce nie ma aplikacji.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The package doesn't contain an app."
+          }
+        }
+      }
+    },
+    "W pobliżu · niesparowane": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nearby · not paired"
+          }
+        }
+      }
+    },
+    "W sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online"
+          }
+        }
+      }
+    },
+    "W sieci · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online · %@"
+          }
+        }
+      }
+    },
+    "Wersja %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@"
+          }
+        }
+      }
+    },
+    "Wspólny schowek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared clipboard"
+          }
+        }
+      }
+    },
+    "Wspólny schowek (wysyłaj i odbieraj tekst)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared clipboard (send and receive text)"
+          }
+        }
+      }
+    },
+    "Wybierz pliki albo foldery dla: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose files or folders for: %@"
+          }
+        }
+      }
+    },
+    "Wyczyść": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
+    "Wysyłanie z Findera: zaznacz pliki → prawy przycisk → Usługi → „Wyślij przez Ferry”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending from Finder: select files → right-click → Services → “Wyślij przez Ferry”."
+          }
+        }
+      }
+    },
+    "Wyślij": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        }
+      }
+    },
+    "Wyślij do": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to"
+          }
+        }
+      }
+    },
+    "Wyślij pliki…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send files…"
+          }
+        }
+      }
+    },
+    "Wyślij schowek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send clipboard"
+          }
+        }
+      }
+    },
+    "Za duże dane.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data too large."
+          }
+        }
+      }
+    },
+    "Zainstaluj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "Zainstaluj %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install %@"
+          }
+        }
+      }
+    },
+    "Zakończ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit"
+          }
+        }
+      }
+    },
+    "Zaktualizowano do wersji %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated to version %@"
+          }
+        }
+      }
+    },
+    "Zamknij": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "Zapomnij": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget"
+          }
+        }
+      }
+    },
+    "Zapomnij to urządzenie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget this device"
+          }
+        }
+      }
+    },
+    "Żaden sparowany komputer nie jest teraz w sieci.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No paired computer is on the network right now."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

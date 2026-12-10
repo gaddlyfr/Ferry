@@ -1,4 +1,4 @@
-name: Most
+name: Ferry
 options:
   bundleIdPrefix: com.local
   deploymentTarget:
@@ -22,44 +22,44 @@ settings:
       ARCHS: "arm64 x86_64"
       ONLY_ACTIVE_ARCH: NO
 targets:
-  Most:
+  Ferry:
     type: application
     platform: macOS
     sources:
-      - path: Most
+      - path: Ferry
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.local.most
-        PRODUCT_NAME: Most
-        INFOPLIST_FILE: Most/Resources/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.ferry
+        PRODUCT_NAME: Ferry
+        INFOPLIST_FILE: Ferry/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_APP_SANDBOX: NO
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
-  MostTests:
+  FerryTests:
     type: bundle.unit-test
     platform: macOS
     sources:
-      - path: MostTests
+      - path: FerryTests
     dependencies:
-      - target: Most
+      - target: Ferry
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.local.most.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.ferry.tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Most.app/Contents/MacOS/Most
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Ferry.app/Contents/MacOS/Ferry
         BUNDLE_LOADER: $(TEST_HOST)
 schemes:
-  Most:
+  Ferry:
     build:
       targets:
-        Most: all
-        MostTests: [test]
+        Ferry: all
+        FerryTests: [test]
     test:
       config: Debug
       targets:
-        - MostTests
+        - FerryTests
     run:
       config: Debug

@@ -1,15 +1,15 @@
-# Protokół Most, wersja 1
+# Protokół Ferry, wersja 1
 
-Most łączy komputery w tej samej sieci lokalnej (Mac ↔ Windows, Mac ↔ Mac, Windows ↔ Windows).
-Ten dokument jest jedynym źródłem prawdy dla obu implementacji (`Most/` — Swift, `windows/` — C#).
+Ferry łączy komputery w tej samej sieci lokalnej (Mac ↔ Windows, Mac ↔ Mac, Windows ↔ Windows).
+Ten dokument jest jedynym źródłem prawdy dla obu implementacji (`Ferry/` — Swift, `windows/` — C#).
 Wektory testowe: `testvectors/v1.json` — obie implementacje muszą je przechodzić.
 
 ## 1. Wykrywanie (UDP 47801)
 
-Co 5 s (i zaraz po starcie) każda kopia Most wysyła rozgłoszenie UDP na `255.255.255.255:47801`:
+Co 5 s (i zaraz po starcie) każda kopia Ferry wysyła rozgłoszenie UDP na `255.255.255.255:47801`:
 
 ```json
-{"most":1,"id":"8c0f…-uuid","name":"MacBook","platform":"mac","port":47800}
+{"ferry":1,"id":"8c0f…-uuid","name":"MacBook","platform":"mac","port":47800}
 ```
 
 - `id` — UUID urządzenia (małe litery), stały, tworzony przy pierwszym uruchomieniu
@@ -48,12 +48,12 @@ Serwer zamiast `hello` może odpowiedzieć `{"t":"error","code":"…"}` i zamkn�
 - `ecdh` = współdzielony sekret ECDH P-256 = 32 bajty (współrzędna X)
 - `salt` = `nonceKlienta || nonceSerwera` (64 bajty)
 - `ikm` = `ecdh` w trybie `pair`; `K || ecdh` w trybie `paired` (`K` — 32-bajtowy klucz z parowania)
-- `kC2S` = HKDF-SHA256(ikm, salt, info=`"most/1 c2s"`, 32 bajty)
-- `kS2C` = HKDF-SHA256(ikm, salt, info=`"most/1 s2c"`, 32 bajty)
+- `kC2S` = HKDF-SHA256(ikm, salt, info=`"ferry/1 c2s"`, 32 bajty)
+- `kS2C` = HKDF-SHA256(ikm, salt, info=`"ferry/1 s2c"`, 32 bajty)
 
 Tylko w trybie `pair`:
-- `code` = HKDF-SHA256(ecdh, salt, info=`"most/1 code"`, 4 bajty) jako `u32` big-endian, modulo 1 000 000, 6 cyfr z zerami z przodu; wyświetlany jako `123 456`
-- `K` = HKDF-SHA256(ecdh, salt, info=`"most/1 pair"`, 32 bajty)
+- `code` = HKDF-SHA256(ecdh, salt, info=`"ferry/1 code"`, 4 bajty) jako `u32` big-endian, modulo 1 000 000, 6 cyfr z zerami z przodu; wyświetlany jako `123 456`
+- `K` = HKDF-SHA256(ecdh, salt, info=`"ferry/1 pair"`, 32 bajty)
 
 ### 3.3 Ramki szyfrowane
 
@@ -98,8 +98,8 @@ Kody błędów: `disabled` (odbiór wyłączony), `checksum`, `io`, `too-big`, `
 
 - `name` to ścieżka względna z `/` jako separatorem (nadawca z Windows zamienia `\` na `/`).
 - Odbiorca: dzieli po `/` i `\`, pomija puste, `.` i `..`; usuwa znaki sterujące i `<>:"|?*`; ucina kropki i spacje na końcu; zastrzeżone nazwy Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1–9`, `LPT1–9`, także z rozszerzeniem) dostają `_` na początku; każda część ≤ 200 znaków. Nic nie zostało → `plik`.
-- Pliki trafiają do `Pobrane/Most/`. Zajęta nazwa → `nazwa (1).ext`, `nazwa (2).ext`… (dotyczy pierwszego członu ścieżki — pliku albo folderu najwyższego poziomu w paczce).
-- Odbiór idzie do pliku tymczasowego `.most-*.part`, po zgodnym SHA-256 zmiana nazwy.
+- Pliki trafiają do `Pobrane/Ferry/`. Zajęta nazwa → `nazwa (1).ext`, `nazwa (2).ext`… (dotyczy pierwszego członu ścieżki — pliku albo folderu najwyższego poziomu w paczce).
+- Odbiór idzie do pliku tymczasowego `.ferry-*.part`, po zgodnym SHA-256 zmiana nazwy.
 
 ## 5. Schowek
 

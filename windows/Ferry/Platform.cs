@@ -1,0 +1,166 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Win32;
+
+namespace Ferry;
+
+/// <summary>Ustawienia w %APPDATA%\Ferry\settings.json.</summary>
+public sealed class Settings
+{
+    public string DeviceId { get; set; } = Guid.NewGuid().ToString().ToLowerInvariant();
+    public string DeviceName { get; set; } = Environment.MachineName;
+    public bool ClipboardSync { get; set; } = true;
+    public bool ReceiveFiles { get; set; } = true;
+    public bool OpenFolderAfterReceive { get; set; }
+    public bool CheckUpdates { get; set; } = true;
+
+    public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ferry");
+    private static string File => Path.Combine(Folder, "settings.json");
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static Settings Load()
+    {
+        try
+        {
+            if (System.IO.File.Exists(File)) return JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(File)) ?? new Settings();
+        }
+        catch (Exception)
+        {
+            try { System.IO.File.Copy(File, File + ".bad", true); } catch { /* trudno */ }
+        }
+        var fresh = new Settings();
+        fresh.Save();
+        return fresh;
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Folder);
+        System.IO.File.WriteAllText(File, JsonSerializer.Serialize(this, Json));
+    }
+}
+
+/// <summary>Uruchamianie z Windows (HKCU\…\Run).</summary>
+public static class Autostart
+{
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string Name = "Ferry";
+    private static string Command => $"\"{Environment.ProcessPath}\" --autostart";
+
+    public static bool IsEnabled
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(Name) is string v && v.Equals(Command, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public static void Set(bool enabled)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (enabled) key.SetValue(Name, Command);
+        else key.DeleteValue(Name, false);
+    }
+}
+
+/// <summary>Skrót „Ferry” w menu Eksploratora „Wyślij do”.</summary>
+public static class SendTo
+{
+    private static string Shortcut => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Ferry (Mac i PC).lnk");
+
+    public static bool IsInstalled => File.Exists(Shortcut);
+
+    public static void Set(bool enabled)
+    {
+        if (!enabled)
+        {
+            if (File.Exists(Shortcut)) File.Delete(Shortcut);
+            return;
+        }
+        // WScript.Shell tworzy pliki .lnk bez dodatkowych bibliotek.
+        var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Brak WScript.Shell");
+        dynamic shell = Activator.CreateInstance(type)!;
+        dynamic link = shell.CreateShortcut(Shortcut);
+        link.TargetPath = Environment.ProcessPath;
+        link.Arguments = "--send";
+        link.IconLocation = Environment.ProcessPath + ",0";
+        link.Description = "Wyślij przez Ferry";
+        link.Save();
+        Marshal.FinalReleaseComObject(link);
+        Marshal.FinalReleaseComObject(shell);
+    }
+}
+
+/// <summary>Folder Pobrane (może być przeniesiony — pytamy system).</summary>
+public static class KnownFolders
+{
+    private static readonly Guid Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out string path);
+
+    public static string DownloadsFolder
+    {
+        get
+        {
+            try
+            {
+                if (SHGetKnownFolderPath(Downloads, 0, IntPtr.Zero, out var path) == 0 && !string.IsNullOrEmpty(path)) return path;
+            }
+            catch (Exception) { /* zapasowo niżej */ }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
+    }
+
+    public static void Open(string path)
+    {
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+    }
+
+    public static void Reveal(string path)
+    {
+        if (File.Exists(path) || Directory.Exists(path))
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+    }
+}
+
+/// <summary>Sprawdza GitHub Releases (gaddlyfr/Ferry). Poza samym zapytaniem nic nie jest wysyłane.</summary>
+public static class Updates
+{
+    private const string Api = "https://api.github.com/repos/gaddlyfr/Ferry/releases/latest";
+    public const string ReleasesPage = "https://github.com/gaddlyfr/Ferry/releases/latest";
+
+    public static Version Current { get; } =
+        Assembly.GetExecutingAssembly().GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(v.Build, 0)) : new Version(0, 0, 0);
+
+    public static string CurrentLabel => Current.ToString(3);
+    public static string? Available { get; private set; }
+
+    public static async Task<bool> CheckAsync()
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"Ferry/{CurrentLabel}");
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            using var doc = JsonDocument.Parse(await http.GetStringAsync(Api));
+            var tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
+            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) return false;
+            latest = new Version(latest.Major, latest.Minor, Math.Max(latest.Build, 0));
+            Available = latest > Current ? latest.ToString(3) : null;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    public static void OpenPage() => Process.Start(new ProcessStartInfo(ReleasesPage) { UseShellExecute = true });
+}
