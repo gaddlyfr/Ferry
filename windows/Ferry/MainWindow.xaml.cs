@@ -81,6 +81,8 @@ public partial class MainWindow : Window
     private void OnScreen(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.OpenScreen(d, control: true); }
     private void OnSyncNow(object sender, RoutedEventArgs e) => _model.SyncNow();
     private void OnCancelQueue(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.CancelQueue(d); }
+    private void OnGuestOn(object sender, RoutedEventArgs e) => _model.SetGuestMode(true);
+    private void OnGuestOff(object sender, RoutedEventArgs e) => _model.SetGuestMode(false);
     private void OnOpenSync(object sender, RoutedEventArgs e) => _model.OpenSyncFolder();
     private void OnClearHistory(object sender, RoutedEventArgs e) => _model.ClearHistory();
 
@@ -170,7 +172,7 @@ public partial class MainWindow : Window
 
     private void OnDragEnter(object sender, DragEventArgs e)
     {
-        var ok = e.Data.GetDataPresent(DataFormats.FileDrop) && DeviceOf(sender)?.Paired == true;
+        var ok = e.Data.GetDataPresent(DataFormats.FileDrop) && DeviceOf(sender) is { } d && (d.Paired || d.AcceptsGuests);
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         if (ok && sender is Border border)
         {
@@ -185,7 +187,7 @@ public partial class MainWindow : Window
     private void OnDrop(object sender, DragEventArgs e)
     {
         ResetCard(sender);
-        if (DeviceOf(sender) is { Paired: true } device && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        if (DeviceOf(sender) is { } device && (device.Paired || device.AcceptsGuests) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
             _model.SendFiles(files, device);
     }
 

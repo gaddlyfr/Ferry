@@ -62,6 +62,10 @@ public sealed class DeviceVM(string id) : Observable
     public string QueuedText { get => _queued; set { if (Set(ref _queued, value)) Raise(nameof(HasQueued)); } }
     public bool HasQueued => _queued.Length > 0;
 
+    private bool _acceptsGuests;
+    /// <summary>Niesparowane urządzenie z włączonym trybem gościa — można mu wysłać pliki bez parowania.</summary>
+    public bool AcceptsGuests { get => _acceptsGuests; set => Set(ref _acceptsGuests, value); }
+
     private string _statusLine = "";
     /// <summary>Stan drugiego komputera: „82% · CPU 12% · RAM 61% · 120 GB wolne · 3 h”.</summary>
     public string StatusLine { get => _statusLine; set { if (Set(ref _statusLine, value)) Raise(nameof(HasStatusLine)); } }
@@ -205,7 +209,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         };
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _tick.Tick += (_, _) => { ProbeUnheard(); Refresh(); PollStatus(); };
+        _tick.Tick += (_, _) => { ProbeUnheard(); Refresh(); PollStatus(); Raise(nameof(GuestActive), nameof(GuestInactive), nameof(GuestStatus)); };
         Trash.Mover = RecycleBin.Move;
         SyncFolder = new SyncFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ferry Sync"));
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -226,6 +230,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         try
         {
             _discovery = new Discovery(Node.Identity, Node.Port, b => _ui.BeginInvoke(() => Heard(b)));
+            _discovery.Guest = () => GuestActive;
             _discovery.Start();
         }
         catch (Exception)
@@ -237,6 +242,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         _syncTimer.Start();
         SetupRemote();
         Node.StatusProvider = () => Settings.ShareStatus ? SystemStatus.Read() : null;
+        Node.GuestAllowed = () => GuestActive;
         UpdateClipboardPull();
         _tick.Start();
         Refresh();
@@ -329,6 +335,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             vm.Online = true;
             vm.Host = beacon.Host;
             vm.Port = beacon.Port;
+            vm.AcceptsGuests = beacon.Guest;
             wanted.Add(vm);
         }
         var ordered = wanted.OrderByDescending(d => d.Paired).ThenByDescending(d => d.Online)
@@ -398,6 +405,25 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     }
 
     public void AnnounceNow() => _discovery?.AnnounceNow();
+
+    // ------------------------------------------------------------------ tryb gościa (pliki od niesparowanych, 10 min)
+
+    public static readonly TimeSpan GuestDuration = TimeSpan.FromMinutes(10);
+    private long _guestUntilTicks; // czytane z wątków sieci
+
+    public bool GuestActive => DateTime.UtcNow.Ticks < Interlocked.Read(ref _guestUntilTicks);
+    public bool GuestInactive => !GuestActive;
+
+    public string GuestStatus => GuestActive
+        ? $"Tryb gościa: każdy w tej sieci może wysłać Ci pliki · jeszcze {Math.Ceiling((new DateTime(Interlocked.Read(ref _guestUntilTicks), DateTimeKind.Utc) - DateTime.UtcNow).TotalMinutes)} min"
+        : "";
+
+    public void SetGuestMode(bool on)
+    {
+        Interlocked.Exchange(ref _guestUntilTicks, on ? DateTime.UtcNow.Add(GuestDuration).Ticks : 0);
+        AnnounceNow();
+        Raise(nameof(GuestActive), nameof(GuestInactive), nameof(GuestStatus));
+    }
 
     // ------------------------------------------------------------------ stan drugiego komputera
 
@@ -514,6 +540,20 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     {
         var list = paths.ToList();
         if (list.Count == 0) return;
+        // Niesparowane z trybem gościa — wysyłka bez parowania (PROTOCOL 7.4).
+        if (!device.Paired)
+        {
+            if (!device.AcceptsGuests || device.Host == null) return;
+            var guest = GuestPeer.For(device.Id, device.Name, device.Platform);
+            var (gHost, gPort) = (device.Host, device.Port ?? FerryNode.DefaultPort);
+            device.Error = "";
+            _ = Task.Run(async () =>
+            {
+                try { await Node.SendFilesAsync(list, guest, gHost, gPort); }
+                catch (Exception e) { await _ui.InvokeAsync(() => device.Error = e.Message); }
+            });
+            return;
+        }
         // Poza siecią — pliki czekają w kolejce i pójdą, gdy urządzenie się pojawi.
         if (!device.Online || Address(device) is not { } address)
         {

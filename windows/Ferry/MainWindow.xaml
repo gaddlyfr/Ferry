@@ -124,7 +124,24 @@
                             </Grid>
                         </Border>
 
-                        <TextBlock Text="KOMPUTERY" Style="{StaticResource SectionLabel}" Margin="4,0,0,8"/>
+                        <Border Style="{StaticResource Banner}" Background="{StaticResource AccentSofter}" BorderBrush="{StaticResource AccentSoft}"
+                                Visibility="{Binding GuestActive, Converter={StaticResource Show}}">
+                            <Grid>
+                                <TextBlock Foreground="{StaticResource AccentLight}" FontSize="12" TextWrapping="Wrap" Margin="0,0,64,0" VerticalAlignment="Center">
+                                    <Run FontFamily="{StaticResource Icons}" Text="&#xE8FA;" BaselineAlignment="Center"/>  <Run Text="{Binding GuestStatus, Mode=OneWay}"/>
+                                </TextBlock>
+                                <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnGuestOff">
+                                    <TextBlock Text="Wyłącz" Foreground="{StaticResource AccentLight}"/>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <Grid Margin="4,0,4,8">
+                            <TextBlock Text="KOMPUTERY" Style="{StaticResource SectionLabel}"/>
+                            <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnGuestOn" Visibility="{Binding GuestInactive, Converter={StaticResource Show}}" ToolTip="Przez 10 minut każdy w tej sieci z Ferry może wysłać Ci pliki — bez parowania">
+                                <TextBlock Foreground="{StaticResource AccentLight}" FontSize="11"><Run FontFamily="{StaticResource Icons}" Text="&#xE8FA;" BaselineAlignment="Center"/>  Przyjmij od gościa</TextBlock>
+                            </Button>
+                        </Grid>
 
                         <!-- Brak urządzeń -->
                         <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,8"
@@ -173,6 +190,8 @@
                                                         <Button Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="Pokaż ekran i steruj" Click="OnScreen"/>
                                                         <Button Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="Więcej" Click="OnMore"/>
                                                     </StackPanel>
+                                                    <Button Style="{StaticResource PlainButton}" Content="Wyślij" Padding="12,6" Margin="0,0,6,0" Click="OnSendFiles"
+                                                            ToolTip="Ten komputer przyjmuje pliki od gości — bez parowania" Visibility="{Binding AcceptsGuests, Converter={StaticResource Show}}"/>
                                                     <Button Style="{StaticResource AccentButton}" Content="Sparuj" Padding="14,6" Click="OnPair"
                                                             Visibility="{Binding NotPaired, Converter={StaticResource Show}}"/>
                                                 </StackPanel>
