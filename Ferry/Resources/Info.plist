@@ -33,6 +33,8 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Ferry</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Ferry odczytuje pliki zaznaczone w Finderze, gdy naciśniesz skrót „wyślij zaznaczone” (⌃⌥F).</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Ferry łączy się z Twoimi komputerami w tej samej sieci, żeby przesyłać pliki i schowek.</string>
 	<key>NSServices</key>

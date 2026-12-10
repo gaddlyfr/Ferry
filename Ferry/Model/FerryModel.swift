@@ -150,6 +150,13 @@ final class FerryModel {
     var allowScreenView: Bool { didSet { defaults.set(allowScreenView, forKey: "allowScreenView") } }
     var allowControl: Bool { didSet { defaults.set(allowControl, forKey: "allowControl") } }
     var swapCommandControl: Bool { didSet { defaults.set(swapCommandControl, forKey: "swapCommandControl") } }
+    /// Skrót ⌃⌥F „wyślij zaznaczone w Finderze”.
+    var sendHotkey: Bool {
+        didSet {
+            defaults.set(sendHotkey, forKey: "sendHotkey")
+            sendHotkey ? SendHotKey.shared.register() : SendHotKey.shared.unregister()
+        }
+    }
     /// Wspólna mysz: komputer i krawędź ekranu Maca, za którą wyjeżdża kursor.
     var sharedPeerID: String? {
         didSet {
@@ -210,6 +217,7 @@ final class FerryModel {
         allowScreenView = defaults.bool(forKey: "allowScreenView")
         allowControl = defaults.bool(forKey: "allowControl")
         swapCommandControl = defaults.object(forKey: "swapCommandControl") as? Bool ?? true
+        sendHotkey = defaults.object(forKey: "sendHotkey") as? Bool ?? true
         sharedPeerID = defaults.string(forKey: "sharedPeerID")
         sharedEdge = ScreenEdge(rawValue: defaults.string(forKey: "sharedEdge") ?? "") ?? .right
         store = PeerStore(directory: support)

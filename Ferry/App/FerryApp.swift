@@ -51,16 +51,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
         UNUserNotificationCenter.current().delegate = self
+        guard !FerryModel.isRunningTests else { return }
+        MenuBarDrop.install { [weak self] urls in self?.send(urls) }
+        SendHotKey.shared.action = { [weak self] in
+            let urls = SendHotKey.finderSelection()
+            if urls.isEmpty { NSSound.beep() } else { self?.send(urls) }
+        }
+        if model.sendHotkey { SendHotKey.shared.register() }
     }
 
-    /// Finder → Usługi → „Wyślij przez Ferry”.
-    @objc func sendFiles(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
-        let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-        guard !urls.isEmpty else { return }
+    /// Wysyła pliki: jeden komputer w sieci — od razu; kilka — menu z wyborem; żaden — komunikat.
+    func send(_ urls: [URL]) {
         let targets = model.onlinePaired
         switch targets.count {
         case 0:
-            error.pointee = String(localized: "Żaden sparowany komputer nie jest teraz w sieci.") as NSString
             let alert = NSAlert()
             alert.messageText = String(localized: "Brak komputerów w sieci")
             alert.informativeText = String(localized: "Uruchom Ferry na drugim komputerze i sparuj go z menu w pasku.")
@@ -79,6 +83,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSApp.activate(ignoringOtherApps: true)
             menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         }
+    }
+
+    /// Finder → Usługi → „Wyślij przez Ferry”.
+    @objc func sendFiles(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        guard !urls.isEmpty else { return }
+        if model.onlinePaired.isEmpty {
+            error.pointee = String(localized: "Żaden sparowany komputer nie jest teraz w sieci.") as NSString
+        }
+        send(urls)
     }
 
     @objc private func chooseTarget(_ sender: NSMenuItem) {

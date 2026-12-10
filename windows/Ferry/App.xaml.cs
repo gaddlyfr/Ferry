@@ -19,6 +19,7 @@ public partial class App : Application
     private Forms.NotifyIcon? _tray;
     private readonly Dictionary<string, PairingWindow> _pairing = new();
     private string? _balloonPath;
+    private SendHotkey? _hotkey;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -44,6 +45,15 @@ public partial class App : Application
         _window.QuitRequested += Quit;
         CreateTray();
         _model.Start();
+        _model.RemoteNotice += text => Balloon(text, "Możesz to wyłączyć w ustawieniach Ferry.", null);
+        _hotkey = new SendHotkey();
+        _hotkey.Pressed += paths =>
+        {
+            if (paths.Count == 0) System.Media.SystemSounds.Beep.Play();
+            else HandleSend(paths);
+        };
+        _hotkey.Enabled = _model.Settings.SendHotkey;
+        _model.HotkeyChanged += enabled => _hotkey.Enabled = enabled;
         ListenForOtherInstances();
 
         // Aktualizacje: chwilę po starcie, potem co 12 godzin (tylko informacja — pobranie ze strony wydania).
@@ -192,6 +202,7 @@ public partial class App : Application
 
     private void Quit()
     {
+        _hotkey?.Dispose();
         if (_tray != null) _tray.Visible = false;
         _tray?.Dispose();
         _model?.Dispose();

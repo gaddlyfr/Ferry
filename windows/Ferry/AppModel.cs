@@ -534,6 +534,13 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     public string SharedStatus { get => _sharedStatus; private set { if (Set(ref _sharedStatus, value)) Raise(nameof(HasSharedStatus)); } }
     public bool HasSharedStatus => _sharedStatus.Length > 0;
     public event Action<string>? RemoteNotice;
+    public event Action<bool>? HotkeyChanged;
+
+    public bool SendHotkeyEnabled
+    {
+        get => Settings.SendHotkey;
+        set { Settings.SendHotkey = value; Settings.Save(); HotkeyChanged?.Invoke(value); Raise(nameof(SendHotkeyEnabled)); }
+    }
 
     public RemoteAccess? RemoteAccessFor(PairedPeer peer) =>
         new(Settings.AllowScreenView, Settings.AllowControl, Capturer, Injector);
