@@ -95,6 +95,17 @@ struct PairingPrompt: Identifiable, Equatable {
     var waiting = false
 }
 
+/// Do kiedy tryb gościa jest włączony — czytane z wątków sieci.
+final class GuestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var until = Date.distantPast
+
+    var active: Bool { lock.withLock { Date() < until } }
+    var remaining: TimeInterval { lock.withLock { max(0, until.timeIntervalSinceNow) } }
+
+    func set(_ date: Date) { lock.withLock { until = date } }
+}
+
 @Observable
 @MainActor
 final class FerryModel {
@@ -288,6 +299,9 @@ final class FerryModel {
         let discovery = Discovery(identity: identity, tcpPort: node.port) { [weak self] beacon in
             Task { @MainActor in self?.heard(beacon) }
         }
+        let gate = guestGate
+        discovery.guest = { gate.active }
+        node.guestAllowed = { gate.active }
         discovery.start()
         self.discovery = discovery
         if clipboardSync { clipboard.start() }
@@ -625,6 +639,32 @@ final class FerryModel {
                 // Starsza wersja po drugiej stronie nie zna obrazków — tekst nadal działa.
             } catch {
                 deviceErrors[device.id] = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: Tryb gościa (pliki od niesparowanych, 10 min)
+
+    static let guestDuration: TimeInterval = 600
+    let guestGate = GuestGate()
+    /// Odświeżane co 5 s (odliczanie w menu).
+    private(set) var guestRemaining: TimeInterval = 0
+
+    var guestActive: Bool { guestRemaining > 0 }
+
+    func setGuestMode(_ on: Bool) {
+        guestGate.set(on ? Date().addingTimeInterval(Self.guestDuration) : .distantPast)
+        guestRemaining = guestGate.remaining
+        discovery?.announceNow()
+        if on {
+            // Odliczanie w menu co sekundę, póki tryb trwa.
+            Task {
+                while guestGate.active {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    guestRemaining = guestGate.remaining
+                }
+                guestRemaining = 0
+                discovery?.announceNow()
             }
         }
     }

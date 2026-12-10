@@ -20,6 +20,7 @@ struct MenuBarView: View {
                     .foregroundStyle(Theme.Colors.warning)
             }
             activity
+            if model.guestActive { guestBanner }
             devices
             if model.syncPeerID != nil { syncStatus }
             if !model.transfers.isEmpty { transfers }
@@ -69,6 +70,25 @@ struct MenuBarView: View {
         } else if let error = model.sharedError {
             Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Theme.Colors.warning)
         }
+    }
+
+    /// Tryb gościa: każdy w tej sieci może wysłać pliki — z paskiem odliczania.
+    private var guestBanner: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("Tryb gościa: każdy w tej sieci może wysłać Ci pliki", systemImage: "person.badge.clock")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.Colors.accentLight)
+                Spacer()
+                Button("Wyłącz") { model.setGuestMode(false) }.buttonStyle(.link).font(.caption)
+            }
+            ProgressView(value: model.guestRemaining, total: FerryModel.guestDuration).controlSize(.small)
+            Text("Jeszcze \(Int((model.guestRemaining / 60).rounded(.up))) min")
+                .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
+        }
+        .padding(Theme.Spacing.m)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.accent.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Colors.accent.opacity(0.5)))
     }
 
     private var syncStatus: some View {
@@ -200,6 +220,12 @@ struct MenuBarView: View {
                 }
             }
             .toggleStyle(.switch)
+            if !model.guestActive {
+                Button("Przyjmij od gościa (10 min)", systemImage: "person.badge.plus") { model.setGuestMode(true) }
+                    .buttonStyle(.borderless)
+                    .font(.callout)
+                    .help(Text("Niesparowane komputery w tej sieci mogą przez 10 minut wysłać Ci pliki"))
+            }
             HStack {
                 Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
                     .buttonStyle(.borderless)
@@ -270,6 +296,11 @@ struct DeviceRow: View {
                         .menuIndicator(.hidden)
                         .fixedSize()
                 } else {
+                    if device.acceptsGuests {
+                        Button("Wyślij") { chooseFiles() }
+                            .controlSize(.small)
+                            .help(Text("Ten komputer przyjmuje teraz pliki od gości — bez parowania"))
+                    }
                     Button("Sparuj") { model.pair(device) }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -305,8 +336,8 @@ struct DeviceRow: View {
             .fill(targeted ? Theme.Colors.accent.opacity(0.18) : Theme.Colors.surface))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(targeted ? Theme.Colors.accent : Theme.Colors.border, lineWidth: targeted ? 2 : 1))
-        .onDrop(of: [.fileURL], isTargeted: device.paired ? $targeted : .constant(false)) { providers in
-            guard device.paired else { return false }
+        .onDrop(of: [.fileURL], isTargeted: device.paired || device.acceptsGuests ? $targeted : .constant(false)) { providers in
+            guard device.paired || device.acceptsGuests else { return false }
             Task { @MainActor in
                 var urls: [URL] = []
                 for provider in providers {
@@ -320,6 +351,7 @@ struct DeviceRow: View {
     }
 
     private var status: String {
+        if !device.paired, device.acceptsGuests { return String(localized: "W pobliżu · przyjmuje pliki od gości") }
         if !device.paired { return String(localized: "W pobliżu · niesparowane") }
         if device.online, device.direct { return device.host.map { String(localized: "Po adresie · \($0)") } ?? String(localized: "W sieci") }
         if device.online { return device.host.map { String(localized: "W sieci · \($0)") } ?? String(localized: "W sieci") }
