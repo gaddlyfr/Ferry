@@ -13,6 +13,7 @@
     <RootNamespace>Ferry</RootNamespace>
     <Version>1.0.1</Version>
     <ApplicationIcon>Assets/ferry.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>Ferry</Product>
     <Description>Ferry — pliki i schowek między Windowsem a Makiem</Description>
     <Copyright>Copyright (c) 2026 Gaddly</Copyright>

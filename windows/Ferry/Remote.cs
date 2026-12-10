@@ -1,0 +1,416 @@
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Channels;
+using Ferry.Core;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
+
+namespace Ferry;
+
+/// <summary>Funkcje Win32 do ekranu, myszy i klawiatury.</summary>
+internal static class Win32
+{
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEINPUT { public int dx, dy; public int mouseData; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    public struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+
+    [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public INPUTUNION u; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CURSORINFO { public int cbSize, flags; public IntPtr hCursor; public POINT ptScreenPos; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData, flags, time; public IntPtr dwExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT { public uint vkCode, scanCode, flags, time; public IntPtr dwExtraInfo; }
+
+    public delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+
+    public const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1;
+    public const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004, MOUSEEVENTF_RIGHTDOWN = 0x0008,
+        MOUSEEVENTF_RIGHTUP = 0x0010, MOUSEEVENTF_MIDDLEDOWN = 0x0020, MOUSEEVENTF_MIDDLEUP = 0x0040, MOUSEEVENTF_WHEEL = 0x0800,
+        MOUSEEVENTF_HWHEEL = 0x1000, MOUSEEVENTF_VIRTUALDESK = 0x4000, MOUSEEVENTF_ABSOLUTE = 0x8000;
+    public const uint KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002;
+    public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
+    public const int WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202, WM_RBUTTONDOWN = 0x0204, WM_RBUTTONUP = 0x0205,
+        WM_MBUTTONDOWN = 0x0207, WM_MBUTTONUP = 0x0208, WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E,
+        WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
+    public const uint LLKHF_EXTENDED = 0x01, LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x01;
+    public const int CURSOR_SHOWING = 0x0001, DI_NORMAL = 0x0003;
+
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
+    [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO info);
+    [DllImport("user32.dll")] public static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
+    [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll")] public static extern IntPtr GetModuleHandle(string? name);
+
+    public static void Send(params INPUT[] inputs) => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+
+    public static INPUT Mouse(uint flags, int dx = 0, int dy = 0, int data = 0) =>
+        new() { type = INPUT_MOUSE, u = new INPUTUNION { mi = new MOUSEINPUT { dx = dx, dy = dy, mouseData = data, dwFlags = flags } } };
+
+    public static INPUT Key(ushort vk, bool down, bool extended) => new()
+    {
+        type = INPUT_KEYBOARD,
+        u = new INPUTUNION
+        {
+            ki = new KEYBDINPUT
+            {
+                wVk = vk, wScan = (ushort)MapVirtualKey(vk, 0),
+                dwFlags = (down ? 0 : KEYEVENTF_KEYUP) | (extended ? KEYEVENTF_EXTENDEDKEY : 0),
+            },
+        },
+    };
+
+    /// <summary>Cały pulpit (wszystkie monitory), w pikselach.</summary>
+    public static Drawing.Rectangle Desktop => Forms.SystemInformation.VirtualScreen;
+}
+
+/// <summary>Klatki głównego ekranu (kopia GDI z kursorem).</summary>
+public sealed class ScreenCapturer : IScreenSource
+{
+    private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+
+    public Task<ScreenFrame> CaptureAsync(int maxWidth) => Task.Run(() =>
+    {
+        var bounds = Forms.Screen.PrimaryScreen!.Bounds;
+        using var full = new Drawing.Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
+        using (var g = Drawing.Graphics.FromImage(full))
+        {
+            g.CopyFromScreen(bounds.Location, Drawing.Point.Empty, bounds.Size);
+            var cursor = new Win32.CURSORINFO { cbSize = Marshal.SizeOf<Win32.CURSORINFO>() };
+            if (Win32.GetCursorInfo(ref cursor) && (cursor.flags & Win32.CURSOR_SHOWING) != 0)
+            {
+                var hdc = g.GetHdc();
+                Win32.DrawIconEx(hdc, cursor.ptScreenPos.X - bounds.X, cursor.ptScreenPos.Y - bounds.Y, cursor.hCursor, 0, 0, 0, IntPtr.Zero, Win32.DI_NORMAL);
+                g.ReleaseHdc(hdc);
+            }
+        }
+        int width = Math.Min(maxWidth, bounds.Width), height = (int)Math.Round(bounds.Height * (double)width / bounds.Width);
+        using var scaled = new Drawing.Bitmap(width, height, PixelFormat.Format24bppRgb);
+        using (var g = Drawing.Graphics.FromImage(scaled))
+        {
+            g.InterpolationMode = Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+            g.DrawImage(full, 0, 0, width, height);
+        }
+        foreach (var quality in new long[] { 60, 45, 30 })
+        {
+            using var output = new MemoryStream();
+            using var parameters = new EncoderParameters(1);
+            parameters.Param[0] = new EncoderParameter(Encoder.Quality, quality);
+            scaled.Save(output, Jpeg, parameters);
+            if (output.Length < 1_000_000) return new ScreenFrame(output.ToArray(), width, height);
+        }
+        throw new FerryException(FerryError.Remote, "too-big");
+    });
+}
+
+/// <summary>Wykonuje zdarzenia z drugiego komputera przez SendInput.</summary>
+public sealed class InputInjector(Func<bool> swapCommandControl) : IInputSink
+{
+    private readonly object _lock = new();
+    private readonly HashSet<int> _buttons = [];
+    private readonly HashSet<string> _keys = [];
+    private (ScreenEdge Edge, Action<double> OnLeave)? _shared;
+
+    public void Apply(InputEvent e, PairedPeer from)
+    {
+        lock (_lock)
+        {
+            switch (e.Kind)
+            {
+                case InputKind.Move:
+                    var screen = Forms.Screen.PrimaryScreen!.Bounds;
+                    MoveTo((int)(screen.X + e.X * (screen.Width - 1)), (int)(screen.Y + e.Y * (screen.Height - 1)));
+                    break;
+                case InputKind.Relative:
+                    Relative(e.X, e.Y);
+                    break;
+                case InputKind.Button:
+                    if (e.Down) _buttons.Add(e.Button); else _buttons.Remove(e.Button);
+                    Win32.Send(Win32.Mouse(e.Button switch
+                    {
+                        1 => e.Down ? Win32.MOUSEEVENTF_RIGHTDOWN : Win32.MOUSEEVENTF_RIGHTUP,
+                        2 => e.Down ? Win32.MOUSEEVENTF_MIDDLEDOWN : Win32.MOUSEEVENTF_MIDDLEUP,
+                        _ => e.Down ? Win32.MOUSEEVENTF_LEFTDOWN : Win32.MOUSEEVENTF_LEFTUP,
+                    }));
+                    break;
+                case InputKind.Scroll:
+                    if (e.Y != 0) Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_WHEEL, data: (int)Math.Round(-e.Y * 120)));
+                    if (e.X != 0) Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_HWHEEL, data: (int)Math.Round(e.X * 120)));
+                    break;
+                case InputKind.Key:
+                    var code = from.Platform == "mac" && swapCommandControl() ? KeyMap.Swapped(e.Code) : e.Code;
+                    if (!KeyMap.WindowsByCode.TryGetValue(code, out var vk)) return;
+                    if (e.Down) _keys.Add(code); else _keys.Remove(code);
+                    Win32.Send(Win32.Key(vk, e.Down, KeyMap.IsExtended(code)));
+                    break;
+            }
+        }
+    }
+
+    private static void MoveTo(int x, int y)
+    {
+        var desktop = Win32.Desktop;
+        int nx = (int)((x - desktop.X) * 65535.0 / Math.Max(desktop.Width - 1, 1));
+        int ny = (int)((y - desktop.Y) * 65535.0 / Math.Max(desktop.Height - 1, 1));
+        Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_MOVE | Win32.MOUSEEVENTF_ABSOLUTE | Win32.MOUSEEVENTF_VIRTUALDESK, nx, ny));
+    }
+
+    private void Relative(double dx, double dy)
+    {
+        Win32.GetCursorPos(out var current);
+        var desktop = Win32.Desktop;
+        double x = current.X + dx, y = current.Y + dy;
+        if (_shared is { } shared)
+        {
+            double? left = shared.Edge switch
+            {
+                ScreenEdge.Left when x < desktop.Left => (y - desktop.Top) / desktop.Height,
+                ScreenEdge.Right when x >= desktop.Right => (y - desktop.Top) / desktop.Height,
+                ScreenEdge.Top when y < desktop.Top => (x - desktop.Left) / desktop.Width,
+                ScreenEdge.Bottom when y >= desktop.Bottom => (x - desktop.Left) / desktop.Width,
+                _ => null,
+            };
+            if (left is { } position)
+            {
+                _shared = null;
+                shared.OnLeave(Math.Clamp(position, 0, 1));
+                return;
+            }
+        }
+        MoveTo((int)Math.Clamp(x, desktop.Left, desktop.Right - 1), (int)Math.Clamp(y, desktop.Top, desktop.Bottom - 1));
+    }
+
+    public void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave)
+    {
+        lock (_lock)
+        {
+            _shared = (edge, onLeave);
+            var d = Win32.Desktop;
+            var p = Math.Clamp(position, 0, 1);
+            var (x, y) = edge switch
+            {
+                ScreenEdge.Left => (d.Left + 2, d.Top + (int)(p * d.Height)),
+                ScreenEdge.Right => (d.Right - 3, d.Top + (int)(p * d.Height)),
+                ScreenEdge.Top => (d.Left + (int)(p * d.Width), d.Top + 2),
+                _ => (d.Left + (int)(p * d.Width), d.Bottom - 3),
+            };
+            Win32.SetCursorPos(x, y);
+        }
+    }
+
+    public void EndShared()
+    {
+        lock (_lock)
+        {
+            _shared = null;
+            // Puszczamy to, co zostało wciśnięte (zerwane połączenie w trakcie przeciągania).
+            foreach (var b in _buttons.ToList()) Win32.Send(Win32.Mouse(b switch { 1 => Win32.MOUSEEVENTF_RIGHTUP, 2 => Win32.MOUSEEVENTF_MIDDLEUP, _ => Win32.MOUSEEVENTF_LEFTUP }));
+            foreach (var k in _keys.ToList()) if (KeyMap.WindowsByCode.TryGetValue(k, out var vk)) Win32.Send(Win32.Key(vk, false, KeyMap.IsExtended(k)));
+            _buttons.Clear();
+            _keys.Clear();
+        }
+    }
+}
+
+/// <summary>
+/// Wspólna mysz po stronie sterującej (PROTOCOL 6.5): kursor wyjeżdża za ustawioną krawędź pulpitu i steruje drugim
+/// komputerem. Niskopoziomowe haki myszy i klawiatury na osobnym wątku z pętlą komunikatów.
+/// </summary>
+public sealed class SharedMouseController : IDisposable
+{
+    public Func<(PairedPeer Peer, string Host, int Port, ScreenEdge Edge)?> Target { get; set; } = () => null;
+    public FerryNode? Node { get; set; }
+    public event Action<string?>? Changed;
+    public event Action<string>? Failed;
+
+    private Thread? _thread;
+    private uint _threadId;
+    private IntPtr _mouseHook, _keyboardHook;
+    private Win32.HookProc? _mouseProc, _keyboardProc; // trzymane, żeby GC ich nie zwolnił
+    private volatile bool _active, _connecting;
+    private Win32.POINT _anchor;
+    private SharedInput? _session;
+    private Channel<InputEvent>? _queue;
+    private ScreenEdge _edge;
+    private DateTime _cooldown = DateTime.MinValue;
+    private bool _ctrl, _alt;
+
+    [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public Win32.POINT pt; }
+
+    public bool IsRunning => _thread != null;
+
+    public void Start()
+    {
+        if (_thread != null) return;
+        _thread = new Thread(() =>
+        {
+            _threadId = GetCurrentThreadId();
+            _mouseProc = MouseHook;
+            _keyboardProc = KeyboardHook;
+            var module = Win32.GetModuleHandle(null);
+            _mouseHook = Win32.SetWindowsHookEx(Win32.WH_MOUSE_LL, _mouseProc, module, 0);
+            _keyboardHook = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, _keyboardProc, module, 0);
+            while (GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+            Win32.UnhookWindowsHookEx(_mouseHook);
+            Win32.UnhookWindowsHookEx(_keyboardHook);
+        }) { IsBackground = true, Name = "Ferry.SharedMouse" };
+        _thread.Start();
+    }
+
+    public void Stop()
+    {
+        Release(null);
+        if (_thread == null) return;
+        PostThreadMessage(_threadId, 0x0012 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
+        _thread = null;
+    }
+
+    private IntPtr MouseHook(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code < 0) return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
+        var info = Marshal.PtrToStructure<Win32.MSLLHOOKSTRUCT>(lParam);
+        if ((info.flags & Win32.LLMHF_INJECTED) != 0) return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
+        int message = (int)wParam;
+        if (!_active)
+        {
+            if (message == Win32.WM_MOUSEMOVE) CheckEdge(info.pt);
+            return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
+        }
+        switch (message)
+        {
+            case Win32.WM_MOUSEMOVE:
+                int dx = info.pt.X - _anchor.X, dy = info.pt.Y - _anchor.Y;
+                if (dx != 0 || dy != 0) Enqueue(InputEvent.Rel(dx, dy));
+                break;
+            case Win32.WM_LBUTTONDOWN: Enqueue(InputEvent.Press(0, true)); break;
+            case Win32.WM_LBUTTONUP: Enqueue(InputEvent.Press(0, false)); break;
+            case Win32.WM_RBUTTONDOWN: Enqueue(InputEvent.Press(1, true)); break;
+            case Win32.WM_RBUTTONUP: Enqueue(InputEvent.Press(1, false)); break;
+            case Win32.WM_MBUTTONDOWN: Enqueue(InputEvent.Press(2, true)); break;
+            case Win32.WM_MBUTTONUP: Enqueue(InputEvent.Press(2, false)); break;
+            case Win32.WM_MOUSEWHEEL: Enqueue(InputEvent.Scroll(0, -(short)(info.mouseData >> 16) / 120.0)); break;
+            case Win32.WM_MOUSEHWHEEL: Enqueue(InputEvent.Scroll((short)(info.mouseData >> 16) / 120.0, 0)); break;
+        }
+        return 1; // przechwycone — ten komputer ich nie dostaje (kursor stoi w miejscu)
+    }
+
+    private IntPtr KeyboardHook(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code < 0 || !_active) return Win32.CallNextHookEx(_keyboardHook, code, wParam, lParam);
+        var info = Marshal.PtrToStructure<Win32.KBDLLHOOKSTRUCT>(lParam);
+        if ((info.flags & Win32.LLKHF_INJECTED) != 0) return Win32.CallNextHookEx(_keyboardHook, code, wParam, lParam);
+        int message = (int)wParam;
+        bool down = message is Win32.WM_KEYDOWN or Win32.WM_SYSKEYDOWN;
+        var keyCode = KeyMap.CodeForWindows((ushort)info.vkCode, (info.flags & Win32.LLKHF_EXTENDED) != 0);
+        if (keyCode is "ControlLeft" or "ControlRight") _ctrl = down;
+        if (keyCode is "AltLeft" or "AltRight") _alt = down;
+        // Awaryjny powrót: Ctrl+Alt+Esc.
+        if (down && keyCode == "Escape" && _ctrl && _alt)
+        {
+            Release(null);
+            return 1;
+        }
+        if (keyCode != null) Enqueue(InputEvent.Key(keyCode, down));
+        return 1;
+    }
+
+    private void CheckEdge(Win32.POINT point)
+    {
+        if (_connecting || DateTime.UtcNow < _cooldown || Node is not { } node || Target() is not { } target) return;
+        var d = Win32.Desktop;
+        double? position = target.Edge switch
+        {
+            ScreenEdge.Right when point.X >= d.Right - 1 => (point.Y - d.Top) / (double)d.Height,
+            ScreenEdge.Left when point.X <= d.Left => (point.Y - d.Top) / (double)d.Height,
+            ScreenEdge.Top when point.Y <= d.Top => (point.X - d.Left) / (double)d.Width,
+            ScreenEdge.Bottom when point.Y >= d.Bottom - 1 => (point.X - d.Left) / (double)d.Width,
+            _ => null,
+        };
+        if (position == null) return;
+        _connecting = true;
+        _edge = target.Edge;
+        _anchor = point;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var session = await node.OpenSharedAsync(target.Peer, target.Host, target.Port, target.Edge.Opposite(), position.Value);
+                Capture(session, target.Peer.Name);
+            }
+            catch (Exception e)
+            {
+                _cooldown = DateTime.UtcNow.AddSeconds(3);
+                Failed?.Invoke(e.Message);
+            }
+            finally
+            {
+                _connecting = false;
+            }
+        });
+    }
+
+    private void Capture(SharedInput session, string peerName)
+    {
+        _session = session;
+        _queue = Channel.CreateUnbounded<InputEvent>(new UnboundedChannelOptions { SingleReader = true });
+        var queue = _queue;
+        Win32.SetCursorPos(_anchor.X, _anchor.Y);
+        _active = true;
+        _ = Task.Run(async () =>
+        {
+            await foreach (var e in queue.Reader.ReadAllAsync())
+            {
+                try { await session.SendAsync(e); } catch (Exception) { break; }
+            }
+        });
+        _ = Task.Run(async () => Release(await session.WaitForLeaveAsync()));
+        Changed?.Invoke(peerName);
+    }
+
+    private void Enqueue(InputEvent e) => _queue?.Writer.TryWrite(e);
+
+    /// <summary>Oddaje kursor temu komputerowi (przy krawędzi, w miejscu position).</summary>
+    private void Release(double? position)
+    {
+        if (!_active) return;
+        _active = false;
+        _queue?.Writer.TryComplete();
+        _queue = null;
+        _session?.Dispose();
+        _session = null;
+        var d = Win32.Desktop;
+        var p = Math.Clamp(position ?? 0.5, 0, 1);
+        const int inset = 40;
+        var (x, y) = _edge switch
+        {
+            ScreenEdge.Right => (d.Right - inset, d.Top + (int)(p * d.Height)),
+            ScreenEdge.Left => (d.Left + inset, d.Top + (int)(p * d.Height)),
+            ScreenEdge.Top => (d.Left + (int)(p * d.Width), d.Top + inset),
+            _ => (d.Left + (int)(p * d.Width), d.Bottom - inset),
+        };
+        Win32.SetCursorPos(x, y);
+        _cooldown = DateTime.UtcNow.AddMilliseconds(600);
+        Changed?.Invoke(null);
+    }
+
+    public void Dispose() => Stop();
+}

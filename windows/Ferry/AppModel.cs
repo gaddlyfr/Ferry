@@ -212,6 +212,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Clipboard.Enabled = Settings.ClipboardSync;
         FileReceiver.RemoveStalePartials(Downloads);
         _syncTimer.Start();
+        SetupRemote();
         _tick.Start();
         Refresh();
     }
@@ -519,6 +520,87 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public SyncFolder? SyncFolderFor(PairedPeer peer) => Settings.SyncPeerId == peer.Id ? SyncFolder : null;
 
+    // ------------------------------------------------------------------ ekran i sterowanie
+
+    public ScreenCapturer Capturer { get; } = new();
+    public InputInjector Injector { get; private set; } = null!;
+    public SharedMouseController SharedMouse { get; } = new();
+    private readonly List<string> _remoteViewers = [];
+    private string _remoteStatus = "", _sharedStatus = "";
+
+    /// <summary>„PC ogląda ten ekran” — do paska w okienku i podpowiedzi ikony w zasobniku.</summary>
+    public string RemoteStatus { get => _remoteStatus; private set { if (Set(ref _remoteStatus, value)) Raise(nameof(HasRemoteStatus)); } }
+    public bool HasRemoteStatus => _remoteStatus.Length > 0;
+    public string SharedStatus { get => _sharedStatus; private set { if (Set(ref _sharedStatus, value)) Raise(nameof(HasSharedStatus)); } }
+    public bool HasSharedStatus => _sharedStatus.Length > 0;
+    public event Action<string>? RemoteNotice;
+
+    public RemoteAccess? RemoteAccessFor(PairedPeer peer) =>
+        new(Settings.AllowScreenView, Settings.AllowControl, Capturer, Injector);
+
+    public void RemoteSession(PairedPeer peer, RemoteKind kind, bool active) => _ui.BeginInvoke(() =>
+    {
+        if (active)
+        {
+            _remoteViewers.Add(peer.Name);
+            RemoteNotice?.Invoke(kind == RemoteKind.Screen ? $"{peer.Name} ogląda ten ekran" : $"{peer.Name} steruje tym komputerem");
+        }
+        else
+        {
+            _remoteViewers.Remove(peer.Name);
+        }
+        RemoteStatus = _remoteViewers.Count == 0 ? "" : $"Połączony: {string.Join(", ", _remoteViewers.Distinct())}";
+    });
+
+    private void SetupRemote()
+    {
+        Injector = new InputInjector(() => Settings.SwapCommandControl);
+        SharedMouse.Node = Node;
+        SharedMouse.Target = () =>
+        {
+            if (Settings.KvmPeerId is not { } id) return null;
+            var device = Devices.FirstOrDefault(d => d.Id == id && d.Online);
+            if (device == null || Address(device) is not { } a) return null;
+            return (a.Item1, a.Item2, a.Item3, ScreenEdges.Parse(Settings.KvmEdge) ?? ScreenEdge.Right);
+        };
+        SharedMouse.Changed += name => _ui.BeginInvoke(() => SharedStatus = name == null ? "" : $"Mysz i klawiatura sterują: {name} (Ctrl+Alt+Esc — powrót)");
+        SharedMouse.Failed += message => _ui.BeginInvoke(() => SharedStatus = message);
+        UpdateSharedMouse();
+    }
+
+    public void UpdateSharedMouse()
+    {
+        if (Settings.KvmPeerId == null) SharedMouse.Stop(); else SharedMouse.Start();
+    }
+
+    /// <summary>Okno z podglądem ekranu drugiego komputera.</summary>
+    public void OpenScreen(DeviceVM device, bool control)
+    {
+        if (Address(device) is not { } address)
+        {
+            device.Error = new FerryException(FerryError.Unreachable).Message;
+            return;
+        }
+        device.Error = "";
+        var (peer, host, port) = address;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var screen = await Node.OpenScreenAsync(peer, host, port, 1920, control);
+                await _ui.InvokeAsync(() => new ViewerWindow(screen, device.Name).Show());
+            }
+            catch (FerryException e) when (e.Code == "disabled")
+            {
+                await _ui.InvokeAsync(() => device.Error = "Na drugim komputerze włącz „Pozwól oglądać ekran” w ustawieniach Ferry.");
+            }
+            catch (Exception e)
+            {
+                await _ui.InvokeAsync(() => device.Error = e.Message);
+            }
+        });
+    }
+
     public void SyncPoked(PairedPeer peer) => _ui.BeginInvoke(() =>
     {
         if (Settings.SyncPeerId != peer.Id) return;
@@ -659,6 +741,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     public void Dispose()
     {
         _syncTimer.Stop();
+        SharedMouse.Dispose();
         _tick.Stop();
         _discovery?.Dispose();
         Node.Dispose();
