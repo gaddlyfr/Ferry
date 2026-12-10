@@ -163,6 +163,9 @@
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                                     <TextBlock Text="{Binding Status}" Foreground="{StaticResource TextDim}" FontSize="11" Margin="0,2,0,0"
                                                                TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock x:Name="statusLine" Text="{Binding StatusLine}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                               Margin="0,1,0,0" TextTrimming="CharacterEllipsis" ToolTip="Bateria · procesor · pamięć · wolne miejsce · czas pracy"
+                                                               Visibility="{Binding HasStatusLine, Converter={StaticResource Show}}"/>
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
                                                     <StackPanel Orientation="Horizontal" Visibility="{Binding Paired, Converter={StaticResource Show}}">
@@ -197,6 +200,9 @@
                                         </StackPanel>
                                     </Border>
                                     <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding LowBattery}" Value="True">
+                                            <Setter TargetName="statusLine" Property="Foreground" Value="{StaticResource Warning}"/>
+                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding Online}" Value="True">
                                             <Setter TargetName="dot" Property="Fill" Value="{StaticResource Online}"/>
                                         </DataTrigger>

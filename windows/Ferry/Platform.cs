@@ -36,6 +36,8 @@ public sealed class Settings
     public double ScreenQuality { get; set; } = 0.6;
     /// <summary>Skrót „wyślij zaznaczone pliki” (Ctrl+Alt+F).</summary>
     public bool SendHotkey { get; set; } = true;
+    /// <summary>Pozwól sparowanym komputerom widzieć stan tego komputera (bateria, procesor, pamięć, dysk).</summary>
+    public bool ShareStatus { get; set; } = true;
 
     public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ferry");
     private static string File => Path.Combine(Folder, "settings.json");

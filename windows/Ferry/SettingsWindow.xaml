@@ -112,6 +112,8 @@
                     <Border Style="{StaticResource Divider}"/>
                     <CheckBox Style="{StaticResource Switch}" Content="Pozwól sterować myszą i klawiaturą" IsChecked="{Binding AllowControl}"/>
                     <Border Style="{StaticResource Divider}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Pokazuj sparowanym komputerom stan tego komputera (bateria, procesor, pamięć, dysk)" IsChecked="{Binding ShareStatus}"/>
+                    <Border Style="{StaticResource Divider}"/>
                     <CheckBox Style="{StaticResource Switch}" Content="Zamieniaj Ctrl i ⌘ przy sterowaniu Makiem i z Maca" IsChecked="{Binding SwapCommandControl}"/>
                     <TextBlock Text="Gdy ktoś ogląda ten ekran albo steruje, w okienku Ferry widać ostrzeżenie i pojawia się dymek. Okna uruchomione jako administrator nie przyjmują sterowania."
                                Style="{StaticResource Hint}" Margin="0,12,0,0"/>

@@ -62,6 +62,13 @@ public sealed class DeviceVM(string id) : Observable
     public string QueuedText { get => _queued; set { if (Set(ref _queued, value)) Raise(nameof(HasQueued)); } }
     public bool HasQueued => _queued.Length > 0;
 
+    private string _statusLine = "";
+    /// <summary>Stan drugiego komputera: „82% · CPU 12% · RAM 61% · 120 GB wolne · 3 h”.</summary>
+    public string StatusLine { get => _statusLine; set { if (Set(ref _statusLine, value)) Raise(nameof(HasStatusLine)); } }
+    public bool HasStatusLine => _statusLine.Length > 0;
+    private bool _lowBattery;
+    public bool LowBattery { get => _lowBattery; set => Set(ref _lowBattery, value); }
+
     public string Status => !_paired ? "W pobliżu · niesparowane"
         : _online ? (_host != null ? $"W sieci · {_host}{(_direct ? " (po adresie)" : "")}" : "W sieci")
         : "Poza siecią";
@@ -198,7 +205,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         };
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _tick.Tick += (_, _) => { ProbeUnheard(); Refresh(); };
+        _tick.Tick += (_, _) => { ProbeUnheard(); Refresh(); PollStatus(); };
         Trash.Mover = RecycleBin.Move;
         SyncFolder = new SyncFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ferry Sync"));
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -229,6 +236,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         FileReceiver.RemoveStalePartials(Downloads);
         _syncTimer.Start();
         SetupRemote();
+        Node.StatusProvider = () => Settings.ShareStatus ? SystemStatus.Read() : null;
         _tick.Start();
         Refresh();
     }
@@ -389,6 +397,60 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     }
 
     public void AnnounceNow() => _discovery?.AnnounceNow();
+
+    // ------------------------------------------------------------------ stan drugiego komputera
+
+    private readonly Dictionary<string, DateTime> _statusPolled = new();
+    private readonly HashSet<string> _statusUnsupported = [], _lowBatteryWarned = [];
+
+    public bool ShareStatus
+    {
+        get => Settings.ShareStatus;
+        set { Settings.ShareStatus = value; Settings.Save(); Raise(nameof(ShareStatus)); }
+    }
+
+    /// <summary>Co 20 s pyta sparowane komputery w sieci o stan; ostrzega o słabej baterii.</summary>
+    private void PollStatus()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var device in Devices.Where(d => d.Paired))
+        {
+            if (!device.Online)
+            {
+                device.StatusLine = "";
+                continue;
+            }
+            if (_statusUnsupported.Contains(device.Id)) continue;
+            if (_statusPolled.TryGetValue(device.Id, out var last) && now - last < TimeSpan.FromSeconds(20)) continue;
+            if (Address(device) is not { } address) continue;
+            _statusPolled[device.Id] = now;
+            var (peer, host, port) = address;
+            _ = Task.Run(async () =>
+            {
+                PeerStatus? status = null;
+                bool unsupported = false;
+                try { status = await Node.GetStatusAsync(peer, host, port); }
+                catch (FerryException e) when (e.Code is "unsupported" or "disabled") { unsupported = e.Code == "unsupported"; }
+                catch (Exception) { }
+                await _ui.InvokeAsync(() =>
+                {
+                    if (unsupported) _statusUnsupported.Add(device.Id);
+                    device.StatusLine = status != null ? SystemStatus.Describe(status) : "";
+                    device.LowBattery = status is { Battery: < 0.15, Charging: false };
+                    if (status is not { } s) return;
+                    if (s is { Battery: < 0.15, Charging: false })
+                    {
+                        if (_lowBatteryWarned.Add(device.Id))
+                            Notify?.Invoke($"{device.Name}: słaba bateria", $"Zostało {s.Battery * 100:0}% — podłącz ładowarkę.", null);
+                    }
+                    else if (s.Charging || s.Battery is null or > 0.2)
+                    {
+                        _lowBatteryWarned.Remove(device.Id);
+                    }
+                });
+            });
+        }
+    }
 
     // ------------------------------------------------------------------ parowanie
 
