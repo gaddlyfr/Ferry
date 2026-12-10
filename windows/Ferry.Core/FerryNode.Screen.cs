@@ -203,6 +203,14 @@ public sealed partial class FerryNode
                         break;
                     case "bye": return;
                     case null: break;
+                    case "drag" when session.Has(Caps.KvmDrag) && DragFolder(Str(incoming.Message!, "batch")) != null:
+                    {
+                        var names = incoming.Message!["files"] is JsonArray list
+                            ? list.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : null).OfType<string>().Take(1000).ToList()
+                            : [];
+                        sink.Drag(Str(incoming.Message!, "batch")!, names);
+                        break;
+                    }
                     default: throw new FerryException(FerryError.Protocol, "kvm");
                 }
             }
@@ -283,7 +291,7 @@ public sealed partial class FerryNode
         {
             await session.Channel.SendAsync(new JsonObject { ["t"] = "kvm-start", ["edge"] = edge.Name(), ["pos"] = position });
             await session.Channel.ExpectAsync("ok");
-            return new SharedInput(session.Channel);
+            return new SharedInput(session.Channel) { CanDrag = session.Has(Caps.KvmDrag) };
         }
         catch
         {
@@ -360,6 +368,13 @@ public sealed class SharedInput(SecureChannel channel) : IDisposable
     public SecureChannel Channel { get; } = channel;
 
     public Task SendAsync(InputEvent e) => Channel.SendAsync(e.ToJson());
+
+    /// <summary>Druga strona umie upuścić przeciągnięte pliki pod kursorem (PROTOCOL 7.5).</summary>
+    public bool CanDrag { get; init; }
+
+    /// <summary>Kursor wjechał z przeciąganymi plikami; same pliki idą osobno (files z polem drag = batch).</summary>
+    public Task SendDragAsync(string batch, IEnumerable<string> names) =>
+        Channel.SendAsync(new JsonObject { ["t"] = "drag", ["batch"] = batch, ["files"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray()) });
 
     /// <summary>Czeka, aż kursor wyjedzie z drugiego ekranu; pozycja 0…1 (null = połączenie zerwane).</summary>
     public async Task<double?> WaitForLeaveAsync()

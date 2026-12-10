@@ -199,3 +199,11 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Gość może wysłać wyłącznie `files` / `file` / kawałki / `file-end` / `bye` (jak w rozdziale 4, także z `resume`). Każda inna wiadomość → `error` `not-paired` i koniec rozmowy.
 - Urządzenie gościa nie jest zapisywane jako sparowane. Pliki trafiają do zwykłego folderu odbioru (niezależnie od „Odbieraj pliki”).
 - Starsze wersje nie znają `guest` w `hello` (błąd protokołu) — nadawca pokazuje wysyłkę jako gość tylko urządzeniom z `"guest": true`.
+
+### 7.5 Przeciąganie plików przez krawędź (`kvm-drag`)
+
+- W trakcie wspólnej myszy (6.5): klient zaczął przeciągać pliki u siebie i wjechał z nimi na ekran serwera (przycisk wciąż wciśnięty). Wysyła w tej sesji `{"t":"drag","batch":"<id>","files":["zdjecie.png","Folder"]}` — `batch` to litery/cyfry/„-” (do 64 znaków), `files` = nazwy najwyższego poziomu.
+- Serwer wciska u siebie lewy przycisk w miejscu kursora (dalej przychodzą zwykłe `input`).
+- Same pliki idą osobną rozmową jak w rozdziale 4, z polem `"drag": "<id>"` w `files`. Serwer zapisuje je w folderze tymczasowym tej paczki (nie w Pobranych) i nie pokazuje ich jako zwykłego odbioru.
+- Gdy pliki dotrą, a przycisk jest nadal wciśnięty, serwer zaczyna u siebie systemowe przeciąganie tych plików — puszczenie przycisku (`input` `button` `down:false`) upuszcza je tam, gdzie wskazuje kursor (np. w folderze). Jeśli przycisk puszczono wcześniej — pliki trafiają do zwykłego folderu odbioru.
+- Bez `kvm-drag` po którejś stronie klient wysyła pliki zwyczajnie (do Pobranych).

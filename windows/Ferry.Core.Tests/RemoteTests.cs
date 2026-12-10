@@ -37,6 +37,9 @@ public sealed class FakeScreen : IScreenSource, IInputSink
     }
 
     public void EndShared() => Ended = true;
+
+    public readonly ConcurrentQueue<(string Batch, IReadOnlyList<string> Names)> Drags = new();
+    public void Drag(string batch, IReadOnlyList<string> names) => Drags.Enqueue((batch, names));
 }
 
 public sealed class RemoteTests : IDisposable
@@ -63,6 +66,30 @@ public sealed class RemoteTests : IDisposable
         _a?.Dispose();
         _b?.Dispose();
         try { Directory.Delete(_root, true); } catch { }
+    }
+
+    [Fact]
+    public async Task DraggedFilesGoToDragFolderAndAreAnnounced()
+    {
+        var peerB = await Make();
+        var received = new ConcurrentQueue<(string Batch, IReadOnlyList<string> Paths)>();
+        _b.DragReceived += (batch, paths) => received.Enqueue((batch, paths));
+        using var shared = await _a.OpenSharedAsync(peerB, "127.0.0.1", _b.Port, ScreenEdge.Left, 0.5);
+        Assert.True(shared.CanDrag);
+        var batch = Guid.NewGuid().ToString("N");
+        await shared.SendDragAsync(batch, ["zdjecie.png"]);
+        var file = Path.Combine(_root, "zdjecie.png");
+        File.WriteAllBytes(file, [1, 2, 3]);
+        await _a.SendFilesAsync([file], peerB, "127.0.0.1", _b.Port, dragBatch: batch);
+        for (int i = 0; i < 100 && (received.IsEmpty || _screen.Drags.IsEmpty); i++) await Task.Delay(20);
+        Assert.Equal((batch, "zdjecie.png"), (_screen.Drags.Single().Batch, _screen.Drags.Single().Names.Single()));
+        var (gotBatch, paths) = received.Single();
+        Assert.Equal(batch, gotBatch);
+        Assert.Equal(Path.Combine(FerryNode.DragRoot, batch, "zdjecie.png"), paths.Single());
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(paths.Single()));
+        Assert.False(File.Exists(Path.Combine(_root, "B-dl", "zdjecie.png"))); // nie do Pobranych
+        Assert.Null(FerryNode.DragFolder("../zle"));
+        Directory.Delete(Path.Combine(FerryNode.DragRoot, batch), true);
     }
 
     [Fact]

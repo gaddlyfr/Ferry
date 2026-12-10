@@ -203,6 +203,8 @@ public interface IInputSink
     /// <summary>Wspólna mysz: kursor wjeżdża przez <paramref name="edge"/>; onLeave — wyjechał z powrotem (pozycja 0…1).</summary>
     void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave);
     void EndShared();
+    /// <summary>Wspólna mysz: kursor wjechał z przeciąganymi plikami (PROTOCOL 7.5) — przycisk jest wciśnięty, pliki w drodze.</summary>
+    void Drag(string batch, IReadOnlyList<string> names) { }
 }
 
 /// <summary>Co wolno drugiemu komputerowi na tym (ustawienia „Zezwalaj na…”).</summary>

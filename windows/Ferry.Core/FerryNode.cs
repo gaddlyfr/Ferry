@@ -154,6 +154,15 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
 
     private static readonly HashSet<string> GuestMessages = ["files", "file", "file-end", "bye"];
 
+    /// <summary>Pliki przeciągnięte przez krawędź dotarły (id paczki, ścieżki najwyższego poziomu w folderze tymczasowym).</summary>
+    public event Action<string, IReadOnlyList<string>>? DragReceived;
+
+    public static string DragRoot { get; } = Path.Combine(Path.GetTempPath(), "Ferry-drag");
+
+    /// <summary>Folder tymczasowy paczki przeciąganej; null, gdy id nie jest bezpieczne (tylko litery, cyfry, „-”).</summary>
+    public static string? DragFolder(string? batch) =>
+        batch is { Length: > 0 and <= 64 } && batch.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') ? Path.Combine(DragRoot, batch) : null;
+
     private async Task ServeAsync(Session session, PairedPeer? guest = null)
     {
         var peer = guest ?? Store.Get(session.Peer.Id) ?? throw new FerryException(FerryError.NotPaired);
@@ -161,6 +170,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         FileReceiver? receiver = null;
         string? batch = null;
         ImageReceiver? image = null;
+        string? drag = null;
         try
         {
             while (true)
@@ -223,9 +233,11 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         if (batch != null && receiver != null) RememberBatch(batch, receiver.TopLevel);
                         receiver?.Dispose();
                         batch = session.Has(Caps.Resume) ? Str(message, "batch") : null;
-                        receiver = new FileReceiver(Downloads, Guid.NewGuid(), peer.Name, batch != null ? RecallBatch(batch) : null);
+                        // Przeciąganie przez krawędź (PROTOCOL 7.5): pliki do folderu tymczasowego, potem upuszczenie pod kursorem.
+                        drag = guest == null && session.Has(Caps.KvmDrag) && DragFolder(Str(message, "drag")) is { } dragFolder ? dragFolder : null;
+                        receiver = new FileReceiver(drag ?? Downloads, Guid.NewGuid(), peer.Name, batch != null ? RecallBatch(batch) : null);
                         await channel.SendAsync(Ok());
-                        Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Started,
+                        if (drag == null) Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Started,
                             Int(message, "count"), Long(message, "bytes")));
                         break;
                     case "file":
@@ -261,7 +273,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         {
                             receiver.Finish(hash);
                             await channel.SendAsync(Ok());
-                            Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Progress, Bytes: receiver.TotalBytes));
+                            if (drag == null) Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Progress, Bytes: receiver.TotalBytes));
                         }
                         catch (FileReceiver.Failure failure)
                         {
@@ -272,7 +284,9 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         break;
                     }
                     case "bye":
-                        if (receiver is { Saved.Count: > 0 })
+                        if (drag != null && receiver is { Saved.Count: > 0 })
+                            DragReceived?.Invoke(Path.GetFileName(drag), receiver.Saved.ToList());
+                        else if (receiver is { Saved.Count: > 0 })
                             Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Finished,
                                 Bytes: receiver.TotalBytes, Paths: receiver.Saved.ToList()));
                         return;
@@ -465,7 +479,8 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     private static bool IsTransient(FerryException e) => e.Error is FerryError.ConnectionClosed or FerryError.Unreachable or FerryError.Timeout;
 
     /// <summary>Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi). Po zerwaniu ponawia i wznawia.</summary>
-    public async Task SendFilesAsync(IEnumerable<string> paths, PairedPeer peer, string remoteHost, int port, Guid? transferId = null)
+    /// <param name="dragBatch">Przeciąganie przez krawędź (PROTOCOL 7.5): odbiorca upuści pliki pod kursorem zamiast do Pobranych.</param>
+    public async Task SendFilesAsync(IEnumerable<string> paths, PairedPeer peer, string remoteHost, int port, Guid? transferId = null, string? dragBatch = null)
     {
         var chosen = paths.ToList();
         var items = FileSender.Collect(chosen);
@@ -480,7 +495,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             try
             {
                 long confirmedBytes = items.Take(done).Sum(i => i.Size);
-                await SendBatchAsync(items.Skip(done).ToList(), batch, confirmedBytes, peer, remoteHost, port, id, () => done++);
+                await SendBatchAsync(items.Skip(done).ToList(), batch, confirmedBytes, peer, remoteHost, port, id, () => done++, dragBatch);
                 Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Finished, items.Count, total, chosen));
                 return;
             }
@@ -498,7 +513,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     }
 
     private async Task SendBatchAsync(List<FileSender.Item> items, string batch, long alreadySent, PairedPeer peer, string remoteHost, int port,
-        Guid id, Action confirmed)
+        Guid id, Action confirmed, string? dragBatch = null)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         using var channel = session.Channel;
@@ -506,6 +521,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         channel.Frames.SetTimeout(TimeSpan.FromSeconds(30));
         var announce = new JsonObject { ["t"] = "files", ["count"] = items.Count, ["bytes"] = items.Sum(i => i.Size) };
         if (resume) announce["batch"] = batch;
+        if (dragBatch != null && session.Has(Caps.KvmDrag)) announce["drag"] = dragBatch;
         await channel.SendAsync(announce);
         await channel.ExpectAsync("ok");
         long sent = alreadySent;
