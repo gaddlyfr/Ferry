@@ -27,6 +27,7 @@ public static class WindowsH264
     internal static readonly Guid RateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423");
     internal static readonly Guid MeanBitRate = new("f7222374-2144-4815-b550-a37f8e12ee52");
     internal static readonly Guid ForceKeyFrame = new("398c1b98-8353-475a-9ef2-8f265d260345");
+    internal static readonly Guid QualityVsSpeed = new("98332df8-03cd-476b-89fa-3f9e442dec9f");
 
     private static bool? _available;
     private static readonly object Lock = new();
@@ -121,16 +122,20 @@ public static class WindowsH264
     }
 
     /// <summary>ICodecAPI.SetValue; false = koder nie przyjął (wtedy zachowanie zastępcze).</summary>
-    internal static bool SetCodecValue(IMFTransform transform, Guid api, object value)
+    internal static bool SetCodecValue(IMFTransform transform, Guid api, object value) => TrySetCodecValue(transform, api, value) == "OK";
+
+    /// <summary>Jak SetCodecValue, ale z opisem wyniku (do diagnozy).</summary>
+    internal static string TrySetCodecValue(IMFTransform transform, Guid api, object value)
     {
         try
         {
             var codec = (ICodecApi)Marshal.GetObjectForIUnknown(transform.NativePointer);
-            return codec.SetValue(ref api, ref value) >= 0;
+            int hr = codec.SetValue(ref api, ref value);
+            return hr >= 0 ? "OK" : $"HRESULT 0x{hr:X8}";
         }
-        catch (Exception)
+        catch (Exception e)
         {
-            return false;
+            return $"{e.GetType().Name}: {e.Message}";
         }
     }
 

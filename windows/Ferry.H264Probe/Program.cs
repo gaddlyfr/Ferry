@@ -101,5 +101,43 @@ if (args.Length > 1)
     }
 }
 
+// 5. Pomiar (bez oceny): gdzie idzie czas na klatkę po stronie nadawcy Windows.
+Console.WriteLine($"Procesory: {Environment.ProcessorCount}");
+foreach (var (bw, bh) in new[] { (1920, 1080), (1280, 720) })
+{
+    var bgr = new byte[bw * 3 * bh];
+    var nv = new byte[bw * bh * 3 / 2];
+    new Random(1).NextBytes(bgr);
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    for (int i = 0; i < 20; i++) ColorConvert.Bgr24ToNv12(bgr, bw, bh, bw * 3, nv);
+    double convert = sw.Elapsed.TotalMilliseconds / 20;
+    using var enc = new MfH264Encoder();
+    var times = new List<double>();
+    for (int n = 0; n < 40; n++)
+    {
+        // Ruch: przesuwany pas, reszta stała (jak typowy ekran).
+        for (int y = 0; y < bh; y++) bgr[y * bw * 3 + (n * 30 % (bw * 3))] ^= 0xFF;
+        ColorConvert.Bgr24ToNv12(bgr, bw, bh, bw * 3, nv);
+        sw.Restart();
+        enc.EncodeAll(nv, bw, bh, 60, H264Rates.BitsPerSecond(bw, bh, 0.6, 60));
+        times.Add(sw.Elapsed.TotalMilliseconds);
+    }
+    var steady = times.Skip(5).OrderBy(t => t).ToList();
+    Console.WriteLine($"POMIAR {bw}×{bh}: konwersja BGR→NV12 {convert:F1} ms, kodowanie mediana {steady[steady.Count / 2]:F1} ms, max {steady[^1]:F1} ms");
+}
+Console.WriteLine("ICodecAPI koder: " + string.Join(", ", new (string, Guid, object)[]
+{
+    ("LowLatency", WindowsH264.LowLatency, true),
+    ("RateControl", WindowsH264.RateControlMode, 0u),
+    ("MeanBitRate", WindowsH264.MeanBitRate, 4_000_000u),
+    ("QualityVsSpeed", WindowsH264.QualityVsSpeed, 0u),
+}.Select(p =>
+{
+    var t = WindowsH264.Create(Vortice.MediaFoundation.TransformCategoryGuids.VideoEncoder, Vortice.MediaFoundation.VideoFormatGuids.NV12, Vortice.MediaFoundation.VideoFormatGuids.H264);
+    var r = $"{p.Item1}={WindowsH264.TrySetCodecValue(t, p.Item2, p.Item3)}";
+    t.Dispose();
+    return r;
+})));
+
 Console.WriteLine(failures == 0 ? "WSZYSTKO OK" : $"BŁĘDY: {failures}");
 return failures == 0 ? 0 : 1;
