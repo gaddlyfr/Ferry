@@ -6,6 +6,8 @@ enum FerryCrypto {
     enum Mode: String, Sendable {
         case pair
         case paired
+        /// Gość bez parowania: tylko wysyła pliki, gdy odbiorca ma włączony tryb gościa (PROTOCOL 7.4).
+        case guest
     }
 
     /// Klucze sesji wyprowadzone z ECDH.
@@ -34,7 +36,7 @@ enum FerryCrypto {
         let ikm = mode == .paired ? (pairedKey ?? Data()) + ecdh : ecdh
         let c2s = SymmetricKey(data: hkdf(ikm, salt: salt, info: "ferry/1 c2s", count: 32))
         let s2c = SymmetricKey(data: hkdf(ikm, salt: salt, info: "ferry/1 s2c", count: 32))
-        guard mode == .pair else { return SessionKeys(clientToServer: c2s, serverToClient: s2c, code: nil, pairKey: nil) }
+        guard mode != .paired else { return SessionKeys(clientToServer: c2s, serverToClient: s2c, code: nil, pairKey: nil) }
         return SessionKeys(clientToServer: c2s, serverToClient: s2c, code: pairingCode(ecdh: ecdh, salt: salt),
                            pairKey: hkdf(ecdh, salt: salt, info: "ferry/1 pair", count: 32))
     }
@@ -124,6 +126,9 @@ enum FerryError: LocalizedError, Equatable {
         case "unsupported": String(localized: "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.")
         case "missing": String(localized: "Pliku już nie ma.")
         case "no-control": String(localized: "Drugi komputer nie pozwala na sterowanie.")
+        case "empty": String(localized: "Schowek drugiego komputera jest pusty.")
+        case "guest-off": String(localized: "Drugi komputer nie przyjmuje teraz plików od gości (tryb gościa wyłączony).")
+        case "not-paired": String(localized: "Ta funkcja wymaga sparowania.")
         default: String(localized: "Błąd drugiego komputera: \(code)")
         }
     }

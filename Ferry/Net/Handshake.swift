@@ -106,7 +106,22 @@ enum Handshake {
 
     /// Strona łącząca się. `pairedKey` = nil → parowanie.
     static func client(_ channel: FrameChannel, identity: LocalIdentity, pairedKey: Data?) async throws -> Session {
-        let mode: FerryCrypto.Mode = pairedKey == nil ? .pair : .paired
+        try await client(channel, identity: identity, mode: pairedKey == nil ? .pair : .paired, keyFor: { _ in pairedKey })
+    }
+
+    /// Połączenie sparowane z urządzeniem, którego jeszcze nie znamy (np. adres wpisany ręcznie): klucz wybierany
+    /// po `id` z odpowiedzi serwera (PROTOCOL 7.0). Brak klucza → `unknownDevice`.
+    static func clientAny(_ channel: FrameChannel, identity: LocalIdentity, keyFor: (String) -> Data?) async throws -> Session {
+        try await client(channel, identity: identity, mode: .paired, keyFor: keyFor)
+    }
+
+    /// Gość (bez parowania, PROTOCOL 7.4) — odbiorca musi mieć włączony tryb gościa.
+    static func clientGuest(_ channel: FrameChannel, identity: LocalIdentity) async throws -> Session {
+        try await client(channel, identity: identity, mode: .guest, keyFor: { _ in nil })
+    }
+
+    private static func client(_ channel: FrameChannel, identity: LocalIdentity, mode: FerryCrypto.Mode,
+                               keyFor: (String) -> Data?) async throws -> Session {
         let privateKey = P256.KeyAgreement.PrivateKey()
         let hello = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: mode,
                           key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps,
@@ -114,6 +129,11 @@ enum Handshake {
         try await channel.send(plain(hello.json))
         let replyData = try await channel.receive()
         let reply = try Hello(json: parse(replyData))
+        var pairedKey: Data?
+        if mode == .paired {
+            guard let key = keyFor(reply.id) else { throw FerryError.unknownDevice }
+            pairedKey = key
+        }
         let ecdh = try FerryCrypto.sharedSecret(privateKey, peerPublicKey: reply.key)
         let keys = FerryCrypto.deriveKeys(mode: mode, ecdh: ecdh, clientNonce: hello.nonce, serverNonce: reply.nonce, pairedKey: pairedKey)
         let secure = SecureChannel(channel: channel, sendKey: keys.clientToServer, receiveKey: keys.serverToClient)
@@ -130,12 +150,14 @@ enum Handshake {
                        caps: identity.caps.intersection(reply.caps))
     }
 
-    /// Strona nasłuchująca. `keyFor` zwraca zapisany klucz urządzenia; `canPair` — czy wolno teraz parować.
+    /// Strona nasłuchująca. `keyFor` zwraca zapisany klucz urządzenia; `canPair` — czy wolno teraz parować;
+    /// `canGuest` — czy tryb gościa jest włączony (PROTOCOL 7.4).
     static func server(
         _ channel: FrameChannel,
         identity: LocalIdentity,
         keyFor: (String) -> Data?,
-        canPair: () -> Bool
+        canPair: () -> Bool,
+        canGuest: () -> Bool = { false }
     ) async throws -> Session {
         let request: Hello
         do {
@@ -152,6 +174,11 @@ enum Handshake {
                 throw FerryError.unknownDevice
             }
             pairedKey = key
+        } else if request.mode == .guest {
+            guard canGuest() else {
+                try? await channel.send(plain(["t": "error", "code": "guest-off"]))
+                throw FerryError.remote(code: "guest-off", message: nil)
+            }
         } else if !canPair() {
             try? await channel.send(plain(["t": "error", "code": "busy"]))
             throw FerryError.remote(code: "busy", message: nil)
