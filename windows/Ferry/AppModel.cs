@@ -57,6 +57,11 @@ public sealed class DeviceVM(string id) : Observable
     /// <summary>Stały adres ustawiony ręcznie.</summary>
     public string? ManualHost { get => _manualHost; set => Set(ref _manualHost, value); }
 
+    private string _queued = "";
+    /// <summary>„W kolejce: 3 pliki…” — pliki czekające, aż urządzenie pojawi się w sieci.</summary>
+    public string QueuedText { get => _queued; set { if (Set(ref _queued, value)) Raise(nameof(HasQueued)); } }
+    public bool HasQueued => _queued.Length > 0;
+
     public string Status => !_paired ? "W pobliżu · niesparowane"
         : _online ? (_host != null ? $"W sieci · {_host}{(_direct ? " (po adresie)" : "")}" : "W sieci")
         : "Poza siecią";
@@ -327,6 +332,11 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             if (at < 0) Devices.Insert(i, ordered[i]);
             else if (at != i) Devices.Move(at, i);
         }
+        foreach (var device in Devices.Where(d => d.Paired))
+        {
+            UpdateQueued(device);
+            FlushQueue(device);
+        }
         Raise(nameof(NoDevices), nameof(SyncTitle));
     }
 
@@ -441,9 +451,10 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     {
         var list = paths.ToList();
         if (list.Count == 0) return;
-        if (Address(device) is not { } address)
+        // Poza siecią — pliki czekają w kolejce i pójdą, gdy urządzenie się pojawi.
+        if (!device.Online || Address(device) is not { } address)
         {
-            device.Error = new FerryException(FerryError.Unreachable).Message;
+            Enqueue(device, list);
             return;
         }
         var (peer, host, port) = address;
@@ -451,8 +462,49 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         _ = Task.Run(async () =>
         {
             try { await Node.SendFilesAsync(list, peer, host, port); }
+            catch (FerryException e) when (e.Error is FerryError.Unreachable or FerryError.Timeout or FerryError.ConnectionClosed)
+            {
+                await _ui.InvokeAsync(() => { _queueHold[device.Id] = DateTime.UtcNow.AddMinutes(1); Enqueue(device, list); });
+            }
             catch (Exception e) { await _ui.InvokeAsync(() => device.Error = e.Message); }
         });
+    }
+
+    // ------------------------------------------------------------------ kolejka „wyślij, gdy się pojawi”
+
+    public SendQueue Queue { get; } = new(Settings.Folder);
+    private readonly Dictionary<string, DateTime> _queueHold = new();
+
+    private void Enqueue(DeviceVM device, List<string> paths)
+    {
+        if (!device.Paired) return;
+        var first = Queue.For(device.Id).Count == 0;
+        Queue.Add(device.Id, paths);
+        device.Error = "";
+        UpdateQueued(device);
+        if (first) Notify?.Invoke($"W kolejce do: {device.Name}", "Wyślę, gdy komputer pojawi się w sieci.", null);
+    }
+
+    private void UpdateQueued(DeviceVM device)
+    {
+        var count = Queue.For(device.Id).SelectMany(q => q.Paths).Distinct().Count();
+        device.QueuedText = count == 0 ? "" : $"W kolejce: {TransferVM.PluralFiles(count)} · wyślę, gdy będzie w sieci";
+    }
+
+    public void CancelQueue(DeviceVM device)
+    {
+        Queue.Clear(device.Id);
+        UpdateQueued(device);
+    }
+
+    /// <summary>Urządzenie jest w sieci — wysyłamy to, co na nie czekało.</summary>
+    private void FlushQueue(DeviceVM device)
+    {
+        if (!device.Online || !device.Paired || Queue.For(device.Id).Count == 0) return;
+        if (_queueHold.TryGetValue(device.Id, out var until) && DateTime.UtcNow < until) return; // przed chwilą się nie udało
+        var paths = Queue.Take(device.Id);
+        UpdateQueued(device);
+        if (paths.Count > 0) SendFiles(paths, device);
     }
 
     /// <summary>„Wyślij do” z Eksploratora: jeden komputer w sieci → od razu; kilka → wybór w oknie.</summary>

@@ -183,6 +183,17 @@
                                                     <Run FontFamily="{StaticResource Icons}" Text="&#xE783;" BaselineAlignment="Center"/>  <Run Text="{Binding Error, Mode=OneWay}"/>
                                                 </TextBlock>
                                             </Border>
+                                            <Border Background="{StaticResource AccentSofter}" CornerRadius="8" Padding="10,4,4,4" Margin="0,10,0,0"
+                                                    Visibility="{Binding HasQueued, Converter={StaticResource Show}}">
+                                                <Grid>
+                                                    <TextBlock Foreground="{StaticResource AccentLight}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                               Margin="0,0,30,0">
+                                                        <Run FontFamily="{StaticResource Icons}" Text="&#xE823;" BaselineAlignment="Center"/>  <Run Text="{Binding QueuedText, Mode=OneWay}"/>
+                                                    </TextBlock>
+                                                    <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Anuluj kolejkę" HorizontalAlignment="Right"
+                                                            Click="OnCancelQueue"/>
+                                                </Grid>
+                                            </Border>
                                         </StackPanel>
                                     </Border>
                                     <DataTemplate.Triggers>

@@ -176,9 +176,16 @@ public partial class App : Application
         var targets = _model.OnlinePaired;
         if (targets.Count == 0)
         {
+            // Jeden sparowany komputer poza siecią → do kolejki (pójdzie sam, gdy się pojawi).
+            var paired = _model.Devices.Where(d => d.Paired).ToList();
+            if (paired.Count == 1)
+            {
+                _model.SendFiles(paths, paired[0]);
+                return;
+            }
             _model.PendingFiles = paths;
             _window.ShowNearTray();
-            Balloon("Brak komputerów w sieci", "Uruchom Ferry na drugim komputerze — pliki czekają w okienku Ferry.", null);
+            Balloon("Brak komputerów w sieci", "Wybierz komputer — pliki poczekają w kolejce, aż pojawi się w sieci.", null);
             return;
         }
         if (_model.SendFromExplorer(paths)) _window.ShowNearTray();

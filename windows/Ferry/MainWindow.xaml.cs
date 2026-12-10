@@ -80,6 +80,7 @@ public partial class MainWindow : Window
     private void OnSendClipboard(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.SendClipboard(d); }
     private void OnScreen(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.OpenScreen(d, control: true); }
     private void OnSyncNow(object sender, RoutedEventArgs e) => _model.SyncNow();
+    private void OnCancelQueue(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.CancelQueue(d); }
     private void OnOpenSync(object sender, RoutedEventArgs e) => _model.OpenSyncFolder();
     private void OnClearHistory(object sender, RoutedEventArgs e) => _model.ClearHistory();
 
