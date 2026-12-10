@@ -9,6 +9,8 @@ struct Beacon: Equatable, Sendable {
     var host: String
     var port: UInt16
     var seen: Date
+    /// Tryb gościa włączony (PROTOCOL 7.4) — można wysłać pliki bez parowania.
+    var guest = false
 
     /// `{"ferry":1,"id":…,"name":…,"platform":…,"port":…}` (PROTOCOL 1).
     static func parse(_ data: Data, host: String, now: Date = Date()) -> Beacon? {
@@ -17,11 +19,13 @@ struct Beacon: Equatable, Sendable {
               let port = json["port"] as? Int, (1...65535).contains(port) else { return nil }
         return Beacon(id: id.lowercased(), name: String((json["name"] as? String ?? "?").prefix(64)),
                       platform: (json["platform"] as? String) == "windows" ? "windows" : "mac",
-                      host: host, port: UInt16(port), seen: now)
+                      host: host, port: UInt16(port), seen: now, guest: json["guest"] as? Bool ?? false)
     }
 
-    static func payload(identity: LocalIdentity, port: UInt16) -> Data {
-        let json: [String: Any] = ["ferry": 1, "id": identity.id, "name": identity.name, "platform": identity.platform, "port": Int(port)]
+    /// `guest` — pole tylko, gdy tryb gościa jest włączony (inaczej rozgłoszenie jak w 1.0).
+    static func payload(identity: LocalIdentity, port: UInt16, guest: Bool = false) -> Data {
+        var json: [String: Any] = ["ferry": 1, "id": identity.id, "name": identity.name, "platform": identity.platform, "port": Int(port)]
+        if guest { json["guest"] = true }
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
     }
 }
@@ -39,6 +43,8 @@ final class Discovery: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var readSource: DispatchSourceRead?
     private let queue = DispatchQueue(label: "ferry.discovery")
+    /// Tryb gościa włączony — rozgłaszany, żeby niesparowane urządzenia mogły wysłać pliki.
+    var guest: (@Sendable () -> Bool)?
 
     init(identity: LocalIdentity, tcpPort: UInt16, udpPort: UInt16 = Discovery.defaultPort, onBeacon: @escaping @Sendable (Beacon) -> Void) {
         self.identity = identity
@@ -93,7 +99,7 @@ final class Discovery: @unchecked Sendable {
 
     private func announce() {
         guard socketFD >= 0 else { return }
-        let payload = Beacon.payload(identity: identity, port: tcpPort)
+        let payload = Beacon.payload(identity: identity, port: tcpPort, guest: guest?() ?? false)
         for target in Set(["255.255.255.255"] + Self.broadcastAddresses()) {
             var address = sockaddr_in()
             address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)

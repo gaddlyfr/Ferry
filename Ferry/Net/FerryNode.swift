@@ -70,6 +70,9 @@ final class FerryNode: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ferry.node")
     private let lock = NSLock()
     private var pairingInProgress = false
+    /// Tryb gościa włączony (PROTOCOL 7.4): niesparowane urządzenia mogą przysłać pliki.
+    var guestAllowed: (@Sendable () -> Bool)?
+    private static let guestMessages: Set<String> = ["files", "file", "file-end", "bye"]
 
     /// Tylko testy: zerwij połączenie po tylu wysłanych bajtach danych (raz).
     var testDropAfterBytes: Int64?
@@ -152,10 +155,15 @@ final class FerryNode: @unchecked Sendable {
             let session = try await Handshake.server(channel, identity: identity, keyFor: { store.key(for: $0) }, canPair: {
                 reservedPairing = beginPairing()
                 return reservedPairing
-            })
+            }, canGuest: { guestAllowed?() ?? false })
             if session.mode == .pair {
                 defer { endPairing() }
                 _ = try await runPairing(session, host: channel.remoteHost, port: nil, incoming: true)
+            } else if session.mode == .guest {
+                // Gość: tylko pliki, pod nazwą „… (gość)”, bez zapisywania urządzenia.
+                let guest = PairedPeer.guest(id: session.peer.id, name: String(localized: "\(session.peer.name) (gość)"),
+                                             platform: session.peer.platform)
+                try await serve(session, guest: guest)
             } else {
                 store.touch(id: session.peer.id, name: session.peer.name, host: channel.remoteHost, port: nil)
                 try await serve(session)
@@ -167,8 +175,8 @@ final class FerryNode: @unchecked Sendable {
     }
 
     /// Obsługa sparowanego połączenia: schowek, pliki, rozszerzenia (PROTOCOL 4, 6).
-    private func serve(_ session: Session) async throws {
-        guard let peer = store.peer(session.peer.id) else { throw FerryError.notPaired }
+    private func serve(_ session: Session, guest: PairedPeer? = nil) async throws {
+        guard let peer = guest ?? store.peer(session.peer.id) else { throw FerryError.notPaired }
         let channel = session.channel
         var receiver: FileReceiver?
         var batch: String?
@@ -190,6 +198,10 @@ final class FerryNode: @unchecked Sendable {
                     throw FerryError.protocolViolation("dane bez pliku")
                 }
             case let .message(json):
+                if guest != nil, !Self.guestMessages.contains(json["t"] as? String ?? "") {
+                    try await channel.send(["t": "error", "code": "not-paired"])
+                    return
+                }
                 switch json["t"] as? String {
                 case "clip":
                     guard let text = json["text"] as? String else { throw FerryError.protocolViolation("clip") }
@@ -216,7 +228,7 @@ final class FerryNode: @unchecked Sendable {
                     let accepted = await MainActor.run { delegate?.node(self, receivedClipboard: .image(png), from: peer) ?? false }
                     try await channel.send(accepted ? ["t": "ok"] : ["t": "error", "code": "disabled"])
                 case "files":
-                    let accepts = await MainActor.run { delegate?.nodeAcceptsFiles(self) ?? false }
+                    let accepts = guest != nil ? true : await MainActor.run { delegate?.nodeAcceptsFiles(self) ?? false }
                     guard accepts else {
                         try await channel.send(["t": "error", "code": "disabled"])
                         continue
@@ -361,9 +373,11 @@ final class FerryNode: @unchecked Sendable {
         let channel = try await FrameChannel.connect(host: host, port: port)
         channel.setTimeout(10)
         do {
-            let session = try await Handshake.client(channel, identity: identity, pairedKey: peer.key)
+            // Pusty klucz = wysyłka jako gość (PROTOCOL 7.4) — bez parowania.
+            let session = peer.isGuest ? try await Handshake.clientGuest(channel, identity: identity)
+                                       : try await Handshake.client(channel, identity: identity, pairedKey: peer.key)
             guard session.peer.id == peer.id else { throw FerryError.unknownDevice }
-            store.touch(id: peer.id, name: session.peer.name, host: host, port: port)
+            if !peer.isGuest { store.touch(id: peer.id, name: session.peer.name, host: host, port: port) }
             return session
         } catch FerryError.remote(code: "unknown-device", _) {
             channel.close()

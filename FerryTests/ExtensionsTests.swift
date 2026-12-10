@@ -87,3 +87,45 @@ extension LoopbackTests {
         XCTAssertEqual(delegateA.clips, [], "Pobranie nie zapisuje niczego w schowku odbiorcy przez delegata")
     }
 }
+
+extension LoopbackTests {
+    @MainActor
+    func testGuestSendsFilesOnlyWhenAllowed() async throws {
+        let file = root.appending(path: "od-gościa.txt")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("cześć".utf8).write(to: file)
+        let guestB = PairedPeer.guest(id: "bbbb", name: "PC B", platform: "windows")
+        do {
+            try await a.sendFiles([file], to: guestB, host: "127.0.0.1", port: b.port)
+            XCTFail("Tryb gościa wyłączony")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "guest-off", message: nil))
+        }
+
+        b.guestAllowed = { true }
+        delegateB.filesEnabled = false // gość nie zależy od „Odbieraj pliki”
+        try await a.sendFiles([file], to: guestB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(try String(contentsOf: root.appending(path: "B-dl/od-gościa.txt"), encoding: .utf8), "cześć")
+        XCTAssertNil(b.store.peer("aaaa"), "Gość nie zostaje zapisany")
+        XCTAssertNil(a.store.peer("bbbb"))
+
+        // Poza plikami gość nie może nic.
+        do {
+            try await a.sendClipboard("x", to: guestB, host: "127.0.0.1", port: b.port)
+            XCTFail("Schowek od gościa")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "not-paired", message: nil))
+        }
+        XCTAssertEqual(delegateB.clips, [])
+    }
+
+    func testBeaconGuestFlag() throws {
+        let identity = LocalIdentity(id: "abc", name: "Mac")
+        let off = Beacon.payload(identity: identity, port: 47800)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: off) as? [String: Any])
+        XCTAssertNil(json["guest"], "Bez trybu gościa rozgłoszenie jak w 1.0")
+        XCTAssertEqual(Beacon.parse(off, host: "1.2.3.4")?.guest, false)
+        let on = Beacon.payload(identity: identity, port: 47800, guest: true)
+        XCTAssertEqual(Beacon.parse(on, host: "1.2.3.4")?.guest, true)
+    }
+}
