@@ -189,6 +189,13 @@ Console.WriteLine("ICodecAPI koder: " + string.Join(", ", new (string, Guid, obj
         sw.Restart();
         for (int i = 0; i < 30; i++) { dda.Grab(tw, th, 8, out _, out bool same); if (!same) fresh++; }
         Console.WriteLine($"POMIAR DXGI {tw}×{th}: {sw.Elapsed.TotalMilliseconds / 30:F1} ms/wywołanie, nowych klatek {fresh}/30");
+        // Mapowanie + zmniejszanie (zmiana rozmiaru wymusza nowy obraz z ostatniej kopii).
+        sw.Restart();
+        for (int i = 0; i < 30; i++) dda.Grab(i % 2 == 0 ? tw : tw - 2, th, 0, out _, out _);
+        Console.WriteLine($"POMIAR DXGI mapowanie + zmniejszanie do ~{tw}×{th}: {sw.Elapsed.TotalMilliseconds / 30:F1} ms");
+        sw.Restart();
+        for (int i = 0; i < 30; i++) dda.Grab(i % 2 == 0 ? dda.SourceWidth & ~1 : (dda.SourceWidth & ~1) - 2, dda.SourceHeight & ~1, 0, out _, out _);
+        Console.WriteLine($"POMIAR DXGI mapowanie + kopia w pełnym rozmiarze: {sw.Elapsed.TotalMilliseconds / 30:F1} ms");
     }
     catch (Exception e) { Console.WriteLine($"Desktop Duplication niedostępne: {e.GetType().Name}: {e.Message}"); }
 }
