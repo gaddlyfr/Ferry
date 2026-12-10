@@ -111,7 +111,7 @@ Kody błędów: `disabled` (odbiór wyłączony), `checksum`, `io`, `too-big`, `
 
 ## 6. Rozszerzenia 1.1 (lista funkcji w `hello`)
 
-`hello` może mieć pole `"caps": ["resume", "clip-image", "sync", "screen", "screen-config", "h264", "kvm"]`. Brak pola = wersja 1.0 (żadnych rozszerzeń).
+`hello` może mieć pole `"caps": ["resume", "clip-image", "sync", "screen", "screen-config", "h264", "kvm", "status", …]` (1.4: rozdział 7). Brak pola = wersja 1.0 (żadnych rozszerzeń).
 Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowiązuje zachowanie z wersji 1.0.
 
 ### 6.1 Wznawianie przesyłania (`resume`)
@@ -165,3 +165,15 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 - Klient przechwytuje swoją mysz i klawiaturę i wysyła `input` jak w 6.4, z ruchem względnym `{"t":"input","k":"rel","dx":3,"dy":-1}` (punkty ekranu).
 - Gdy kursor serwera wyjedzie z powrotem przez krawędź wejścia, serwer wysyła `{"t":"kvm-leave","pos":0.6}`. Klient oddaje kursor u siebie (w miejscu `pos` przy swojej krawędzi) i kończy `bye`.
 - Awaryjnie: zerwane połączenie albo skrót ⌃⌥⎋ / Ctrl+Alt+Esc u klienta kończy przechwytywanie.
+
+## 7. Rozszerzenia 1.4
+
+### 7.0 Rozpoznanie urządzenia po adresie (bez nowej funkcji)
+
+Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsieć — tam nie docierają rozgłoszenia), wysyła `hello` z `mode: "paired"`, a klucz `K` wybiera **po `id` z odpowiedzi serwera**. Potem zwykłe `auth` i `bye`. Udane `auth` = to sparowane urządzenie jest pod tym adresem („ping”). Niezgodny klucz albo nieznane `id` → urządzenie niesparowane (klient zamyka połączenie).
+
+### 7.1 Stan komputera (`status`)
+
+- Klient: `{"t":"status"}` → serwer `{"t":"status","battery":0.82,"charging":true,"cpu":0.12,"ram":0.61,"diskFree":123456789,"diskTotal":512000000000,"uptime":86400}` albo `error` `disabled` (udostępnianie stanu wyłączone).
+- `battery` 0…1 — brak pola = komputer bez baterii. `cpu` (zajętość procesora z ostatnich sekund) i `ram` (zajęta pamięć) 0…1. `diskFree`/`diskTotal` w bajtach (dysk systemowy). `uptime` w sekundach od uruchomienia.
+- Rozmowa trwa dalej (klient może zapytać ponownie) — kończy `bye`.

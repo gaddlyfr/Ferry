@@ -8,6 +8,7 @@ public sealed partial class FerryNode
     private async Task<bool> ServeExtensionAsync(string type, JsonObject message, Session session, PairedPeer peer)
     {
         if (await ServeSyncAsync(type, message, session, peer)) return false;
+        if (await ServeStatusAsync(type, session)) return false;
         if (await ServeScreenAsync(type, message, session, peer)) return true;
         throw new FerryException(FerryError.Protocol, $"nieznana wiadomość {type}");
     }

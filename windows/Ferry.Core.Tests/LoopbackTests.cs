@@ -213,3 +213,38 @@ public sealed class LoopbackTests : IDisposable
         Assert.Equal(FerryError.Unreachable, e.Error);
     }
 }
+
+public sealed class StatusTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("ferry-status-").FullName;
+    private readonly FerryNode _a, _b;
+
+    public StatusTests()
+    {
+        _a = new FerryNode(new LocalIdentity("aaaa", "PC A"), new PeerStore(Path.Combine(_root, "A")), Path.Combine(_root, "A-dl"), new TestHost());
+        _b = new FerryNode(new LocalIdentity("bbbb", "PC B"), new PeerStore(Path.Combine(_root, "B")), Path.Combine(_root, "B-dl"), new TestHost());
+        _a.Start(0, 1);
+        _b.Start(0, 1);
+    }
+
+    public void Dispose()
+    {
+        _a.Dispose();
+        _b.Dispose();
+        try { Directory.Delete(_root, true); } catch { }
+    }
+
+    [Fact]
+    public async Task StatusRoundTripsAndDisabledIsReported()
+    {
+        var peer = await _a.PairAsync("127.0.0.1", _b.Port);
+        for (int i = 0; i < 100 && _b.Store.Get("aaaa") == null; i++) await Task.Delay(20);
+        var e = await Assert.ThrowsAsync<FerryException>(() => _a.GetStatusAsync(peer, "127.0.0.1", _b.Port));
+        Assert.Equal("disabled", e.Code);
+        _b.StatusProvider = () => new PeerStatus(0.42, true, 0.125, 0.5, 100_000, 500_000, 3600);
+        var status = await _a.GetStatusAsync(peer, "127.0.0.1", _b.Port);
+        Assert.Equal(new PeerStatus(0.42, true, 0.125, 0.5, 100_000, 500_000, 3600), status);
+        _b.StatusProvider = () => new PeerStatus(null, false, 0, 0, 0, 0, 0);
+        Assert.Null((await _a.GetStatusAsync(peer, "127.0.0.1", _b.Port)).Battery);
+    }
+}
