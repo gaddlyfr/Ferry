@@ -1,0 +1,116 @@
+import SwiftUI
+import UserNotifications
+
+@main
+struct MostApp: App {
+    static let settingsWindowID = "settings"
+
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuBarView()
+                .environment(appDelegate.model)
+                .preferredColorScheme(.dark)
+        } label: {
+            MenuBarLabel(model: appDelegate.model)
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("Ustawienia Most", id: Self.settingsWindowID) {
+            SettingsView()
+                .environment(appDelegate.model)
+                .preferredColorScheme(.dark)
+        }
+        .windowResizability(.contentSize)
+        .defaultSize(width: 520, height: 640)
+    }
+}
+
+/// Ikona w pasku menu: wypełniona, gdy coś się przesyła.
+struct MenuBarLabel: View {
+    let model: MostModel
+
+    var body: some View {
+        let busy = model.transfers.contains { $0.state == .running }
+        Image(systemName: busy ? "arrow.left.arrow.right.circle.fill" : "arrow.left.arrow.right.circle")
+            .accessibilityLabel(Text("Most"))
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// Jeden model na całą aplikację (sieć startuje razem z aplikacją, nie z pierwszym otwarciem menu).
+    let model = MostModel()
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    /// Finder → Usługi → „Wyślij przez Most”.
+    @objc func sendFiles(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let urls = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        guard !urls.isEmpty else { return }
+        let targets = model.onlinePaired
+        switch targets.count {
+        case 0:
+            error.pointee = String(localized: "Żaden sparowany komputer nie jest teraz w sieci.") as NSString
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Brak komputerów w sieci")
+            alert.informativeText = String(localized: "Uruchom Most na drugim komputerze i sparuj go z menu w pasku.")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        case 1:
+            model.sendFiles(urls, to: targets[0])
+        default:
+            let menu = NSMenu(title: String(localized: "Wyślij do"))
+            for device in targets {
+                let item = NSMenuItem(title: device.name, action: #selector(chooseTarget(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = ServiceTarget(device: device, urls: urls)
+                menu.addItem(item)
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+    }
+
+    @objc private func chooseTarget(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? ServiceTarget else { return }
+        model.sendFiles(target.urls, to: target.device)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let paths = response.notification.request.content.userInfo["reveal"] as? [String] ?? []
+        await MainActor.run {
+            let urls = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+            if urls.isEmpty {
+                if model.pairingPrompt != nil { PairingWindow.show(model: model) }
+            } else {
+                NSWorkspace.shared.activateFileViewerSelecting(urls)
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+}
+
+/// Wybór komputera w menu usługi Findera.
+final class ServiceTarget: NSObject {
+    let device: DeviceItem
+    let urls: [URL]
+
+    init(device: DeviceItem, urls: [URL]) {
+        self.device = device
+        self.urls = urls
+    }
+}

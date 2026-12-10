@@ -1,0 +1,119 @@
+import CryptoKit
+import Foundation
+
+/// Kryptografia protokołu Most v1 (docs/PROTOCOL.md, rozdz. 3).
+enum MostCrypto {
+    enum Mode: String, Sendable {
+        case pair
+        case paired
+    }
+
+    /// Klucze sesji wyprowadzone z ECDH.
+    struct SessionKeys: Sendable {
+        let clientToServer: SymmetricKey
+        let serverToClient: SymmetricKey
+        /// 6 cyfr — tylko przy parowaniu.
+        let code: String?
+        /// Klucz zapisywany po udanym parowaniu (32 bajty).
+        let pairKey: Data?
+    }
+
+    static func hkdf(_ ikm: Data, salt: Data, info: String, count: Int) -> Data {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm), salt: salt, info: Data(info.utf8), outputByteCount: count)
+            .withUnsafeBytes { Data($0) }
+    }
+
+    /// Współdzielony sekret ECDH P-256 (32 bajty, współrzędna X).
+    static func sharedSecret(_ privateKey: P256.KeyAgreement.PrivateKey, peerPublicKey: Data) throws -> Data {
+        let peer = try P256.KeyAgreement.PublicKey(x963Representation: peerPublicKey)
+        return try privateKey.sharedSecretFromKeyAgreement(with: peer).withUnsafeBytes { Data($0) }
+    }
+
+    static func deriveKeys(mode: Mode, ecdh: Data, clientNonce: Data, serverNonce: Data, pairedKey: Data?) -> SessionKeys {
+        let salt = clientNonce + serverNonce
+        let ikm = mode == .paired ? (pairedKey ?? Data()) + ecdh : ecdh
+        let c2s = SymmetricKey(data: hkdf(ikm, salt: salt, info: "most/1 c2s", count: 32))
+        let s2c = SymmetricKey(data: hkdf(ikm, salt: salt, info: "most/1 s2c", count: 32))
+        guard mode == .pair else { return SessionKeys(clientToServer: c2s, serverToClient: s2c, code: nil, pairKey: nil) }
+        return SessionKeys(clientToServer: c2s, serverToClient: s2c, code: pairingCode(ecdh: ecdh, salt: salt),
+                           pairKey: hkdf(ecdh, salt: salt, info: "most/1 pair", count: 32))
+    }
+
+    static func pairingCode(ecdh: Data, salt: Data) -> String {
+        let bytes = hkdf(ecdh, salt: salt, info: "most/1 code", count: 4)
+        let value = bytes.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } % 1_000_000
+        return String(format: "%06u", value)
+    }
+
+    /// „123456” → „123 456”.
+    static func formatCode(_ code: String) -> String {
+        guard code.count == 6 else { return code }
+        return "\(code.prefix(3)) \(code.suffix(3))"
+    }
+
+    static func nonce(counter: UInt64) -> AES.GCM.Nonce {
+        var data = Data(count: 4)
+        withUnsafeBytes(of: counter.bigEndian) { data.append(contentsOf: $0) }
+        return try! AES.GCM.Nonce(data: data) // 12 bajtów — zawsze poprawne
+    }
+
+    static func seal(_ plaintext: Data, key: SymmetricKey, counter: UInt64) throws -> Data {
+        let box = try AES.GCM.seal(plaintext, using: key, nonce: nonce(counter: counter))
+        return box.ciphertext + box.tag
+    }
+
+    static func open(_ sealed: Data, key: SymmetricKey, counter: UInt64) throws -> Data {
+        guard sealed.count >= 16 else { throw MostError.protocolViolation("za krótka ramka") }
+        let box = try AES.GCM.SealedBox(nonce: nonce(counter: counter), ciphertext: sealed.dropLast(16), tag: sealed.suffix(16))
+        return try AES.GCM.open(box, using: key)
+    }
+
+    static func randomBytes(_ count: Int) -> Data {
+        var data = Data(count: count)
+        let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
+        precondition(status == errSecSuccess, "Brak losowości systemu")
+        return data
+    }
+
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+enum MostError: LocalizedError, Equatable {
+    case protocolViolation(String)
+    case remote(code: String, message: String?)
+    case timeout
+    case connectionClosed
+    case declined
+    case unknownDevice
+    case notPaired
+    case unreachable
+
+    var errorDescription: String? {
+        switch self {
+        case let .protocolViolation(detail): String(localized: "Błąd protokołu: \(detail)")
+        case let .remote(code, message): message ?? Self.describe(code)
+        case .timeout: String(localized: "Brak odpowiedzi drugiego komputera.")
+        case .connectionClosed: String(localized: "Połączenie zostało przerwane.")
+        case .declined: String(localized: "Parowanie odrzucone.")
+        case .unknownDevice: String(localized: "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.")
+        case .notPaired: String(localized: "To urządzenie nie jest sparowane.")
+        case .unreachable: String(localized: "Nie można połączyć się z urządzeniem. Sprawdź, czy oba komputery są w tej samej sieci.")
+        }
+    }
+
+    static func describe(_ code: String) -> String {
+        switch code {
+        case "disabled": String(localized: "Drugi komputer ma wyłączony odbiór.")
+        case "checksum": String(localized: "Plik dotarł uszkodzony (zła suma kontrolna).")
+        case "io": String(localized: "Drugi komputer nie mógł zapisać pliku.")
+        case "too-big": String(localized: "Za duże dane.")
+        case "bad-name": String(localized: "Niedozwolona nazwa pliku.")
+        case "busy": String(localized: "Drugi komputer jest zajęty innym parowaniem.")
+        case "version": String(localized: "Drugi komputer ma niezgodną wersję Most.")
+        case "unknown-device": String(localized: "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.")
+        default: String(localized: "Błąd drugiego komputera: \(code)")
+        }
+    }
+}
