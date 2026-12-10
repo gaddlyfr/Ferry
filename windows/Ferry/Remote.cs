@@ -330,6 +330,34 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
     private readonly HashSet<string> _keys = [];
     private (ScreenEdge Edge, Action<double> OnLeave)? _shared;
 
+    // Przeciąganie plików przez krawędź (PROTOCOL 7.5).
+    private string? _dragBatch;
+    private bool _dragHeld, _dragPressed;
+
+    /// <summary>Kursor wjechał z plikami — czekamy na nie z „wirtualnie” wciśniętym przyciskiem.</summary>
+    public void Drag(string batch, IReadOnlyList<string> names)
+    {
+        lock (_lock)
+        {
+            _dragBatch = batch;
+            _dragHeld = true;
+            _dragPressed = false;
+        }
+    }
+
+    /// <summary>Pliki dotarły: jeśli przycisk po drugiej stronie wciąż wciśnięty — wciskamy go tu (do systemowego przeciągania) i true.</summary>
+    public bool ClaimDrag(string batch)
+    {
+        lock (_lock)
+        {
+            if (_dragBatch != batch || !_dragHeld || _shared == null) return false;
+            _dragPressed = true;
+            _buttons.Add(0);
+            Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_LEFTDOWN));
+            return true;
+        }
+    }
+
     public void Apply(InputEvent e, PairedPeer from)
     {
         lock (_lock)
@@ -345,6 +373,13 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
                     Relative(e.X, e.Y);
                     break;
                 case InputKind.Button:
+                    // Przeciąganie z drugiego komputera, zanim pliki dotarły: przycisk nie był tu wciśnięty — tylko zapamiętujemy puszczenie.
+                    if (e.Button == 0 && !e.Down && _dragBatch != null && !_dragPressed)
+                    {
+                        _dragHeld = false;
+                        return;
+                    }
+                    if (e.Button == 0 && !e.Down) { _dragBatch = null; _dragPressed = false; }
                     if (e.Down) _buttons.Add(e.Button); else _buttons.Remove(e.Button);
                     Win32.Send(Win32.Mouse(e.Button switch
                     {
@@ -427,6 +462,8 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
             foreach (var b in _buttons.ToList()) Win32.Send(Win32.Mouse(b switch { 1 => Win32.MOUSEEVENTF_RIGHTUP, 2 => Win32.MOUSEEVENTF_MIDDLEUP, _ => Win32.MOUSEEVENTF_LEFTUP }));
             foreach (var k in _keys.ToList()) if (KeyMap.WindowsByCode.TryGetValue(k, out var vk)) Win32.Send(Win32.Key(vk, false, KeyMap.IsExtended(k)));
             _buttons.Clear();
+            _dragBatch = null;
+            _dragPressed = false;
             _keys.Clear();
         }
     }
@@ -507,7 +544,10 @@ public sealed class SharedMouseController : IDisposable
                 if (dx != 0 || dy != 0) Enqueue(InputEvent.Rel(dx, dy));
                 break;
             case Win32.WM_LBUTTONDOWN: Enqueue(InputEvent.Press(0, true)); break;
-            case Win32.WM_LBUTTONUP: Enqueue(InputEvent.Press(0, false)); break;
+            case Win32.WM_LBUTTONUP:
+                Enqueue(InputEvent.Press(0, false));
+                EndLocalPress();
+                break;
             case Win32.WM_RBUTTONDOWN: Enqueue(InputEvent.Press(1, true)); break;
             case Win32.WM_RBUTTONUP: Enqueue(InputEvent.Press(1, false)); break;
             case Win32.WM_MBUTTONDOWN: Enqueue(InputEvent.Press(2, true)); break;
@@ -546,22 +586,85 @@ public sealed class SharedMouseController : IDisposable
         _connecting = true;
         _layout = target.Layout;
         _anchor = point;
+        // Lewy przycisk wciśnięty przy krawędzi = coś jest przeciągane (może pliki — PROTOCOL 7.5).
+        bool held = (GetAsyncKeyState(0x01) & 0x8000) != 0;
         _ = Task.Run(async () =>
         {
             try
             {
+                var files = held ? await CatchDraggedAsync(point, target.Layout.Edge) : null;
                 var session = await node.OpenSharedAsync(target.Peer, target.Host, target.Port, target.Layout.Edge.Opposite(), Math.Clamp(position, 0, 1));
+                if (files != null)
+                {
+                    // Pliki: zapowiedź w sesji myszy + wysyłka osobno (bez kvm-drag po drugiej stronie — zwyczajnie do Pobranych).
+                    var batch = Guid.NewGuid().ToString("N");
+                    if (session.CanDrag) await session.SendDragAsync(batch, files.Select(f => System.IO.Path.GetFileName(f.TrimEnd('\\'))));
+                    _ = Task.Run(() => node.SendFilesAsync(files, target.Peer, target.Host, target.Port, dragBatch: session.CanDrag ? batch : null)
+                        .ContinueWith(t => { if (t.Exception?.InnerException is { } ex) Failed?.Invoke(ex.Message); }));
+                }
+                _localHeld = held;
                 Capture(session, target.Peer.Name);
             }
             catch (Exception e)
             {
                 _cooldown = DateTime.UtcNow.AddSeconds(3);
+                CloseCatcher();
                 Failed?.Invoke(e.Message);
             }
             finally
             {
                 _connecting = false;
             }
+        });
+    }
+
+    // ------------------------------------------------------------------ przeciąganie plików przez krawędź (nadawca)
+
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    private DropCatcher? _catcher;
+    private volatile bool _localHeld;
+
+    /// <summary>Pokazuje „łapacz” pod kursorem i czeka chwilę, czy przeciąganie niesie pliki. null = nie pliki (np. okno, zaznaczenie).</summary>
+    private async Task<List<string>?> CatchDraggedAsync(Win32.POINT point, ScreenEdge edge)
+    {
+        var ui = System.Windows.Application.Current.Dispatcher;
+        var catcher = await ui.InvokeAsync(() =>
+        {
+            var c = new DropCatcher();
+            c.PlaceAt(point.X, point.Y);
+            return c;
+        });
+        _catcher = catcher;
+        // Ruch o piksel w głąb ekranu i z powrotem — przeciąganie zauważa nowe okno pod kursorem.
+        var (dx, dy) = edge switch { ScreenEdge.Right => (-1, 0), ScreenEdge.Left => (1, 0), ScreenEdge.Top => (0, 1), _ => (0, -1) };
+        Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_MOVE, dx, dy));
+        await Task.Delay(40);
+        Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_MOVE, -dx, -dy));
+        var winner = await Task.WhenAny(catcher.Files.Task, Task.Delay(400));
+        if (winner == catcher.Files.Task) return catcher.Files.Task.Result;
+        // Bez plików (np. przeciągane okno) łapacz zostaje — puszczenie u nas trafi w niego, a nie w przypadkowe okno przy krawędzi.
+        return null;
+    }
+
+    private void CloseCatcher()
+    {
+        if (_catcher is not { } catcher) return;
+        _catcher = null;
+        catcher.Dispatcher.BeginInvoke(catcher.Close);
+    }
+
+    /// <summary>Przycisk był wciśnięty u nas przed przejęciem myszy, a jego puszczenie poszło do drugiego komputera —
+    /// puszczamy go też tutaj (wstrzyknięte), żeby przeciąganie / zaznaczenie u nas się skończyło (upuszczenie na „łapacz” jest odrzucane).</summary>
+    private void EndLocalPress()
+    {
+        if (!_localHeld) return;
+        _localHeld = false;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(30);
+            Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_LEFTUP));
+            await Task.Delay(300);
+            CloseCatcher();
         });
     }
 
@@ -595,13 +698,31 @@ public sealed class SharedMouseController : IDisposable
         _session?.Dispose();
         _session = null;
         var p = Math.Clamp(position ?? 0.5, 0, 1);
-        if (_layout is { } layout)
-        {
-            var (x, y) = layout.Entry(p, inset: 40);
-            Win32.SetCursorPos(x, y);
-        }
+        var layout = _layout;
         _cooldown = DateTime.UtcNow.AddMilliseconds(600);
         Changed?.Invoke(null);
+        if (_localHeld)
+        {
+            // Najpierw puszczenie u nas — jeszcze nad „łapaczem” (odrzuca upuszczenie), dopiero potem kursor wraca na ekran.
+            _localHeld = false;
+            Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_LEFTUP));
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(200);
+                MoveBack(layout, p);
+                CloseCatcher();
+            });
+            return;
+        }
+        CloseCatcher();
+        MoveBack(layout, p);
+    }
+
+    private static void MoveBack(KvmLayout? layout, double position)
+    {
+        if (layout == null) return;
+        var (x, y) = layout.Entry(position, inset: 40);
+        Win32.SetCursorPos(x, y);
     }
 
     public void Dispose() => Stop();

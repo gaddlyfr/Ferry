@@ -243,6 +243,8 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         SetupRemote();
         Node.StatusProvider = () => Settings.ShareStatus ? SystemStatus.Read() : null;
         Node.GuestAllowed = () => GuestActive;
+        Node.DragReceived += (batch, paths) => _ui.BeginInvoke(() => DropDragged(batch, paths));
+        CleanupDragFolders();
         UpdateClipboardPull();
         _tick.Start();
         Refresh();
@@ -1134,6 +1136,49 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     // ------------------------------------------------------------------ historia przesyłania
 
     public TransferHistory TransferLog { get; } = new(Settings.Folder);
+
+    // ------------------------------------------------------------------ przeciąganie przez krawędź (odbiorca)
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    private readonly System.Windows.Controls.Border _dragSource = new();
+
+    /// <summary>Pliki przeciągnięte z drugiego komputera dotarły: przeciąganie systemowe pod kursorem (upuszczenie tam, gdzie wskazuje)
+    /// albo — gdy przycisk już puszczony — zwykły zapis do Pobrane\Ferry.</summary>
+    private void DropDragged(string batch, IReadOnlyList<string> paths)
+    {
+        if (Injector.ClaimDrag(batch))
+        {
+            // Wstrzyknięte wciśnięcie musi już być widoczne, inaczej przeciąganie skończy się od razu.
+            for (int i = 0; i < 20 && (GetAsyncKeyState(0x01) & 0x8000) == 0; i++) Thread.Sleep(10);
+            var effect = DragDrop.DoDragDrop(_dragSource, new DataObject(DataFormats.FileDrop, paths.ToArray()), DragDropEffects.Copy | DragDropEffects.Move);
+            if (effect != DragDropEffects.None) return;
+        }
+        var saved = new List<string>();
+        Directory.CreateDirectory(Downloads);
+        foreach (var path in paths)
+        {
+            try
+            {
+                var target = Path.Combine(Downloads, FileNames.Unique(Path.GetFileName(path), Downloads));
+                if (Directory.Exists(path)) Directory.Move(path, target); else File.Move(path, target);
+                saved.Add(target);
+            }
+            catch (Exception) { /* zostaje w folderze tymczasowym */ }
+        }
+        if (saved.Count > 0) Notify?.Invoke("Przeciągnięte pliki zapisane", $"{string.Join(", ", saved.Select(Path.GetFileName))} → Pobrane\\Ferry", saved[0]);
+    }
+
+    /// <summary>Foldery tymczasowe przeciągania starsze niż dzień (Eksplorator kopiuje po upuszczeniu — nie kasujemy od razu).</summary>
+    private static void CleanupDragFolders()
+    {
+        try
+        {
+            if (!Directory.Exists(FerryNode.DragRoot)) return;
+            foreach (var dir in Directory.EnumerateDirectories(FerryNode.DragRoot))
+                if (DateTime.UtcNow - Directory.GetCreationTimeUtc(dir) > TimeSpan.FromDays(1)) Directory.Delete(dir, true);
+        }
+        catch (Exception) { }
+    }
 
     /// <summary>Plik z telefonu (strona Ferry w przeglądarce) — do historii i dymek.</summary>
     public void PhoneReceived(string path, long size)
