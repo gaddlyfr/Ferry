@@ -4,7 +4,8 @@ using System.Text;
 
 namespace Ferry.Core;
 
-public enum PairMode { Pair, Paired }
+/// <summary>Guest — gość bez parowania: tylko wysyła pliki, gdy odbiorca ma włączony tryb gościa (PROTOCOL 7.4).</summary>
+public enum PairMode { Pair, Paired, Guest }
 
 /// <summary>Klucze sesji (docs/PROTOCOL.md, 3.2).</summary>
 public sealed record SessionKeys(byte[] ClientToServer, byte[] ServerToClient, string? Code, byte[]? PairKey);
@@ -128,6 +129,8 @@ public sealed class FerryException(FerryError error, string? code = null, string
         "version" => "Drugi komputer ma niezgodną wersję Ferry.",
         "unknown-device" => "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.",
         "empty" => "Schowek drugiego komputera jest pusty.",
+        "guest-off" => "Drugi komputer nie przyjmuje teraz plików od gości (tryb gościa wyłączony).",
+        "not-paired" => "Ta funkcja wymaga sparowania.",
         "unsupported" => "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.",
         _ => $"Błąd drugiego komputera: {code}",
     };

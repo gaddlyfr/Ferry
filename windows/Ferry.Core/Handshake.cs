@@ -34,7 +34,7 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
         var json = new JsonObject
         {
             ["t"] = "hello", ["v"] = 1, ["id"] = Id, ["name"] = Name, ["platform"] = Platform,
-            ["mode"] = Mode == PairMode.Pair ? "pair" : "paired",
+            ["mode"] = Mode switch { PairMode.Pair => "pair", PairMode.Guest => "guest", _ => "paired" },
             ["key"] = Convert.ToBase64String(Key), ["nonce"] = Convert.ToBase64String(Nonce),
         };
         if (Caps.Count > 0) json["caps"] = new JsonArray(Caps.Order().Select(c => (JsonNode)c).ToArray());
@@ -49,7 +49,7 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
         if (Str("t") != "hello") throw new FerryException(FerryError.Protocol, "oczekiwano hello");
         if (!(json["v"] is JsonValue ver && ver.TryGetValue<int>(out var v) && v == 1)) throw new FerryException(FerryError.Remote, "version");
         var id = Str("id");
-        var mode = Str("mode") switch { "pair" => PairMode.Pair, "paired" => PairMode.Paired, _ => (PairMode?)null };
+        var mode = Str("mode") switch { "pair" => PairMode.Pair, "paired" => PairMode.Paired, "guest" => PairMode.Guest, _ => (PairMode?)null };
         byte[]? key = TryBase64(Str("key")), nonce = TryBase64(Str("nonce"));
         if (string.IsNullOrEmpty(id) || id.Length > 64 || mode == null || key?.Length != 65 || nonce?.Length != 32)
             throw new FerryException(FerryError.Protocol, "zły hello");
@@ -90,13 +90,17 @@ public static class Handshake
     public static Task<Session> ClientAnyAsync(FrameChannel channel, LocalIdentity identity, Func<string, byte[]?> keyFor) =>
         ClientAsync(channel, identity, PairMode.Paired, keyFor);
 
+    /// <summary>Gość (bez parowania) — odbiorca musi mieć włączony tryb gościa.</summary>
+    public static Task<Session> ClientGuestAsync(FrameChannel channel, LocalIdentity identity) =>
+        ClientAsync(channel, identity, PairMode.Guest, _ => null);
+
     private static async Task<Session> ClientAsync(FrameChannel channel, LocalIdentity identity, PairMode mode, Func<string, byte[]?> keyFor)
     {
         using var key = FerryCrypto.NewKey();
         var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps, App = Hello.AppVersion };
         await channel.SendAsync(Plain(hello.ToJson()));
         var reply = Hello.Parse(SecureChannel.ParseJson(await channel.ReceiveAsync()));
-        var pairedKey = mode == PairMode.Pair ? null : keyFor(reply.Id) ?? throw new FerryException(FerryError.UnknownDevice);
+        var pairedKey = mode != PairMode.Paired ? null : keyFor(reply.Id) ?? throw new FerryException(FerryError.UnknownDevice);
         var ecdh = FerryCrypto.SharedSecret(key, reply.Key);
         var keys = FerryCrypto.DeriveKeys(mode, ecdh, hello.Nonce, reply.Nonce, pairedKey);
         var secure = new SecureChannel(channel, keys.ClientToServer, keys.ServerToClient);
@@ -117,7 +121,8 @@ public static class Handshake
     }
 
     /// <summary>Strona nasłuchująca.</summary>
-    public static async Task<Session> ServerAsync(FrameChannel channel, LocalIdentity identity, Func<string, byte[]?> keyFor, Func<bool> canPair)
+    public static async Task<Session> ServerAsync(FrameChannel channel, LocalIdentity identity, Func<string, byte[]?> keyFor, Func<bool> canPair,
+        Func<bool>? canGuest = null)
     {
         Hello request;
         try
@@ -137,6 +142,14 @@ public static class Handshake
             {
                 await TrySend(channel, new JsonObject { ["t"] = "error", ["code"] = "unknown-device" });
                 throw new FerryException(FerryError.UnknownDevice);
+            }
+        }
+        else if (request.Mode == PairMode.Guest)
+        {
+            if (canGuest?.Invoke() != true)
+            {
+                await TrySend(channel, new JsonObject { ["t"] = "error", ["code"] = "guest-off" });
+                throw new FerryException(FerryError.Remote, "guest-off");
             }
         }
         else if (!canPair())

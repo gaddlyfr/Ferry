@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace Ferry.Core;
 
 /// <summary>Usłyszane urządzenie.</summary>
-public sealed record Beacon(string Id, string Name, string Platform, string Host, int Port, DateTime Seen)
+public sealed record Beacon(string Id, string Name, string Platform, string Host, int Port, DateTime Seen, bool Guest = false)
 {
     /// <summary>{"ferry":1,"id":…,"name":…,"platform":…,"port":…} (PROTOCOL 1).</summary>
     public static Beacon? Parse(byte[] data, string host, DateTime? now = null)
@@ -21,7 +21,8 @@ public sealed record Beacon(string Id, string Name, string Platform, string Host
             if (string.IsNullOrEmpty(id) || id.Length > 64 || port is < 1 or > 65535) return null;
             var name = FerryNode.Str(json, "name") ?? "?";
             return new Beacon(id.ToLowerInvariant(), name.Length > 64 ? name[..64] : name,
-                FerryNode.Str(json, "platform") == "windows" ? "windows" : "mac", host, (int)port, now ?? DateTime.UtcNow);
+                FerryNode.Str(json, "platform") == "windows" ? "windows" : "mac", host, (int)port, now ?? DateTime.UtcNow,
+                json["guest"] is JsonValue g && g.TryGetValue<bool>(out var guest) && guest);
         }
         catch (Exception)
         {
@@ -29,10 +30,16 @@ public sealed record Beacon(string Id, string Name, string Platform, string Host
         }
     }
 
-    public static byte[] Payload(LocalIdentity identity, int port) => Encoding.UTF8.GetBytes(new JsonObject
+    /// <summary>guest = tryb gościa włączony (PROTOCOL 7.4) — pole tylko wtedy, żeby rozgłoszenie było takie jak w 1.0.</summary>
+    public static byte[] Payload(LocalIdentity identity, int port, bool guest = false)
     {
-        ["ferry"] = 1, ["id"] = identity.Id, ["name"] = identity.Name, ["platform"] = identity.Platform, ["port"] = port,
-    }.ToJsonString());
+        var json = new JsonObject
+        {
+            ["ferry"] = 1, ["id"] = identity.Id, ["name"] = identity.Name, ["platform"] = identity.Platform, ["port"] = port,
+        };
+        if (guest) json["guest"] = true;
+        return Encoding.UTF8.GetBytes(json.ToJsonString());
+    }
 }
 
 /// <summary>Rozgłoszenia UDP na porcie 47801 (wysyłanie co 5 s + nasłuch).</summary>
@@ -56,13 +63,16 @@ public sealed class Discovery(LocalIdentity identity, int tcpPort, Action<Beacon
         _timer = new Timer(_ => Announce(), null, TimeSpan.Zero, Interval);
     }
 
+    /// <summary>Tryb gościa włączony — rozgłaszany, żeby niesparowane urządzenia mogły wysłać pliki.</summary>
+    public Func<bool>? Guest { get; set; }
+
     public void AnnounceNow() => Task.Run(Announce);
 
     private void Announce()
     {
         var udp = _udp;
         if (udp == null) return;
-        var payload = Beacon.Payload(identity, tcpPort);
+        var payload = Beacon.Payload(identity, tcpPort, Guest?.Invoke() == true);
         foreach (var target in BroadcastAddresses().Append(IPAddress.Broadcast).Distinct())
         {
             try { udp.Send(payload, payload.Length, new IPEndPoint(target, udpPort)); }

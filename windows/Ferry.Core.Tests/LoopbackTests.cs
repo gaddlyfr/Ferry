@@ -288,3 +288,54 @@ public sealed class ClipGetTests : IDisposable
         Assert.Equal(png, (await _a.GetClipboardAsync(peer, "127.0.0.1", _b.Port)).Png);
     }
 }
+
+public sealed class GuestTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("ferry-guest-").FullName;
+    private readonly TestHost _hostB = new();
+    private readonly FerryNode _a, _b;
+
+    public GuestTests()
+    {
+        _a = new FerryNode(new LocalIdentity("aaaa", "Telefon Oli"), new PeerStore(Path.Combine(_root, "A")), Path.Combine(_root, "A-dl"), new TestHost());
+        _b = new FerryNode(new LocalIdentity("bbbb", "PC"), new PeerStore(Path.Combine(_root, "B")), Path.Combine(_root, "B-dl"), _hostB);
+        _a.Start(0, 1);
+        _b.Start(0, 1);
+    }
+
+    public void Dispose()
+    {
+        _a.Dispose();
+        _b.Dispose();
+        try { Directory.Delete(_root, true); } catch { }
+    }
+
+    [Fact]
+    public async Task GuestCanSendFilesOnlyWhileGuestModeIsOn()
+    {
+        var file = Path.Combine(_root, "notatka.txt");
+        File.WriteAllText(file, "od gościa");
+        var guest = GuestPeer.For("bbbb", "PC", "windows");
+        _hostB.FilesEnabled = false; // tryb gościa działa niezależnie od „Odbieraj pliki”
+        var off = await Assert.ThrowsAsync<FerryException>(() => _a.SendFilesAsync([file], guest, "127.0.0.1", _b.Port));
+        Assert.Equal("guest-off", off.Code);
+        _b.GuestAllowed = () => true;
+        await _a.SendFilesAsync([file], guest, "127.0.0.1", _b.Port);
+        Assert.Equal("od gościa", File.ReadAllText(Path.Combine(_root, "B-dl", "notatka.txt")));
+        Assert.Null(_b.Store.Get("aaaa")); // gość nie zostaje sparowany
+        // Gość nie może nic poza plikami.
+        var clip = await Assert.ThrowsAsync<FerryException>(() => _a.SendClipboardAsync("x", guest, "127.0.0.1", _b.Port));
+        Assert.Equal("not-paired", clip.Code);
+        Assert.Empty(_hostB.Clips);
+    }
+
+    [Fact]
+    public void BeaconCarriesGuestFlagOnlyWhenOn()
+    {
+        var identity = new LocalIdentity("aaaa", "PC");
+        Assert.DoesNotContain("guest", System.Text.Encoding.UTF8.GetString(Beacon.Payload(identity, 47800)));
+        var beacon = Beacon.Parse(Beacon.Payload(identity, 47800, guest: true), "192.168.1.2")!;
+        Assert.True(beacon.Guest);
+        Assert.False(Beacon.Parse(Beacon.Payload(identity, 47800), "192.168.1.2")!.Guest);
+    }
+}

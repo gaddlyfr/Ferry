@@ -124,11 +124,16 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             try
             {
                 channel.SetTimeout(TimeSpan.FromSeconds(10));
-                var session = await Handshake.ServerAsync(channel, Identity, Store.KeyFor, BeginPairing);
+                var session = await Handshake.ServerAsync(channel, Identity, Store.KeyFor, BeginPairing, () => GuestAllowed?.Invoke() == true);
                 if (session.Mode == PairMode.Pair)
                 {
                     try { await RunPairingAsync(session, channel.RemoteHost, null, incoming: true); }
                     finally { EndPairing(); }
+                }
+                else if (session.Mode == PairMode.Guest)
+                {
+                    // Gość: tylko pliki, pod nazwą „… (gość)”, bez zapisywania urządzenia.
+                    await ServeAsync(session, new PairedPeer(session.Peer.Id, $"{session.Peer.Name} (gość)", session.Peer.Platform, []));
                 }
                 else
                 {
@@ -144,9 +149,14 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     }
 
     /// <summary>Obsługa sparowanego połączenia: schowek, pliki, rozszerzenia (PROTOCOL 4, 6).</summary>
-    private async Task ServeAsync(Session session)
+    /// <summary>Tryb gościa włączony (PROTOCOL 7.4): niesparowane urządzenia mogą przysłać pliki.</summary>
+    public Func<bool>? GuestAllowed { get; set; }
+
+    private static readonly HashSet<string> GuestMessages = ["files", "file", "file-end", "bye"];
+
+    private async Task ServeAsync(Session session, PairedPeer? guest = null)
     {
-        var peer = Store.Get(session.Peer.Id) ?? throw new FerryException(FerryError.NotPaired);
+        var peer = guest ?? Store.Get(session.Peer.Id) ?? throw new FerryException(FerryError.NotPaired);
         var channel = session.Channel;
         FileReceiver? receiver = null;
         string? batch = null;
@@ -165,6 +175,11 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                     continue;
                 }
                 var message = incoming.Message!;
+                if (guest != null && !GuestMessages.Contains(incoming.Type ?? ""))
+                {
+                    await channel.SendAsync(Error("not-paired"));
+                    return;
+                }
                 switch (incoming.Type)
                 {
                     case "clip":
@@ -200,7 +215,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         break;
                     }
                     case "files":
-                        if (!host.AcceptsFiles)
+                        if (guest == null && !host.AcceptsFiles)
                         {
                             await channel.SendAsync(Error("disabled"));
                             break;
@@ -377,9 +392,10 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         channel.SetTimeout(TimeSpan.FromSeconds(10));
         try
         {
-            var session = await Handshake.ClientAsync(channel, Identity, peer.Key);
+            // Pusty klucz = wysyłka jako gość (PROTOCOL 7.4) — bez parowania.
+            var session = peer.Key.Length == 0 ? await Handshake.ClientGuestAsync(channel, Identity) : await Handshake.ClientAsync(channel, Identity, peer.Key);
             if (session.Peer.Id != peer.Id) throw new FerryException(FerryError.UnknownDevice);
-            Store.Touch(peer.Id, session.Peer.Name, remoteHost, port);
+            if (peer.Key.Length > 0) Store.Touch(peer.Id, session.Peer.Name, remoteHost, port);
             return session;
         }
         catch (FerryException e) when (e.Code == "unknown-device")

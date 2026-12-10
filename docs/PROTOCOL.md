@@ -190,3 +190,12 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - `screen-start` i `screen-config` mają pole `"display": id` (domyślnie 0 = ekran główny). Po zmianie ekranu serwer zaczyna od klatki kluczowej; klatki mają nowe `w`/`h`.
 - Współrzędne `input` `move` (6.4) dotyczą wybranego ekranu.
 - Nieznany `id` → ekran główny.
+
+### 7.4 Tryb gościa (`mode: "guest"`)
+
+- Odbiorca może na chwilę (w aplikacji: 10 minut) włączyć tryb gościa. Wtedy jego rozgłoszenie UDP ma dodatkowo `"guest": true` (bez tego pola = wyłączony; rozgłoszenie bez zmian względem 1.0).
+- Niesparowany nadawca łączy się z `hello` `mode: "guest"`. Klucze jak przy parowaniu (bez `K`), bez kodu i bez `auth` — połączenie jest szyfrowane, ale **niesprawdzone** (jak AirDrop „dla wszystkich”), dlatego gość może tylko wysłać pliki.
+- Tryb wyłączony → serwer odpowiada zamiast `hello`: `{"t":"error","code":"guest-off"}`.
+- Gość może wysłać wyłącznie `files` / `file` / kawałki / `file-end` / `bye` (jak w rozdziale 4, także z `resume`). Każda inna wiadomość → `error` `not-paired` i koniec rozmowy.
+- Urządzenie gościa nie jest zapisywane jako sparowane. Pliki trafiają do zwykłego folderu odbioru (niezależnie od „Odbieraj pliki”).
+- Starsze wersje nie znają `guest` w `hello` (błąd protokołu) — nadawca pokazuje wysyłkę jako gość tylko urządzeniom z `"guest": true`.

@@ -111,3 +111,9 @@ public sealed class PeerStore
         Changed?.Invoke();
     }
 }
+
+public static class GuestPeer
+{
+    /// <summary>Niesparowane urządzenie, do którego wysyłamy jako gość (pusty klucz).</summary>
+    public static PairedPeer For(string id, string name, string platform) => new(id, name, platform, []);
+}
