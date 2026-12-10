@@ -29,6 +29,7 @@ struct Transfer: Identifiable, Equatable {
     let id: UUID
     var peerName: String
     var incoming: Bool
+    var peerID: String?
     var files: Int = 0
     var totalBytes: Int64 = 0
     var doneBytes: Int64 = 0
@@ -122,6 +123,8 @@ final class FerryModel {
     private(set) var startError: String?
     private var pairingContinuation: CheckedContinuation<Bool, Never>?
     private var tick: Timer?
+    /// Historia przesyłania (200 ostatnich, na dysku).
+    let history: TransferHistory
 
     // MARK: Ustawienia
 
@@ -242,6 +245,7 @@ final class FerryModel {
         sharedEdge = ScreenEdge(rawValue: defaults.string(forKey: "sharedEdge") ?? "") ?? .right
         savedKvmLayout = defaults.data(forKey: "kvmLayout").flatMap { try? JSONDecoder().decode(KvmLayout.self, from: $0) }
         store = PeerStore(directory: support)
+        history = TransferHistory(directory: support)
         downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         node = FerryNode(identity: identity, store: store, downloads: downloads)
         updates = UpdateChecker(repository: "Ferry")
@@ -729,6 +733,36 @@ final class FerryModel {
         if existing.isEmpty { openDownloads() } else { NSWorkspace.shared.activateFileViewerSelecting(existing) }
     }
 
+    // MARK: Historia przesyłania
+
+    /// Zmienia się przy każdym wpisie (odświeża okno historii).
+    private(set) var historyVersion = 0
+
+    func clearHistoryLog() {
+        history.clear()
+        historyVersion += 1
+    }
+
+    func canResend(_ entry: HistoryEntry) -> Bool {
+        !entry.incoming && entry.peerID.flatMap { store.peer($0) } != nil
+    }
+
+    /// „Wyślij ponownie” — tylko wysłane, gdy pliki jeszcze istnieją, a urządzenie jest sparowane. Zwraca błąd do pokazania.
+    func resend(_ entry: HistoryEntry) -> String? {
+        let urls = entry.urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !urls.isEmpty else { return String(localized: "Tych plików już nie ma.") }
+        guard let device = devices.first(where: { $0.id == entry.peerID && $0.paired }) else {
+            return String(localized: "To urządzenie nie jest już sparowane.")
+        }
+        sendFiles(urls, to: device)
+        return nil
+    }
+
+    func reveal(_ entry: HistoryEntry) {
+        let existing = entry.urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if !existing.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(existing) } else if entry.incoming { openDownloads() }
+    }
+
     func clearFinishedTransfers() {
         transfers.removeAll { $0.state != .running }
     }
@@ -816,10 +850,12 @@ extension FerryModel: FerryNodeDelegate {
     func node(_ node: FerryNode, transfer update: TransferUpdate) {
         var transfer = transfers.first { $0.id == update.id }
             ?? Transfer(id: update.id, peerName: update.peerName, incoming: update.direction == .incoming)
+        if transfer.peerID == nil { transfer.peerID = update.peerID }
         switch update.phase {
         case let .started(files, bytes):
             transfer.files = files
             transfer.totalBytes = bytes
+            if !update.urls.isEmpty { transfer.urls = update.urls }
         case let .progress(bytes):
             transfer.update(bytes: bytes)
         case let .retrying(attempt):
@@ -835,6 +871,21 @@ extension FerryModel: FerryNodeDelegate {
             }
         case let .failed(message):
             transfer.state = .failed(message)
+        }
+        switch update.phase {
+        case .finished, .failed:
+            var ok = true
+            var message: String?
+            if case let .failed(text) = transfer.state {
+                ok = false
+                message = text
+            }
+            history.add(HistoryEntry(id: transfer.id, date: Date(), peerID: transfer.peerID, peerName: transfer.peerName,
+                                     incoming: transfer.incoming, files: transfer.files, bytes: transfer.totalBytes,
+                                     paths: transfer.urls.map(\.path), ok: ok, error: message, seconds: Date().timeIntervalSince(transfer.date)))
+            historyVersion += 1
+        default:
+            break
         }
         if let index = transfers.firstIndex(where: { $0.id == transfer.id }) {
             transfers[index] = transfer

@@ -129,3 +129,23 @@ extension LoopbackTests {
         XCTAssertEqual(Beacon.parse(on, host: "1.2.3.4")?.guest, true)
     }
 }
+
+final class HistoryTests: XCTestCase {
+    @MainActor
+    func testHistoryKeepsNewest200AndPersists() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "ferry-history-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = TransferHistory(directory: dir)
+        for i in 0..<205 {
+            history.add(HistoryEntry(id: UUID(), date: Date(), peerID: "pc", peerName: "PC", incoming: i % 2 == 0, files: 1, bytes: Int64(i),
+                                     paths: ["/tmp/\(i).txt"], ok: true, error: nil, seconds: 1))
+        }
+        XCTAssertEqual(history.all.count, 200)
+        XCTAssertEqual(history.all.first?.bytes, 204, "Najnowsze pierwsze")
+        let reloaded = TransferHistory(directory: dir)
+        XCTAssertEqual(reloaded.all, history.all)
+        let many = HistoryEntry(id: UUID(), date: Date(), peerID: nil, peerName: "PC", incoming: true, files: 5, bytes: 0,
+                                paths: ["/a/1", "/a/2", "/a/3", "/a/4", "/a/5"], ok: true, error: nil, seconds: 0)
+        XCTAssertEqual(many.names, "1, 2, 3 i 2 więcej")
+    }
+}

@@ -203,6 +203,8 @@ struct MenuBarView: View {
             HStack {
                 Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
                     .buttonStyle(.borderless)
+                Button("Historia", systemImage: "clock.arrow.circlepath") { HistoryWindow.show(model: model) }
+                    .buttonStyle(.borderless)
                 Spacer()
                 Button("Zakończ") { NSApp.terminate(nil) }
                     .buttonStyle(.borderless)

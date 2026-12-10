@@ -18,6 +18,10 @@ struct TransferUpdate: Sendable {
     let peerName: String
     let direction: Direction
     let phase: Phase
+    /// Id urządzenia (historia, „Wyślij ponownie”).
+    var peerID: String?
+    /// Wysyłanie: wybrane pliki i foldery (przy starcie — do historii także po błędzie).
+    var urls: [URL] = []
 }
 
 /// Zawartość schowka przesyłana między komputerami.
@@ -256,7 +260,7 @@ final class FerryNode: @unchecked Sendable {
                     receiver = FileReceiver(directory: drag ?? downloads, transferID: UUID(), peerName: peer.name,
                                             topLevel: batch.flatMap(recalledBatch) ?? [:])
                     try await channel.send(["t": "ok"])
-                    if drag == nil { await report(receiver!.transferID, peer.name, .incoming, .started(files: count, bytes: bytes)) }
+                    if drag == nil { await report(receiver!.transferID, peer, .incoming, .started(files: count, bytes: bytes)) }
                 case "file":
                     guard let receiver, let name = json["name"] as? String,
                           let size = (json["size"] as? NSNumber)?.int64Value, size >= 0 else {
@@ -279,17 +283,17 @@ final class FerryNode: @unchecked Sendable {
                     do {
                         try receiver.finish(sha256: hash)
                         try await channel.send(["t": "ok"])
-                        if drag == nil { await report(receiver.transferID, peer.name, .incoming, .progress(bytes: receiver.totalBytes)) }
+                        if drag == nil { await report(receiver.transferID, peer, .incoming, .progress(bytes: receiver.totalBytes)) }
                     } catch let FileReceiver.Failure.code(code) {
                         try await channel.send(["t": "error", "code": code])
-                        await report(receiver.transferID, peer.name, .incoming, .failed(FerryError.describe(code)))
+                        await report(receiver.transferID, peer, .incoming, .failed(FerryError.describe(code)))
                     }
                 case "bye":
                     if let drag, let receiver, !receiver.saved.isEmpty {
                         let saved = receiver.saved
                         await MainActor.run { delegate?.node(self, dragReceived: drag.lastPathComponent, urls: saved) }
                     } else if let receiver, !receiver.saved.isEmpty {
-                        await report(receiver.transferID, peer.name, .incoming, .finished(receiver.saved))
+                        await report(receiver.transferID, peer, .incoming, .finished(receiver.saved))
                     }
                     return
                 case let type?:
@@ -460,7 +464,7 @@ final class FerryNode: @unchecked Sendable {
         guard !items.isEmpty else { return }
         let total = items.reduce(Int64(0)) { $0 + $1.size }
         let batch = UUID().uuidString.lowercased()
-        await report(transferID, peer.name, .outgoing, .started(files: items.count, bytes: total))
+        await report(transferID, peer, .outgoing, .started(files: items.count, bytes: total), urls: urls)
         let done = Counter() // potwierdzone pliki (od początku listy)
         var attempt = 0
         while true {
@@ -469,15 +473,15 @@ final class FerryNode: @unchecked Sendable {
                 let confirmedBytes = items.prefix(start).reduce(Int64(0)) { $0 + $1.size }
                 try await sendBatch(Array(items[start...]), batch: batch, alreadySent: confirmedBytes,
                                     peer: peer, host: host, port: port, transferID: transferID, confirmed: done, dragBatch: dragBatch)
-                await report(transferID, peer.name, .outgoing, .progress(bytes: total))
-                await report(transferID, peer.name, .outgoing, .finished(items.map(\.url)))
+                await report(transferID, peer, .outgoing, .progress(bytes: total))
+                await report(transferID, peer, .outgoing, .finished(urls))
                 return
             } catch let error as FerryError where error.isTransient && attempt < Self.retryDelays.count {
-                await report(transferID, peer.name, .outgoing, .retrying(attempt: attempt + 1))
+                await report(transferID, peer, .outgoing, .retrying(attempt: attempt + 1))
                 try? await Task.sleep(nanoseconds: UInt64(Self.retryDelays[attempt] * 1_000_000_000))
                 attempt += 1
             } catch {
-                await report(transferID, peer.name, .outgoing, .failed(error.localizedDescription))
+                await report(transferID, peer, .outgoing, .failed(error.localizedDescription))
                 throw error
             }
         }
@@ -537,7 +541,7 @@ final class FerryNode: @unchecked Sendable {
                 }
                 if Date().timeIntervalSince(lastReport) > 0.15 {
                     lastReport = Date()
-                    await report(transferID, peer.name, .outgoing, .progress(bytes: sent))
+                    await report(transferID, peer, .outgoing, .progress(bytes: sent))
                 }
             }
             let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
@@ -549,8 +553,9 @@ final class FerryNode: @unchecked Sendable {
         try? await channel.send(["t": "bye"])
     }
 
-    private func report(_ id: UUID, _ name: String, _ direction: TransferUpdate.Direction, _ phase: TransferUpdate.Phase) async {
-        let update = TransferUpdate(id: id, peerName: name, direction: direction, phase: phase)
+    private func report(_ id: UUID, _ peer: PairedPeer, _ direction: TransferUpdate.Direction, _ phase: TransferUpdate.Phase,
+                        urls: [URL] = []) async {
+        let update = TransferUpdate(id: id, peerName: peer.name, direction: direction, phase: phase, peerID: peer.id, urls: urls)
         await MainActor.run { delegate?.node(self, transfer: update) }
     }
 }
