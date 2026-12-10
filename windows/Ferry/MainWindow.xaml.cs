@@ -133,6 +133,12 @@ public partial class MainWindow : Window
         menu.Items.Add(sync);
         menu.Items.Add(shared);
         menu.Items.Add(new Separator());
+        if (device.ManualHost is { } manual)
+        {
+            var clear = new MenuItem { Header = $"Usuń stały adres ({manual})", Icon = "" };
+            clear.Click += (_, _) => _model.ClearManualAddress(device);
+            menu.Items.Add(clear);
+        }
         menu.Items.Add(forget);
         menu.PlacementTarget = button;
         menu.IsOpen = true;

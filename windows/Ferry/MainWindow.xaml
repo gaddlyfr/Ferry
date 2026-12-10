@@ -198,7 +198,7 @@
                                    Visibility="{Binding HasPairingError, Converter={StaticResource Show}}"/>
 
                         <Button x:Name="ManualLink" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="4,2,0,0" Click="OnShowManual">
-                            <TextBlock Foreground="{StaticResource AccentLight}" FontSize="12"><Run FontFamily="{StaticResource Icons}" Text="&#xE71B;" BaselineAlignment="Center"/>  Połącz po adresie IP…</TextBlock>
+                            <TextBlock Foreground="{StaticResource AccentLight}" FontSize="12"><Run FontFamily="{StaticResource Icons}" Text="&#xE71B;" BaselineAlignment="Center"/>  Połącz po adresie IP (też Tailscale/VPN)…</TextBlock>
                         </Button>
                         <Grid x:Name="ManualPanel" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>

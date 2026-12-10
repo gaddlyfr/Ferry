@@ -49,8 +49,16 @@ public sealed class DeviceVM(string id) : Observable
     /// <summary>Laptop (Mac) albo komputer stacjonarny (Windows) — Segoe Fluent Icons.</summary>
     public string Glyph => _platform == "windows" ? "" : "";
 
+    private bool _direct;
+    private string? _manualHost;
+
+    /// <summary>Osiągalne po adresie (bez rozgłoszeń — np. Tailscale/VPN).</summary>
+    public bool Direct { get => _direct; set { if (Set(ref _direct, value)) Raise(nameof(Status)); } }
+    /// <summary>Stały adres ustawiony ręcznie.</summary>
+    public string? ManualHost { get => _manualHost; set => Set(ref _manualHost, value); }
+
     public string Status => !_paired ? "W pobliżu · niesparowane"
-        : _online ? (_host != null ? $"W sieci · {_host}" : "W sieci")
+        : _online ? (_host != null ? $"W sieci · {_host}{(_direct ? " (po adresie)" : "")}" : "W sieci")
         : "Poza siecią";
 }
 
@@ -184,7 +192,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         };
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _tick.Tick += (_, _) => Refresh();
+        _tick.Tick += (_, _) => { ProbeUnheard(); Refresh(); };
         Trash.Mover = RecycleBin.Move;
         SyncFolder = new SyncFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ferry Sync"));
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -285,13 +293,16 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         {
             var vm = Devices.FirstOrDefault(d => d.Id == peer.Id) ?? new DeviceVM(peer.Id);
             _beacons.TryGetValue(peer.Id, out var beacon);
-            var online = beacon != null && now - beacon.Seen < OnlineWindow;
+            var heard = beacon != null && now - beacon.Seen < OnlineWindow;
+            var reached = !heard && _reached.TryGetValue(peer.Id, out var r) && now - r.At < ReachWindow ? r : default;
             vm.Name = beacon?.Name ?? peer.Name;
             vm.Platform = peer.Platform;
             vm.Paired = true;
-            vm.Online = online;
-            vm.Host = online ? beacon!.Host : peer.LastHost;
-            vm.Port = online ? beacon!.Port : peer.LastPort;
+            vm.Online = heard || reached.Host != null;
+            vm.Direct = !heard && reached.Host != null;
+            vm.ManualHost = peer.ManualHost;
+            vm.Host = heard ? beacon!.Host : reached.Host ?? peer.ManualHost ?? peer.LastHost;
+            vm.Port = heard ? beacon!.Port : reached.Host != null ? reached.Port : peer.ManualHost != null ? peer.ManualPort : peer.LastPort;
             wanted.Add(vm);
         }
         foreach (var beacon in _beacons.Values.Where(b => now - b.Seen < OnlineWindow && wanted.All(w => w.Id != b.Id)))
@@ -320,6 +331,52 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public List<DeviceVM> OnlinePaired => Devices.Where(d => d.Paired && d.Online).ToList();
 
+    // ------------------------------------------------------------------ urządzenia po adresie (Tailscale, VPN, inna podsieć)
+
+    /// <summary>Jak długo urządzenie osiągnięte po adresie liczy się jako „w sieci”.</summary>
+    public static readonly TimeSpan ReachWindow = TimeSpan.FromSeconds(25);
+    private readonly Dictionary<string, (string? Host, int Port, DateTime At)> _reached = new();
+    private readonly HashSet<string> _probing = [];
+    private DateTime _lastProbe = DateTime.MinValue;
+
+    /// <summary>Sparowane urządzenia, których nie słychać w rozgłoszeniach, sprawdzane połączeniem pod stałym i ostatnim adresem.</summary>
+    private void ProbeUnheard()
+    {
+        if (DateTime.UtcNow - _lastProbe < TimeSpan.FromSeconds(10)) return;
+        _lastProbe = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        foreach (var peer in Store.All)
+        {
+            if (_beacons.TryGetValue(peer.Id, out var b) && now - b.Seen < OnlineWindow) continue;
+            if (!_probing.Add(peer.Id)) continue;
+            var candidates = new List<(string Host, int Port)>();
+            if (peer.ManualHost != null) candidates.Add((peer.ManualHost, peer.ManualPort ?? FerryNode.DefaultPort));
+            if (peer.LastHost != null) candidates.Add((peer.LastHost, peer.LastPort ?? FerryNode.DefaultPort));
+            _ = Task.Run(async () =>
+            {
+                (string Host, int Port)? found = null;
+                foreach (var c in candidates.Distinct())
+                {
+                    if (await Node.IdentifyAsync(c.Host, c.Port) is { } who && who.Id == peer.Id) { found = c; break; }
+                }
+                await _ui.InvokeAsync(() =>
+                {
+                    _probing.Remove(peer.Id);
+                    if (found is { } f) _reached[peer.Id] = (f.Host, f.Port, DateTime.UtcNow);
+                    Refresh();
+                });
+            });
+        }
+    }
+
+    /// <summary>Usuwa stały adres urządzenia (wraca do wykrywania w sieci lokalnej).</summary>
+    public void ClearManualAddress(DeviceVM device)
+    {
+        Store.SetManual(device.Id, null, null);
+        _reached.Remove(device.Id);
+        Refresh();
+    }
+
     public void AnnounceNow() => _discovery?.AnnounceNow();
 
     // ------------------------------------------------------------------ parowanie
@@ -336,15 +393,24 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         if (text.Length == 0) return;
         var parts = text.Split(':');
         int port = parts.Length == 2 && int.TryParse(parts[1], out var p) ? p : FerryNode.DefaultPort;
-        _ = PairAsync(parts[0], port);
+        _ = PairAsync(parts[0], port, manual: true);
     }
 
-    private async Task PairAsync(string host, int port)
+    /// <summary>Adres wpisany ręcznie: jeśli to już sparowane urządzenie — tylko zapamiętujemy stały adres (bez parowania).</summary>
+    private async Task PairAsync(string host, int port, bool manual = false)
     {
         PairingError = "";
         try
         {
-            await Task.Run(() => Node.PairAsync(host, port));
+            if (manual && await Task.Run(() => Node.IdentifyAsync(host, port)) is { } known)
+            {
+                Store.SetManual(known.Id, host, port);
+                _reached[known.Id] = (host, port, DateTime.UtcNow);
+                Refresh();
+                return;
+            }
+            var peer = await Task.Run(() => Node.PairAsync(host, port));
+            if (manual) Store.SetManual(peer.Id, host, port);
         }
         catch (FerryException e) when (e.Error == FerryError.Declined)
         {
