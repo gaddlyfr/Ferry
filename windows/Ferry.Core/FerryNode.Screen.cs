@@ -31,17 +31,25 @@ public sealed partial class FerryNode
         }
         var settings = ScreenSettings.From(message, ScreenSettings.Legacy);
         bool control = message["control"] is JsonValue c && c.TryGetValue<bool>(out var wanted) && wanted && access.Control && access.Sink != null;
-        var first = await source.CaptureAsync(settings);
-        await channel.SendAsync(new JsonObject { ["t"] = "ok", ["control"] = control, ["w"] = first.Width, ["h"] = first.Height });
+        var codec = Str(message, "codec") == "h264" && session.Has(Caps.H264) && source.SupportsH264 ? ScreenCodec.H264 : ScreenCodec.Jpeg;
+        if (codec == ScreenCodec.H264) source.RequestKeyframe();
+        var first = await source.CaptureAsync(settings, codec);
+        await channel.SendAsync(new JsonObject
+        {
+            ["t"] = "ok", ["control"] = control, ["w"] = first.Width, ["h"] = first.Height, ["codec"] = codec == ScreenCodec.H264 ? "h264" : "jpeg",
+        });
         host.RemoteSession(peer, RemoteKind.Screen, true);
         using var timer = new HighResolutionTimer();
         var acks = Channel.CreateUnbounded<bool>();
         var slot = new FrameSlot();
-        slot.Put(first);
+        var queue = new FrameQueue();
+        if (codec == ScreenCodec.H264) queue.Push(first, int.MaxValue); else slot.Put(first);
+        var lastProduced = DateTime.UtcNow;
         using var stop = new CancellationTokenSource();
         // Przechwytywanie + kodowanie: osobne zadania w tempie fps (dwa naraz na szybszych komputerach — kopia jednej
         // klatki nakłada się z kodowaniem poprzedniej); nieruchomy obraz nie trafia do bufora.
-        int workers = Environment.ProcessorCount >= 4 ? 2 : 1;
+        // H.264 koduje klatki po kolei (jeden wątek) — klatki P muszą iść w kolejności.
+        int workers = codec == ScreenCodec.H264 ? 1 : Environment.ProcessorCount >= 4 ? 2 : 1;
         long stamp = 0, newest = 0;
         var producers = Enumerable.Range(0, workers).Select(index => Task.Run(async () =>
         {
@@ -50,12 +58,22 @@ public sealed partial class FerryNode
             {
                 var started = DateTime.UtcNow;
                 var current = Volatile.Read(ref settings);
+                // H.264: przy nieruchomym obrazie co 5 s klatka kluczowa (podtrzymanie, nowy obraz dla dekodera).
+                if (codec == ScreenCodec.H264 && DateTime.UtcNow - lastProduced > TimeSpan.FromSeconds(5)) source.RequestKeyframe();
                 var mine = Interlocked.Increment(ref stamp);
-                var frame = await source.CaptureAsync(current);
-                // Tylko nowsza od już wystawionej (drugi wątek mógł skończyć wcześniej).
+                var frame = await source.CaptureAsync(current, codec);
                 if (!frame.IsRepeat)
                     lock (slot)
-                        if (mine > newest) { newest = mine; slot.Put(frame); }
+                    {
+                        lastProduced = DateTime.UtcNow;
+                        if (codec == ScreenCodec.H264)
+                        {
+                            // Kolejka dłuższa niż ~1 s — sieć nie nadąża: czyścimy i zaczynamy od klatki kluczowej.
+                            if (!queue.Push(frame, Math.Max(current.Fps, 10))) source.RequestKeyframe();
+                        }
+                        // Tylko nowsza od już wystawionej (drugi wątek mógł skończyć wcześniej).
+                        else if (mine > newest) { newest = mine; slot.Put(frame); }
+                    }
                 var wait = TimeSpan.FromSeconds(workers / (double)current.Fps) - (DateTime.UtcNow - started);
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, stop.Token);
             }
@@ -72,10 +90,22 @@ public sealed partial class FerryNode
                     await acks.Reader.ReadAsync(stop.Token);
                     inFlight--;
                 }
-                if (await slot.NextAsync(last, TimeSpan.FromSeconds(5), stop.Token) is not { } next) continue;
-                last = next.Sequence;
-                await channel.SendAsync(new JsonObject { ["t"] = "frame", ["w"] = next.Frame.Width, ["h"] = next.Frame.Height });
-                await channel.SendChunkAsync(next.Frame.Jpeg);
+                ScreenFrame frame;
+                if (codec == ScreenCodec.H264) frame = await queue.PopAsync(stop.Token);
+                else
+                {
+                    if (await slot.NextAsync(last, TimeSpan.FromSeconds(5), stop.Token) is not { } next) continue;
+                    last = next.Sequence;
+                    frame = next.Frame;
+                }
+                var header = new JsonObject { ["t"] = "frame", ["w"] = frame.Width, ["h"] = frame.Height };
+                if (codec == ScreenCodec.H264)
+                {
+                    header["codec"] = "h264";
+                    header["key"] = frame.IsKey;
+                }
+                await channel.SendAsync(header);
+                await channel.SendChunkAsync(frame.Jpeg);
                 inFlight++;
             }
         });
@@ -93,6 +123,10 @@ public sealed partial class FerryNode
                         break;
                     case "screen-config":
                         Volatile.Write(ref settings, ScreenSettings.From(incoming.Message!, Volatile.Read(ref settings)));
+                        if (codec == ScreenCodec.H264) source.RequestKeyframe();
+                        break;
+                    case "keyframe":
+                        source.RequestKeyframe();
                         break;
                     case "bye": return;
                     case null: break;
@@ -150,7 +184,8 @@ public sealed partial class FerryNode
     }
 
     /// <summary>Podgląd ekranu drugiego komputera (opcjonalnie ze sterowaniem).</summary>
-    public async Task<RemoteScreen> OpenScreenAsync(PairedPeer peer, string remoteHost, int port, ScreenSettings? settings = null, bool control = false)
+    public async Task<RemoteScreen> OpenScreenAsync(PairedPeer peer, string remoteHost, int port, ScreenSettings? settings = null, bool control = false,
+        ScreenCodec codec = ScreenCodec.H264)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         if (!session.Has(Caps.Screen))
@@ -162,11 +197,16 @@ public sealed partial class FerryNode
         try
         {
             var start = new JsonObject { ["t"] = "screen-start", ["control"] = control };
+            if (codec == ScreenCodec.H264 && session.Has(Caps.H264)) start["codec"] = "h264";
             (settings ?? new ScreenSettings()).Clamped.WriteTo(start);
             await session.Channel.SendAsync(start);
             var reply = await session.Channel.ExpectAsync("ok");
             return new RemoteScreen(session.Channel, reply["control"] is JsonValue c && c.TryGetValue<bool>(out var b) && b,
-                (int)Long(reply, "w"), (int)Long(reply, "h")) { CanConfigure = session.Has(Caps.ScreenConfig) };
+                (int)Long(reply, "w"), (int)Long(reply, "h"))
+            {
+                CanConfigure = session.Has(Caps.ScreenConfig),
+                Codec = Str(reply, "codec") == "h264" ? ScreenCodec.H264 : ScreenCodec.Jpeg,
+            };
         }
         catch
         {
@@ -208,6 +248,15 @@ public sealed class RemoteScreen(SecureChannel channel, bool control, int width,
     public int Height { get; } = height;
     /// <summary>Druga strona przyjmuje zmianę ustawień w trakcie.</summary>
     public bool CanConfigure { get; init; }
+    /// <summary>Kodek wybrany przez drugą stronę.</summary>
+    public ScreenCodec Codec { get; init; }
+
+    /// <summary>H.264: dekoder się zgubił — prośba o klatkę kluczową.</summary>
+    public async Task RequestKeyframeAsync()
+    {
+        if (Codec != ScreenCodec.H264) return;
+        try { await Channel.SendAsync(new JsonObject { ["t"] = "keyframe" }); } catch (FerryException) { }
+    }
 
     /// <summary>Nowa rozdzielczość / FPS / jakość bez ponownego łączenia.</summary>
     public async Task ConfigureAsync(ScreenSettings settings)
@@ -229,7 +278,10 @@ public sealed class RemoteScreen(SecureChannel channel, bool control, int width,
             if (data.Chunk == null) throw new FerryException(FerryError.Protocol, "klatka");
             // Potwierdzenie zaraz po odebraniu — wyświetlanie nie hamuje nadawcy.
             await Channel.SendAsync(new JsonObject { ["t"] = "ack" });
-            await onFrame(new ScreenFrame(data.Chunk, (int)FerryNode.Long(header, "w"), (int)FerryNode.Long(header, "h")));
+            var isH264 = FerryNode.Str(header, "codec") == "h264";
+            bool isKey = !(header["key"] is JsonValue k && k.TryGetValue<bool>(out var key) && !key);
+            await onFrame(new ScreenFrame(data.Chunk, (int)FerryNode.Long(header, "w"), (int)FerryNode.Long(header, "h"),
+                Codec: isH264 ? ScreenCodec.H264 : ScreenCodec.Jpeg, IsKey: isKey));
         }
     }
 

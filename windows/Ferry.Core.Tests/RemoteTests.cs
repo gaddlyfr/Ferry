@@ -16,7 +16,7 @@ public sealed class FakeScreen : IScreenSource, IInputSink
 
     public ScreenSettings? Last;
 
-    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings) =>
+    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings, ScreenCodec codec = ScreenCodec.Jpeg) =>
         Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min((Last = settings).MaxWidth, 800), 500));
 
     public void Apply(InputEvent e, PairedPeer from)

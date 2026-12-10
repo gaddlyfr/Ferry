@@ -1,3 +1,4 @@
+import CoreVideo
 import XCTest
 @testable import Ferry
 
@@ -238,6 +239,57 @@ final class InteropTests: XCTestCase {
         try await waitFor(output, "SHARED left 0.40")
         shared.close()
         try await waitFor(output, "SHARED END")
+    }
+
+    @MainActor
+    func testH264BothWays() async throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "testvectors/screen-h264.bin").path
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: dotnet)
+        process.arguments = [cli!, "--data", root.appending(path: "win5").path, "--name", "PC (h264)", "--yes", "--screen-test",
+                             "--h264", fixture, "serve", "49950", "--no-discovery"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        let output = OutputBuffer()
+        pipe.fileHandleForReading.readabilityHandler = { output.append($0.availableData) }
+        try process.run()
+        processes.append(process)
+        try await waitFor(output, "READY ")
+        let winPort = UInt16(output.text.split(separator: "\n").first { $0.hasPrefix("READY ") }!.split(separator: " ")[1])!
+        let winPeer = try await node.pair(host: "127.0.0.1", port: winPort)
+
+        // Windows (C#) nadaje H.264 → Mac dekoduje każdą klatkę.
+        let screen = try await node.openScreen(of: winPeer, host: "127.0.0.1", port: winPort, codec: .h264, control: false)
+        XCTAssertEqual(screen.codec, .h264)
+        let frames = FrameCounter()
+        let receiving = Task { try await screen.receiveFrames { await frames.add($0) } }
+        for _ in 0..<200 where await frames.count < 20 { try await Task.sleep(nanoseconds: 20_000_000) }
+        let decoder = H264Decoder()
+        for (index, frame) in await frames.frames.prefix(20).enumerated() {
+            let image = decoder.decode(frame.jpeg)
+            XCTAssertNotNil(image, "klatka \(index) z C#")
+            if let image { XCTAssertEqual(CVPixelBufferGetWidth(image), 320) }
+        }
+        screen.close()
+        receiving.cancel()
+
+        // Mac koduje H.264 na żywo → Windows (C#) odbiera i zapisuje → Mac dekoduje zapis.
+        let source = FakeSource()
+        delegate.access = RemoteAccess(view: true, control: false, source: source, sink: nil)
+        let dump = root.appending(path: "dump.h264").path
+        let viewOutput = try await run(["--h264-dump", dump, "screen", "127.0.0.1", "\(node.port)", "mac-test", "15"], data: "win5")
+        XCTAssertTrue(viewOutput.contains("codec=H264"), viewOutput)
+        let data = try Data(contentsOf: URL(fileURLWithPath: dump))
+        var offset = 0, decoded = 0
+        let macDecoder = H264Decoder()
+        while offset + 5 <= data.count {
+            let length = data[data.startIndex + offset + 1..<data.startIndex + offset + 5].reduce(0) { $0 << 8 | Int($1) }
+            let frame = data[data.startIndex + offset + 5..<data.startIndex + offset + 5 + length]
+            if macDecoder.decode(Data(frame)) != nil { decoded += 1 }
+            offset += 5 + length
+        }
+        XCTAssertGreaterThanOrEqual(decoded, 15, "Wszystkie klatki przeszły przez C# bez uszkodzeń")
     }
 
     @MainActor

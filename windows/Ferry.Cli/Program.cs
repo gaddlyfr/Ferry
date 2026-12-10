@@ -28,13 +28,22 @@ var name = Option("--name", Environment.MachineName + " (cli)");
 var yes = Flag("--yes");
 var syncDir = Option("--sync", "");
 var screenTest = Flag("--screen-test");
+var h264 = Option("--h264", ""); // nagrany strumień H.264 (testvectors/screen-h264.bin) — ekran testowy nadaje H.264
+var h264Dump = Option("--h264-dump", ""); // screen: zapisz odebrane klatki H.264 (do sprawdzenia dekoderem na Macu)
 Directory.CreateDirectory(data);
 
 var idFile = Path.Combine(data, "id.txt");
 if (!File.Exists(idFile)) File.WriteAllText(idFile, Guid.NewGuid().ToString().ToLowerInvariant());
-var identity = new LocalIdentity(File.ReadAllText(idFile).Trim(), name, "windows");
+var identity = new LocalIdentity(File.ReadAllText(idFile).Trim(), name, "windows")
+{
+    Caps = h264.Length > 0 || h264Dump.Length > 0 ? Caps.All.Append(Caps.H264).ToHashSet() : Caps.All,
+};
 var store = new PeerStore(data);
-var host = new ConsoleHost(yes) { Sync = syncDir.Length > 0 ? new SyncFolder(syncDir) : null, ScreenTest = screenTest };
+var host = new ConsoleHost(yes)
+{
+    Sync = syncDir.Length > 0 ? new SyncFolder(syncDir) : null, ScreenTest = screenTest,
+    Recorded = h264.Length > 0 ? RecordedH264.Load(h264) : null,
+};
 using var node = new FerryNode(identity, store, Path.Combine(data, "dl"), host);
 
 if (argsList.Count == 0)
@@ -101,13 +110,23 @@ try
         {
             // screen <host> <port> <id> <klatki> — podgląd ze sterowaniem: odbiera klatki, wysyła ruch i klawisz
             var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
-            using var screen = await node.OpenScreenAsync(peer, argsList[1], int.Parse(argsList[2]), new ScreenSettings(640, 30, 0.6), control: true);
-            Console.WriteLine($"SCREEN {screen.Width}x{screen.Height} control={screen.Control}");
+            using var screen = await node.OpenScreenAsync(peer, argsList[1], int.Parse(argsList[2]), new ScreenSettings(640, 30, 0.6), control: true,
+                codec: h264Dump.Length > 0 ? ScreenCodec.H264 : ScreenCodec.Jpeg);
+            Console.WriteLine($"SCREEN {screen.Width}x{screen.Height} control={screen.Control} codec={screen.Codec}");
+            await using var dump = h264Dump.Length > 0 ? File.Create(h264Dump) : null;
             int wanted = int.Parse(argsList[4]), got = 0;
             using var done = new CancellationTokenSource();
             var receiving = screen.ReceiveFramesAsync(async frame =>
             {
-                Console.WriteLine($"FRAME {frame.Width}x{frame.Height} {frame.Jpeg.Length} {FerryCrypto.Hex(System.Security.Cryptography.SHA256.HashData(frame.Jpeg))[..16]}");
+                Console.WriteLine($"FRAME {frame.Width}x{frame.Height} {frame.Jpeg.Length} {FerryCrypto.Hex(System.Security.Cryptography.SHA256.HashData(frame.Jpeg))[..16]} {frame.Codec} key={frame.IsKey}");
+                if (dump != null)
+                {
+                    dump.WriteByte(frame.IsKey ? (byte)1 : (byte)0);
+                    var length = new byte[4];
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(length, (uint)frame.Jpeg.Length);
+                    dump.Write(length);
+                    dump.Write(frame.Jpeg);
+                }
                 if (++got == 1)
                 {
                     await screen.SendAsync(InputEvent.Move(0.5, 0.25));
@@ -150,9 +169,15 @@ sealed class ConsoleHost(bool autoAccept) : IFerryHost
 {
     public SyncFolder? Sync { get; init; }
     public bool ScreenTest { get; init; }
-    private readonly TestScreen _screen = new();
+    public RecordedH264? Recorded { get; init; }
+    private TestScreen? _screen;
 
-    public RemoteAccess? RemoteAccessFor(PairedPeer peer) => ScreenTest ? new RemoteAccess(true, true, _screen, _screen) : null;
+    public RemoteAccess? RemoteAccessFor(PairedPeer peer)
+    {
+        if (!ScreenTest) return null;
+        _screen ??= new TestScreen(Recorded);
+        return new RemoteAccess(true, true, _screen, _screen);
+    }
     public void RemoteSession(PairedPeer peer, RemoteKind kind, bool active) => Print($"REMOTE {kind} {active} {peer.Name}");
     public SyncFolder? SyncFolderFor(PairedPeer peer) => Sync;
     public void SyncPoked(PairedPeer peer) => Print($"POKE {peer.Name}");
@@ -193,15 +218,18 @@ sealed class ConsoleHost(bool autoAccept) : IFerryHost
 }
 
 /// <summary>Testowy ekran: klatki z numerem, zdarzenia wypisywane; kursor „wyjeżdża” po 100 pkt w lewo.</summary>
-sealed class TestScreen : IScreenSource, IInputSink
+sealed class TestScreen(RecordedH264? recorded) : IScreenSource, IInputSink
 {
     private int _frames;
+    public bool SupportsH264 => recorded != null;
+    public void RequestKeyframe() => recorded?.RequestKeyframe();
     private double _x;
     private Action<double>? _leave;
 
     public ScreenSettings? Last;
 
-    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings) =>
+    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings, ScreenCodec codec = ScreenCodec.Jpeg) =>
+        codec == ScreenCodec.H264 && recorded != null ? Task.FromResult(recorded.Next()) :
         Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min((Last = settings).MaxWidth, 800), 500));
 
     public void Apply(InputEvent e, PairedPeer from)
@@ -222,5 +250,47 @@ sealed class TestScreen : IScreenSource, IInputSink
     }
 
     public void EndShared() => Console.WriteLine("SHARED END");
+}
+
+/// <summary>Nagrany strumień H.264 (z kodera Maca): odtwarzany w kółko; prośba o klatkę kluczową — skok do najbliższej kluczowej.</summary>
+sealed class RecordedH264
+{
+    private readonly List<(bool Key, byte[] Data)> _frames = [];
+    private int _index;
+    private bool _wantKey = true;
+
+    public static RecordedH264 Load(string path)
+    {
+        var recorded = new RecordedH264();
+        var bytes = File.ReadAllBytes(path);
+        for (int i = 0; i + 5 <= bytes.Length;)
+        {
+            bool key = bytes[i] == 1;
+            int length = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(i + 1));
+            recorded._frames.Add((key, bytes.AsSpan(i + 5, length).ToArray()));
+            i += 5 + length;
+        }
+        return recorded;
+    }
+
+    public void RequestKeyframe()
+    {
+        lock (_frames) _wantKey = true;
+    }
+
+    public ScreenFrame Next()
+    {
+        lock (_frames)
+        {
+            if (_wantKey)
+            {
+                while (!_frames[_index % _frames.Count].Key) _index++;
+                _wantKey = false;
+            }
+            var (key, data) = _frames[_index % _frames.Count];
+            _index++;
+            return new ScreenFrame(data, 320, 180, Codec: ScreenCodec.H264, IsKey: key);
+        }
+    }
 }
 

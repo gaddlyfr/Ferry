@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Ferry.Core\Ferry.Core.csproj" />
     <None Include="..\..\testvectors\v1.json" Link="v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\testvectors\screen-h264.bin" Link="screen-h264.bin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

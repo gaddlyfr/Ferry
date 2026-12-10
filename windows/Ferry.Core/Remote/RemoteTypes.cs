@@ -61,8 +61,49 @@ public static class ScreenEdges
     };
 }
 
-/// <summary>Klatka ekranu w JPEG. IsRepeat — obraz się nie zmienił (nie trzeba wysyłać).</summary>
-public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height, bool IsRepeat = false);
+public enum ScreenCodec { Jpeg, H264 }
+
+/// <summary>Klatka ekranu (JPEG albo H.264 Annex B). IsRepeat — obraz się nie zmienił (nie trzeba wysyłać).</summary>
+public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height, bool IsRepeat = false, ScreenCodec Codec = ScreenCodec.Jpeg, bool IsKey = true);
+
+/// <summary>Kolejka klatek H.264: nic nie ginie (klatki P zależą od poprzednich); przy zapchaniu — czyszczenie i klatka kluczowa.</summary>
+public sealed class FrameQueue
+{
+    private readonly Queue<ScreenFrame> _frames = new();
+    private readonly SemaphoreSlim _available = new(0);
+    private bool _dropUntilKey;
+
+    /// <summary>false = kolejka była zapchana i została wyczyszczona (trzeba wymusić klatkę kluczową).</summary>
+    public bool Push(ScreenFrame frame, int limit)
+    {
+        bool ok = true;
+        lock (_frames)
+        {
+            if (_frames.Count >= limit)
+            {
+                while (_frames.Count > 0) { _frames.Dequeue(); _available.Wait(0); }
+                ok = false;
+            }
+            if (!ok || (_frames.Count == 0 && _dropUntilKey))
+            {
+                _dropUntilKey = !frame.IsKey;
+                if (!frame.IsKey) return ok;
+            }
+            _frames.Enqueue(frame);
+        }
+        _available.Release();
+        return ok;
+    }
+
+    public async Task<ScreenFrame> PopAsync(CancellationToken cancel)
+    {
+        while (true)
+        {
+            await _available.WaitAsync(cancel);
+            lock (_frames) if (_frames.Count > 0) return _frames.Dequeue();
+        }
+    }
+}
 
 /// <summary>Ostatnia gotowa klatka: przechwytywanie i wysyłanie działają równolegle, wysyłana jest zawsze najnowsza.</summary>
 public sealed class FrameSlot
@@ -144,7 +185,10 @@ public sealed record ScreenSettings(int MaxWidth = 1920, int Fps = 30, double Qu
 /// <summary>Źródło klatek (Windows: kopia ekranu; testy: obrazek testowy).</summary>
 public interface IScreenSource
 {
-    Task<ScreenFrame> CaptureAsync(ScreenSettings settings);
+    Task<ScreenFrame> CaptureAsync(ScreenSettings settings, ScreenCodec codec = ScreenCodec.Jpeg);
+    bool SupportsH264 => false;
+    /// <summary>Następna klatka H.264 ma być kluczowa.</summary>
+    void RequestKeyframe() { }
 }
 
 /// <summary>Wykonuje zdarzenia z drugiego komputera (Windows: SendInput).</summary>
