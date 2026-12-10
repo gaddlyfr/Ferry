@@ -1,0 +1,189 @@
+import XCTest
+@testable import Ferry
+
+/// Testowe źródło klatek: numer klatki w treści.
+final class FakeSource: ScreenSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var count = 0
+
+    func capture(maxWidth: Int) async throws -> ScreenFrame {
+        lock.lock()
+        count += 1
+        let n = count
+        lock.unlock()
+        return ScreenFrame(jpeg: Data("klatka \(n)".utf8), width: min(maxWidth, 800), height: 500)
+    }
+}
+
+/// Testowy wykonawca: zapisuje zdarzenia; kursor „wyjeżdża”, gdy suma ruchów w lewo przekroczy 100.
+final class FakeSink: InputSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var events: [InputEvent] = []
+    private(set) var shared: (edge: ScreenEdge, position: Double)?
+    private var x = 0.0
+    private var onLeave: (@Sendable (Double) -> Void)?
+    private(set) var ended = false
+
+    func apply(_ event: InputEvent, from peer: PairedPeer) {
+        lock.lock()
+        events.append(event)
+        var leave: (@Sendable (Double) -> Void)?
+        if case let .relative(dx, _) = event {
+            x += dx
+            if x < -100 { leave = onLeave; onLeave = nil }
+        }
+        lock.unlock()
+        leave?(0.25)
+    }
+
+    func beginShared(edge: ScreenEdge, position: Double, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void) {
+        lock.lock()
+        shared = (edge, position)
+        self.onLeave = onLeave
+        lock.unlock()
+    }
+
+    func endShared() {
+        lock.lock()
+        ended = true
+        lock.unlock()
+    }
+}
+
+final class RemoteTests: XCTestCase {
+    private var root: URL!
+    private var a: FerryNode!
+    private var b: FerryNode!
+    private var delegateA: TestDelegate!
+    private var delegateB: TestDelegate!
+    private let source = FakeSource()
+    private let sink = FakeSink()
+    private static var nextPort: UInt16 = 53800
+
+    @MainActor
+    private func makeNodes(view: Bool = true, control: Bool = true) async throws -> PairedPeer {
+        root = FileManager.default.temporaryDirectory.appending(path: "ferry-remote-\(UUID().uuidString)")
+        a = FerryNode(identity: LocalIdentity(id: "aaaa", name: "Mac"), store: PeerStore(directory: root.appending(path: "A")),
+                      downloads: root.appending(path: "A-dl"))
+        b = FerryNode(identity: LocalIdentity(id: "bbbb", name: "PC", platform: "windows"),
+                      store: PeerStore(directory: root.appending(path: "B")), downloads: root.appending(path: "B-dl"))
+        delegateA = TestDelegate()
+        delegateB = TestDelegate()
+        delegateB.access = RemoteAccess(view: view, control: control, source: source, sink: sink)
+        a.delegate = delegateA
+        b.delegate = delegateB
+        try a.start(preferredPort: Self.nextPort, attempts: 20)
+        try b.start(preferredPort: a.port + 1, attempts: 20)
+        Self.nextPort = b.port + 1
+        let peer = try await a.pair(host: "127.0.0.1", port: b.port)
+        for _ in 0..<100 where b.store.peer("aaaa") == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        return peer
+    }
+
+    override func tearDownWithError() throws {
+        a?.stop()
+        b?.stop()
+        if let root { try? FileManager.default.removeItem(at: root) }
+    }
+
+    @MainActor
+    func testViewAndControl() async throws {
+        let peerB = try await makeNodes()
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, maxWidth: 640, control: true)
+        XCTAssertTrue(screen.control)
+        XCTAssertEqual(screen.width, 640)
+        let frames = FrameCounter()
+        let receiving = Task { try await screen.receiveFrames { frame in await frames.add(frame) } }
+        await screen.send(.move(x: 0.5, y: 0.25))
+        await screen.send(.button(0, down: true))
+        await screen.send(.key(code: "KeyA", down: true))
+        for _ in 0..<150 where await frames.count < 3 || sink.events.count < 3 { try await Task.sleep(nanoseconds: 20_000_000) }
+        let received = await frames.frames
+        XCTAssertGreaterThanOrEqual(received.count, 3)
+        XCTAssertEqual(String(decoding: received[0].jpeg, as: UTF8.self), "klatka 1")
+        XCTAssertEqual(sink.events, [.move(x: 0.5, y: 0.25), .button(0, down: true), .key(code: "KeyA", down: true)])
+        XCTAssertEqual(delegateB.sessions.first.map { $0.0 == .screen && $0.1 }, true)
+        screen.close()
+        receiving.cancel()
+        for _ in 0..<100 where delegateB.sessions.count < 2 { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(delegateB.sessions.last.map { $0.1 }, false, "Wskaźnik gaśnie po zamknięciu")
+    }
+
+    @MainActor
+    func testViewOnlyIgnoresInput() async throws {
+        let peerB = try await makeNodes(view: true, control: false)
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, control: true)
+        XCTAssertFalse(screen.control, "Sterowanie niedozwolone — tylko podgląd")
+        try? await screen.channel.send(InputEvent.key(code: "KeyQ", down: true).json) // nawet wysłane ręcznie
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(sink.events, [])
+        screen.close()
+    }
+
+    @MainActor
+    func testViewDisabled() async throws {
+        let peerB = try await makeNodes(view: false, control: false)
+        do {
+            _ = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, control: false)
+            XCTFail("Podgląd wyłączony")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
+        }
+    }
+
+    @MainActor
+    func testSharedMouseEnterAndLeave() async throws {
+        let peerB = try await makeNodes()
+        let shared = try await a.openShared(with: peerB, host: "127.0.0.1", port: b.port, edge: .left, position: 0.4)
+        for _ in 0..<100 where sink.shared == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(sink.shared?.edge, .left)
+        XCTAssertEqual(sink.shared?.position ?? 0, 0.4, accuracy: 0.001)
+        let leave = Task { await shared.waitForLeave() }
+        try await shared.send(.relative(dx: 30, dy: 0))
+        try await shared.send(.key(code: "ShiftLeft", down: true))
+        try await shared.send(.relative(dx: -200, dy: 5)) // wyjazd z powrotem przez lewą krawędź
+        let position = await leave.value
+        XCTAssertEqual(position ?? 0, 0.25, accuracy: 0.001)
+        shared.close()
+        for _ in 0..<100 where !sink.ended { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(sink.ended, "Koniec sesji puszcza klawisze i przyciski")
+    }
+
+    @MainActor
+    func testSharedDisabledWithoutControl() async throws {
+        let peerB = try await makeNodes(view: true, control: false)
+        do {
+            _ = try await a.openShared(with: peerB, host: "127.0.0.1", port: b.port, edge: .left, position: 0.5)
+            XCTFail("Sterowanie wyłączone")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
+        }
+    }
+
+    func testInputEventJSONRoundTrip() {
+        let events: [InputEvent] = [.move(x: 0.1, y: 0.9), .relative(dx: -3, dy: 4), .button(2, down: false), .scroll(dx: 0, dy: -3),
+                                    .key(code: "Digit7", down: true)]
+        for event in events {
+            let json = try! JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: event.json)) as! [String: Any]
+            XCTAssertEqual(InputEvent(json: json), event)
+        }
+        XCTAssertEqual(InputEvent(json: ["k": "move", "x": 7, "y": -1]), .move(x: 1, y: 0), "Współrzędne przycięte do 0…1")
+        XCTAssertNil(InputEvent(json: ["k": "button", "b": 9, "down": true]))
+    }
+
+    func testKeyMapCoversVectorCodes() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "testvectors/v1.json")
+        let vectors = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let codes = try XCTUnwrap(vectors["keyCodes"] as? [String])
+        XCTAssertEqual(Set(codes).subtracting(KeyMap.macByCode.keys), [], "Brak w tabeli Maca")
+        for code in codes { XCTAssertEqual(KeyMap.codeByMac[KeyMap.macByCode[code]!], code) }
+        XCTAssertEqual(KeyMap.swapped("ControlLeft"), "MetaLeft")
+        XCTAssertEqual(KeyMap.swapped("KeyC"), "KeyC")
+    }
+}
+
+actor FrameCounter {
+    private(set) var frames: [ScreenFrame] = []
+    var count: Int { frames.count }
+    func add(_ frame: ScreenFrame) { frames.append(frame) }
+}

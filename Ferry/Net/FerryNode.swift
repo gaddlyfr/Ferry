@@ -42,6 +42,10 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder?
     /// Druga strona zmieniła coś w swoim folderze — prowadzący powinien zsynchronizować.
     func node(_ node: FerryNode, syncPokedBy peer: PairedPeer)
+    /// Co wolno temu urządzeniu: oglądać ekran, sterować (z ustawień); źródło klatek i wykonawca zdarzeń.
+    func node(_ node: FerryNode, remoteAccessFor peer: PairedPeer) -> RemoteAccess?
+    /// Ktoś zaczął / skończył oglądać ten ekran albo sterować — do wskaźnika w pasku menu.
+    func node(_ node: FerryNode, remoteSession peer: PairedPeer, kind: RemoteKind, active: Bool)
     func node(_ node: FerryNode, transfer: TransferUpdate)
 }
 

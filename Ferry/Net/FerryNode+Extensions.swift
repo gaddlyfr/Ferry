@@ -208,5 +208,4 @@ extension FerryNode {
         try? await session.channel.send(["t": "bye"])
     }
 
-    func serveScreen(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool { false }
 }

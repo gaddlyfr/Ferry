@@ -144,6 +144,31 @@ final class FerryModel {
         }
     }
 
+    // MARK: Ekran i sterowanie
+
+    /// Pozwól sparowanym komputerom oglądać ten ekran / sterować myszą i klawiaturą.
+    var allowScreenView: Bool { didSet { defaults.set(allowScreenView, forKey: "allowScreenView") } }
+    var allowControl: Bool { didSet { defaults.set(allowControl, forKey: "allowControl") } }
+    var swapCommandControl: Bool { didSet { defaults.set(swapCommandControl, forKey: "swapCommandControl") } }
+    /// Wspólna mysz: komputer i krawędź ekranu Maca, za którą wyjeżdża kursor.
+    var sharedPeerID: String? {
+        didSet {
+            defaults.set(sharedPeerID, forKey: "sharedPeerID")
+            updateSharedMouse()
+        }
+    }
+    var sharedEdge: ScreenEdge {
+        didSet { defaults.set(sharedEdge.rawValue, forKey: "sharedEdge") }
+    }
+    /// Kto teraz ogląda ten ekran / steruje nim (nazwy).
+    private(set) var remoteViewers: [String] = []
+    /// Którym komputerem teraz steruje wspólna mysz.
+    private(set) var sharedActive: String?
+    private(set) var sharedError: String?
+    let capturer = ScreenCapturer()
+    let injector = InputInjector()
+    let sharedMouse = SharedMouseController()
+
     // MARK: Folder synchronizowany
 
     let syncFolder = SyncFolder(root: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Ferry Sync"))
@@ -182,6 +207,11 @@ final class FerryModel {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
         syncPeerID = defaults.string(forKey: "syncPeerID")
+        allowScreenView = defaults.bool(forKey: "allowScreenView")
+        allowControl = defaults.bool(forKey: "allowControl")
+        swapCommandControl = defaults.object(forKey: "swapCommandControl") as? Bool ?? true
+        sharedPeerID = defaults.string(forKey: "sharedPeerID")
+        sharedEdge = ScreenEdge(rawValue: defaults.string(forKey: "sharedEdge") ?? "") ?? .right
         store = PeerStore(directory: support)
         downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         node = FerryNode(identity: identity, store: store, downloads: downloads)
@@ -219,6 +249,12 @@ final class FerryModel {
         }
         RunLoop.main.add(syncTimer, forMode: .common)
         self.syncTimer = syncTimer
+        injector.swapCommandControl = { [weak self] in MainActor.assumeIsolated { self?.swapCommandControl ?? true } }
+        sharedMouse.node = node
+        sharedMouse.target = { [weak self] in self?.sharedTarget }
+        sharedMouse.onChange = { [weak self] name in self?.sharedActive = name }
+        sharedMouse.onError = { [weak self] message in self?.sharedError = message }
+        updateSharedMouse()
         let tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.prune() }
         }
@@ -362,6 +398,46 @@ final class FerryModel {
                 // Druga strona ma wyłączony wspólny schowek — przy automatycznym wysyłaniu to nie błąd.
             } catch FerryError.remote(code: "unsupported", _) where !manual {
                 // Starsza wersja po drugiej stronie nie zna obrazków — tekst nadal działa.
+            } catch {
+                deviceErrors[device.id] = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: Ekran
+
+    private var sharedTarget: (peer: PairedPeer, host: String, port: UInt16, edge: ScreenEdge)? {
+        guard let id = sharedPeerID, let device = devices.first(where: { $0.id == id }), device.online,
+              let (peer, host, port) = address(of: device) else { return nil }
+        return (peer, host, port, sharedEdge)
+    }
+
+    /// Włącza nasłuch krawędzi, gdy wybrano komputer (wymaga zgody „Dostępność”).
+    func updateSharedMouse() {
+        guard !Self.isRunningTests else { return }
+        if sharedPeerID == nil {
+            sharedMouse.stop()
+            sharedError = nil
+        } else if !sharedMouse.start() {
+            sharedError = String(localized: "Wspólna mysz potrzebuje zgody „Dostępność” (Ustawienia systemowe → Prywatność i ochrona).")
+        } else {
+            sharedError = nil
+        }
+    }
+
+    /// Okno z podglądem ekranu drugiego komputera.
+    func openScreen(of device: DeviceItem, control: Bool) {
+        guard let (peer, host, port) = address(of: device) else {
+            deviceErrors[device.id] = FerryError.unreachable.localizedDescription
+            return
+        }
+        deviceErrors[device.id] = nil
+        Task {
+            do {
+                let screen = try await node.openScreen(of: peer, host: host, port: port, control: control)
+                ScreenViewerWindow.show(screen, title: device.name)
+            } catch FerryError.remote(code: "disabled", _) {
+                deviceErrors[device.id] = String(localized: "Na drugim komputerze włącz „Pozwól oglądać ekran” w ustawieniach Ferry.")
             } catch {
                 deviceErrors[device.id] = error.localizedDescription
             }
@@ -518,6 +594,21 @@ extension FerryModel: FerryNodeDelegate {
 
     func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder? {
         syncPeerID == peer.id ? syncFolder : nil
+    }
+
+    func node(_ node: FerryNode, remoteAccessFor peer: PairedPeer) -> RemoteAccess? {
+        RemoteAccess(view: allowScreenView && RemotePermissions.canCaptureScreen, control: allowControl && RemotePermissions.canControl,
+                     source: capturer, sink: injector)
+    }
+
+    func node(_ node: FerryNode, remoteSession peer: PairedPeer, kind: RemoteKind, active: Bool) {
+        if active {
+            remoteViewers.append(peer.name)
+            notify(title: kind == .screen ? String(localized: "\(peer.name) ogląda ten ekran") : String(localized: "\(peer.name) steruje tym Makiem"),
+                   body: String(localized: "Możesz to wyłączyć w ustawieniach Ferry."))
+        } else if let index = remoteViewers.firstIndex(of: peer.name) {
+            remoteViewers.remove(at: index)
+        }
     }
 
     func node(_ node: FerryNode, syncPokedBy peer: PairedPeer) {

@@ -40,6 +40,11 @@ final class TestDelegate: FerryNodeDelegate {
     func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder? { syncFolder }
     func node(_ node: FerryNode, syncPokedBy peer: PairedPeer) { pokes += 1 }
 
+    var access: RemoteAccess?
+    var sessions: [(RemoteKind, Bool)] = []
+    func node(_ node: FerryNode, remoteAccessFor peer: PairedPeer) -> RemoteAccess? { access }
+    func node(_ node: FerryNode, remoteSession peer: PairedPeer, kind: RemoteKind, active: Bool) { sessions.append((kind, active)) }
+
     func node(_ node: FerryNode, transfer: TransferUpdate) {
         switch transfer.phase {
         case let .finished(urls) where transfer.direction == .incoming: finished.append(urls)

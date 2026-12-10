@@ -37,8 +37,14 @@ final class SecureChannel: @unchecked Sendable {
     }
 
     private func sendPlain(_ plaintext: Data) async throws {
+        // Szyfrowanie i wysyłka pod jednym (asynchronicznym) zamkiem: licznik i kolejność ramek muszą się zgadzać,
+        // także gdy wysyłają dwa zadania naraz (klatki ekranu i ruchy myszy).
+        await sendOrder.lock()
+        defer { sendOrder.unlock() }
         try await channel.send(seal(plaintext))
     }
+
+    private let sendOrder = AsyncLock()
 
     /// Szyfruje z kolejnym licznikiem (synchronicznie — licznik i kolejność ramek muszą się zgadzać).
     private func seal(_ plaintext: Data) throws -> Data {
@@ -88,3 +94,37 @@ final class SecureChannel: @unchecked Sendable {
         channel.close()
     }
 }
+
+/// Prosty zamek dla zadań asynchronicznych (kolejka FIFO).
+final class AsyncLock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var locked = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func lock() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if locked {
+                waiters.append(continuation)
+                lock.unlock()
+            } else {
+                locked = true
+                lock.unlock()
+                continuation.resume()
+            }
+        }
+    }
+
+    func unlock() {
+        lock.lock()
+        if waiters.isEmpty {
+            locked = false
+            lock.unlock()
+        } else {
+            let next = waiters.removeFirst()
+            lock.unlock()
+            next.resume()
+        }
+    }
+}
+
