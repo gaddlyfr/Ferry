@@ -200,7 +200,7 @@ final class InteropTests: XCTestCase {
         let winPeer = try await node.pair(host: "127.0.0.1", port: winPort)
 
         // Mac ogląda Windows i steruje.
-        let screen = try await node.openScreen(of: winPeer, host: "127.0.0.1", port: winPort, maxWidth: 640, control: true)
+        let screen = try await node.openScreen(of: winPeer, host: "127.0.0.1", port: winPort, settings: ScreenSettings(maxWidth: 640, fps: 30, quality: 0.6), control: true)
         XCTAssertTrue(screen.control)
         XCTAssertEqual(screen.width, 640)
         let frames = FrameCounter()

@@ -67,9 +67,46 @@ struct ScreenFrame: Sendable {
     let height: Int
 }
 
+/// Ustawienia podglądu: rozdzielczość (szerokość), klatki na sekundę i jakość JPEG (PROTOCOL 6.4).
+struct ScreenSettings: Equatable, Sendable, Codable {
+    var maxWidth: Int = 1920
+    var fps: Int = 30
+    var quality: Double = 0.6
+
+    /// Wartości w dozwolonych granicach.
+    var clamped: ScreenSettings {
+        ScreenSettings(maxWidth: min(max(maxWidth, 320), 3840), fps: min(max(fps, 1), 60), quality: min(max(quality, 0.2), 0.95))
+    }
+
+    var json: [String: Any] { ["maxWidth": maxWidth, "fps": fps, "quality": quality] }
+
+    /// Pola z wiadomości; brakujące — z `base` (stare wersje nie wysyłają fps i jakości).
+    init(json: [String: Any], base: ScreenSettings) {
+        maxWidth = (json["maxWidth"] as? NSNumber)?.intValue ?? base.maxWidth
+        fps = (json["fps"] as? NSNumber)?.intValue ?? base.fps
+        quality = (json["quality"] as? NSNumber)?.doubleValue ?? base.quality
+        self = clamped
+    }
+
+    init(maxWidth: Int = 1920, fps: Int = 30, quality: Double = 0.6) {
+        self.maxWidth = maxWidth
+        self.fps = fps
+        self.quality = quality
+    }
+
+    /// Domyślne dla starych klientów (1.1.0 nie wysyłały fps ani jakości).
+    static let legacy = ScreenSettings(maxWidth: 1600, fps: 15, quality: 0.6)
+}
+
 /// Źródło klatek (na Macu: ScreenCaptureKit; w testach: obrazek testowy).
 protocol ScreenSource: Sendable {
-    func capture(maxWidth: Int) async throws -> ScreenFrame
+    func capture(_ settings: ScreenSettings) async throws -> ScreenFrame
+    /// Podgląd się skończył — można zatrzymać przechwytywanie.
+    func stop()
+}
+
+extension ScreenSource {
+    func stop() {}
 }
 
 /// Wykonuje zdarzenia z drugiego komputera (na Macu: CGEvent).

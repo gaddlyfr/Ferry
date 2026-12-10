@@ -617,6 +617,15 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         UpdateSharedMouse();
     }
 
+    /// <summary>Zapamiętuje ustawienia podglądu wybrane w oknie.</summary>
+    public void SaveScreenSettings(ScreenSettings settings)
+    {
+        Settings.ScreenWidth = settings.MaxWidth;
+        Settings.ScreenFps = settings.Fps;
+        Settings.ScreenQuality = settings.Quality;
+        Settings.Save();
+    }
+
     public void UpdateSharedMouse()
     {
         if (Settings.KvmPeerId == null) SharedMouse.Stop(); else SharedMouse.Start();
@@ -636,8 +645,9 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         {
             try
             {
-                var screen = await Node.OpenScreenAsync(peer, host, port, 1920, control);
-                await _ui.InvokeAsync(() => new ViewerWindow(screen, device.Name).Show());
+                var settings = new ScreenSettings(Settings.ScreenWidth, Settings.ScreenFps, Settings.ScreenQuality).Clamped;
+                var screen = await Node.OpenScreenAsync(peer, host, port, settings, control);
+                await _ui.InvokeAsync(() => new ViewerWindow(screen, device.Name, this, settings).Show());
             }
             catch (FerryException e) when (e.Code == "disabled")
             {

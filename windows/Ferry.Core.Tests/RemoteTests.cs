@@ -14,8 +14,10 @@ public sealed class FakeScreen : IScreenSource, IInputSink
     public (ScreenEdge Edge, double Position)? Shared;
     public volatile bool Ended;
 
-    public Task<ScreenFrame> CaptureAsync(int maxWidth) =>
-        Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min(maxWidth, 800), 500));
+    public ScreenSettings? Last;
+
+    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings) =>
+        Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min((Last = settings).MaxWidth, 800), 500));
 
     public void Apply(InputEvent e, PairedPeer from)
     {
@@ -67,7 +69,7 @@ public sealed class RemoteTests : IDisposable
     public async Task ViewAndControl()
     {
         var peerB = await Make();
-        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, 640, control: true);
+        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, new ScreenSettings(640, 30, 0.5), control: true);
         Assert.True(screen.Control);
         Assert.Equal(640, screen.Width);
         var frames = new ConcurrentQueue<ScreenFrame>();
@@ -80,6 +82,33 @@ public sealed class RemoteTests : IDisposable
         Assert.Equal("klatka 1", System.Text.Encoding.UTF8.GetString(frames.First().Jpeg));
         Assert.Equal([InputEvent.Move(0.5, 0.25), InputEvent.Press(0, true), InputEvent.Key("KeyA", true)], _screen.Events.ToArray());
         Assert.Contains((RemoteKind.Screen, true), _hostB.Sessions);
+    }
+
+    [Fact]
+    public async Task SettingsFpsAndLiveConfig()
+    {
+        var peerB = await Make();
+        using var screen = await _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port, new ScreenSettings(1280, 30, 0.8));
+        Assert.True(screen.CanConfigure);
+        Assert.Equal(new ScreenSettings(1280, 30, 0.8), _screen.Last);
+        int frames = 0;
+        _ = screen.ReceiveFramesAsync(_ => { Interlocked.Increment(ref frames); return Task.CompletedTask; });
+        await Task.Delay(1000);
+        Assert.True(frames > 20, $"30 kl./s zamiast dawnych 15 — było {frames}");
+        await screen.ConfigureAsync(new ScreenSettings(640, 5, 0.3));
+        for (int i = 0; i < 100 && _screen.Last?.MaxWidth != 640; i++) await Task.Delay(20);
+        Assert.Equal(new ScreenSettings(640, 5, 0.3), _screen.Last);
+        int before = frames;
+        await Task.Delay(1000);
+        Assert.True(frames - before <= 7, $"po zmianie na 5 kl./s — było {frames - before}");
+    }
+
+    [Fact]
+    public void SettingsClampAndLegacyDefaults()
+    {
+        Assert.Equal(new ScreenSettings(3840, 60, 0.95),
+            ScreenSettings.From(new JsonObject { ["maxWidth"] = 99999, ["fps"] = 500, ["quality"] = 2 }, ScreenSettings.Legacy));
+        Assert.Equal(new ScreenSettings(800, 15, 0.6), ScreenSettings.From(new JsonObject { ["maxWidth"] = 800 }, ScreenSettings.Legacy));
     }
 
     [Fact]

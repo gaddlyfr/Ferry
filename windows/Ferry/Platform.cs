@@ -27,6 +27,10 @@ public sealed class Settings
     public string KvmEdge { get; set; } = "right";
     /// <summary>Zamiana Ctrl ↔ ⌘ przy sterowaniu Makiem.</summary>
     public bool SwapCommandControl { get; set; } = true;
+    /// <summary>Ostatnio wybrane ustawienia podglądu ekranu.</summary>
+    public int ScreenWidth { get; set; } = 1920;
+    public int ScreenFps { get; set; } = 30;
+    public double ScreenQuality { get; set; } = 0.6;
     /// <summary>Skrót „wyślij zaznaczone pliki” (Ctrl+Alt+F).</summary>
     public bool SendHotkey { get; set; } = true;
 

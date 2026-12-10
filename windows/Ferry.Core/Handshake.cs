@@ -13,8 +13,8 @@ public sealed record LocalIdentity(string Id, string Name, string Platform = "wi
 /// <summary>Rozszerzenia protokołu 1.1.</summary>
 public static class Caps
 {
-    public const string Resume = "resume", ClipImage = "clip-image", Sync = "sync", Screen = "screen", Kvm = "kvm";
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Resume, ClipImage, Sync, Screen, Kvm };
+    public const string Resume = "resume", ClipImage = "clip-image", Sync = "sync", Screen = "screen", ScreenConfig = "screen-config", Kvm = "kvm";
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Resume, ClipImage, Sync, Screen, ScreenConfig, Kvm };
     public static readonly IReadOnlySet<string> None = new HashSet<string>();
 }
 

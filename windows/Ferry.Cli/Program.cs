@@ -101,7 +101,7 @@ try
         {
             // screen <host> <port> <id> <klatki> — podgląd ze sterowaniem: odbiera klatki, wysyła ruch i klawisz
             var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
-            using var screen = await node.OpenScreenAsync(peer, argsList[1], int.Parse(argsList[2]), 640, control: true);
+            using var screen = await node.OpenScreenAsync(peer, argsList[1], int.Parse(argsList[2]), new ScreenSettings(640, 30, 0.6), control: true);
             Console.WriteLine($"SCREEN {screen.Width}x{screen.Height} control={screen.Control}");
             int wanted = int.Parse(argsList[4]), got = 0;
             using var done = new CancellationTokenSource();
@@ -199,8 +199,10 @@ sealed class TestScreen : IScreenSource, IInputSink
     private double _x;
     private Action<double>? _leave;
 
-    public Task<ScreenFrame> CaptureAsync(int maxWidth) =>
-        Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min(maxWidth, 800), 500));
+    public ScreenSettings? Last;
+
+    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings) =>
+        Task.FromResult(new ScreenFrame(System.Text.Encoding.UTF8.GetBytes($"klatka {Interlocked.Increment(ref _frames)}"), Math.Min((Last = settings).MaxWidth, 800), 500));
 
     public void Apply(InputEvent e, PairedPeer from)
     {

@@ -110,7 +110,7 @@ Kody błędów: `disabled` (odbiór wyłączony), `checksum`, `io`, `too-big`, `
 
 ## 6. Rozszerzenia 1.1 (lista funkcji w `hello`)
 
-`hello` może mieć pole `"caps": ["resume", "clip-image", "sync", "screen", "kvm"]`. Brak pola = wersja 1.0 (żadnych rozszerzeń).
+`hello` może mieć pole `"caps": ["resume", "clip-image", "sync", "screen", "screen-config", "kvm"]`. Brak pola = wersja 1.0 (żadnych rozszerzeń).
 Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowiązuje zachowanie z wersji 1.0.
 
 ### 6.1 Wznawianie przesyłania (`resume`)
@@ -142,8 +142,9 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 
 ### 6.4 Podgląd ekranu i sterowanie (`screen`)
 
-- Klient: `{"t":"screen-start","maxWidth":1600,"control":true|false}` → serwer `{"t":"ok","control":true|false,"w":…,"h":…}` albo `error` `disabled` (podgląd niedozwolony w ustawieniach). `control` = czy sterowanie jest dozwolone.
-- Serwer wysyła `{"t":"frame","w":W,"h":H}` + jeden kawałek `0x02` (JPEG ≤ 1 MiB). Następną klatkę dopiero po `{"t":"ack"}` od klienta (max ~15 kl./s).
+- Klient: `{"t":"screen-start","maxWidth":1600,"fps":30,"quality":0.6,"control":true|false}` — `fps` 1…60 (domyślnie 15), `quality` JPEG 0,2…0,95 (domyślnie 0,6), `maxWidth` 320…3840 → serwer `{"t":"ok","control":true|false,"w":…,"h":…}` albo `error` `disabled` (podgląd niedozwolony w ustawieniach). `control` = czy sterowanie jest dozwolone.
+- Serwer wysyła `{"t":"frame","w":W,"h":H}` + jeden kawałek `0x02` (JPEG ≤ 1 MiB). Bez potwierdzenia (`{"t":"ack"}` od klienta po każdej klatce) mogą być w drodze najwyżej **2** klatki; nie częściej niż `fps`.
+- W trakcie (rozszerzenie `screen-config`, gdy obie strony je mają): klient `{"t":"screen-config","maxWidth":…,"fps":…,"quality":…}` zmienia ustawienia bez ponownego łączenia (pola opcjonalne, bez odpowiedzi).
 - Klient może w dowolnej chwili wysłać `input` (ignorowane, gdy sterowanie niedozwolone):
   - `{"t":"input","k":"move","x":0.5,"y":0.25}` — współrzędne 0…1 względem udostępnianego ekranu
   - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora)

@@ -51,6 +51,16 @@
         }
       }
     },
+    "%lld kl./s": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fps"
+          }
+        }
+      }
+    },
     "%lld plików": {
       "localizations": {
         "en": {
@@ -443,6 +453,26 @@
         }
       }
     },
+    "Jakość obrazu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image quality"
+          }
+        }
+      }
+    },
+    "Klatki na sekundę": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frames per second"
+          }
+        }
+      }
+    },
     "Kliknij, żeby skopiować": {
       "localizations": {
         "en": {
@@ -623,6 +653,16 @@
         }
       }
     },
+    "Niska": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low"
+          }
+        }
+      }
+    },
     "Nowa wersja pobiera się w tle, a aplikacja uruchamia się ponownie na sekundę — nic nie musisz klikać. Sprawdzanie łączy się tylko z publicznym API GitHuba; stara wersja trafia do Kosza.": {
       "localizations": {
         "en": {
@@ -799,6 +839,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pair"
+          }
+        }
+      }
+    },
+    "Pełna": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full"
           }
         }
       }
@@ -1029,6 +1079,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transfers"
+          }
+        }
+      }
+    },
+    "Rozdzielczość": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolution"
           }
         }
       }
@@ -1414,6 +1474,16 @@
         }
       }
     },
+    "Wysoka": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High"
+          }
+        }
+      }
+    },
     "Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”.": {
       "localizations": {
         "en": {
@@ -1701,6 +1771,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connecting…"
+          }
+        }
+      }
+    },
+    "Średnia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium"
           }
         }
       }

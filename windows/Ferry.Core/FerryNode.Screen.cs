@@ -6,7 +6,6 @@ namespace Ferry.Core;
 /// <summary>Podgląd ekranu, sterowanie i wspólna mysz (PROTOCOL 6.4, 6.5).</summary>
 public sealed partial class FerryNode
 {
-    public const double MaxFramesPerSecond = 15;
 
     private async Task<bool> ServeScreenAsync(string type, JsonObject message, Session session, PairedPeer peer)
     {
@@ -18,6 +17,9 @@ public sealed partial class FerryNode
         }
     }
 
+    /// <summary>Klatki wysłane bez potwierdzenia (PROTOCOL 6.4).</summary>
+    public const int FramesInFlight = 2;
+
     private async Task ServeScreenSessionAsync(JsonObject message, Session session, PairedPeer peer)
     {
         var channel = session.Channel;
@@ -27,9 +29,9 @@ public sealed partial class FerryNode
             await channel.SendAsync(Error("disabled"));
             return;
         }
-        int maxWidth = (int)Math.Clamp(Long(message, "maxWidth") is var w and > 0 ? w : 1600, 320, 3840);
+        var settings = ScreenSettings.From(message, ScreenSettings.Legacy);
         bool control = message["control"] is JsonValue c && c.TryGetValue<bool>(out var wanted) && wanted && access.Control && access.Sink != null;
-        var first = await source.CaptureAsync(maxWidth);
+        var first = await source.CaptureAsync(settings);
         await channel.SendAsync(new JsonObject { ["t"] = "ok", ["control"] = control, ["w"] = first.Width, ["h"] = first.Height });
         host.RemoteSession(peer, RemoteKind.Screen, true);
         var acks = Channel.CreateUnbounded<bool>();
@@ -37,15 +39,23 @@ public sealed partial class FerryNode
         var sender = Task.Run(async () =>
         {
             var frame = first;
+            int inFlight = 0;
             while (!stop.IsCancellationRequested)
             {
+                // Najwyżej 2 klatki bez potwierdzenia — opóźnienie sieci nie zjada klatek na sekundę.
+                while (inFlight >= FramesInFlight)
+                {
+                    await acks.Reader.ReadAsync(stop.Token);
+                    inFlight--;
+                }
                 var started = DateTime.UtcNow;
-                frame ??= await source.CaptureAsync(maxWidth);
+                var current = Volatile.Read(ref settings);
+                frame ??= await source.CaptureAsync(current);
                 await channel.SendAsync(new JsonObject { ["t"] = "frame", ["w"] = frame.Width, ["h"] = frame.Height });
                 await channel.SendChunkAsync(frame.Jpeg);
                 frame = null;
-                await acks.Reader.ReadAsync(stop.Token);
-                var wait = TimeSpan.FromSeconds(1 / MaxFramesPerSecond) - (DateTime.UtcNow - started);
+                inFlight++;
+                var wait = TimeSpan.FromSeconds(1.0 / current.Fps) - (DateTime.UtcNow - started);
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, stop.Token);
             }
         });
@@ -60,6 +70,9 @@ public sealed partial class FerryNode
                     case "ack": acks.Writer.TryWrite(true); break;
                     case "input":
                         if (control && InputEvent.Parse(incoming.Message!) is { } e) access.Sink!.Apply(e, peer);
+                        break;
+                    case "screen-config":
+                        Volatile.Write(ref settings, ScreenSettings.From(incoming.Message!, Volatile.Read(ref settings)));
                         break;
                     case "bye": return;
                     case null: break;
@@ -117,7 +130,7 @@ public sealed partial class FerryNode
     }
 
     /// <summary>Podgląd ekranu drugiego komputera (opcjonalnie ze sterowaniem).</summary>
-    public async Task<RemoteScreen> OpenScreenAsync(PairedPeer peer, string remoteHost, int port, int maxWidth = 1600, bool control = false)
+    public async Task<RemoteScreen> OpenScreenAsync(PairedPeer peer, string remoteHost, int port, ScreenSettings? settings = null, bool control = false)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         if (!session.Has(Caps.Screen))
@@ -128,10 +141,12 @@ public sealed partial class FerryNode
         session.Channel.Frames.SetTimeout(TimeSpan.FromSeconds(15));
         try
         {
-            await session.Channel.SendAsync(new JsonObject { ["t"] = "screen-start", ["maxWidth"] = maxWidth, ["control"] = control });
+            var start = new JsonObject { ["t"] = "screen-start", ["control"] = control };
+            (settings ?? new ScreenSettings()).Clamped.WriteTo(start);
+            await session.Channel.SendAsync(start);
             var reply = await session.Channel.ExpectAsync("ok");
             return new RemoteScreen(session.Channel, reply["control"] is JsonValue c && c.TryGetValue<bool>(out var b) && b,
-                (int)Long(reply, "w"), (int)Long(reply, "h"));
+                (int)Long(reply, "w"), (int)Long(reply, "h")) { CanConfigure = session.Has(Caps.ScreenConfig) };
         }
         catch
         {
@@ -171,6 +186,17 @@ public sealed class RemoteScreen(SecureChannel channel, bool control, int width,
     public bool Control { get; } = control;
     public int Width { get; } = width;
     public int Height { get; } = height;
+    /// <summary>Druga strona przyjmuje zmianę ustawień w trakcie.</summary>
+    public bool CanConfigure { get; init; }
+
+    /// <summary>Nowa rozdzielczość / FPS / jakość bez ponownego łączenia.</summary>
+    public async Task ConfigureAsync(ScreenSettings settings)
+    {
+        if (!CanConfigure) return;
+        var message = new JsonObject { ["t"] = "screen-config" };
+        settings.Clamped.WriteTo(message);
+        try { await Channel.SendAsync(message); } catch (FerryException) { }
+    }
 
     /// <summary>Odbiera klatki aż do zamknięcia; po każdej potwierdza (ack).</summary>
     public async Task ReceiveFramesAsync(Func<ScreenFrame, Task> onFrame)

@@ -442,7 +442,8 @@ final class FerryModel {
         deviceErrors[device.id] = nil
         Task {
             do {
-                let screen = try await node.openScreen(of: peer, host: host, port: port, control: control)
+                let screen = try await node.openScreen(of: peer, host: host, port: port, settings: ScreenViewerWindow.savedSettings,
+                                                       control: control)
                 ScreenViewerWindow.show(screen, title: device.name)
             } catch FerryError.remote(code: "disabled", _) {
                 deviceErrors[device.id] = String(localized: "Na drugim komputerze włącz „Pozwól oglądać ekran” w ustawieniach Ferry.")

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import ScreenCaptureKit
+import VideoToolbox
 
 /// Uprawnienia macOS potrzebne do podglądu ekranu i sterowania.
 enum RemotePermissions {
@@ -21,26 +22,38 @@ enum RemotePermissions {
     }
 }
 
-/// Klatki głównego ekranu przez ScreenCaptureKit (wymaga zgody „Nagrywanie ekranu”).
-final class ScreenCapturer: ScreenSource, @unchecked Sendable {
-    private var cached: (content: SCShareableContent, date: Date)?
+/// Klatki głównego ekranu: ciągły strumień ScreenCaptureKit (wymaga zgody „Nagrywanie ekranu”).
+/// Strumień podaje klatkę tylko przy zmianie obrazu — przy nieruchomym ekranie wysyłamy ostatnią rzadziej.
+final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked Sendable {
     private let lock = NSLock()
+    private var stream: SCStream?
+    private var streamSize: (width: Int, fps: Int)?
+    private var latest: CVPixelBuffer?
+    private var sequence = 0
+    private var delivered = 0
+    private let queue = DispatchQueue(label: "ferry.capture")
 
-    func capture(maxWidth: Int) async throws -> ScreenFrame {
-        let content = try await shareableContent()
-        guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
-            throw FerryError.remote(code: "io", message: String(localized: "Brak ekranu do udostępnienia."))
+    func capture(_ settings: ScreenSettings) async throws -> ScreenFrame {
+        try await ensureStream(settings)
+        // Czekamy na nową klatkę; przy nieruchomym ekranie po 0,5 s powtarzamy ostatnią.
+        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? 3 : 0.5)
+        while Date() < deadline {
+            lock.lock()
+            let fresh = sequence > delivered
+            lock.unlock()
+            if fresh { break }
+            try await Task.sleep(nanoseconds: 4_000_000)
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-        let config = SCStreamConfiguration()
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let pixelWidth = Int(Double(display.width) * scale)
-        let width = min(maxWidth, pixelWidth)
-        config.width = width
-        config.height = Int(Double(display.height) / Double(display.width) * Double(width))
-        config.showsCursor = true
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        for quality in [0.6, 0.45, 0.3] {
+        lock.lock()
+        let buffer = latest
+        delivered = sequence
+        lock.unlock()
+        guard let buffer else { throw FerryError.remote(code: "io", message: String(localized: "Brak ekranu do udostępnienia.")) }
+        var image: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
+        guard let image else { throw FerryError.remote(code: "io", message: nil) }
+        // Za duża klatka (> 1 MiB) — niższa jakość.
+        for quality in [settings.quality, settings.quality * 0.7, 0.3] {
             if let jpeg = Self.jpeg(image, quality: quality), jpeg.count < 1_000_000 {
                 return ScreenFrame(jpeg: jpeg, width: image.width, height: image.height)
             }
@@ -48,18 +61,67 @@ final class ScreenCapturer: ScreenSource, @unchecked Sendable {
         throw FerryError.remote(code: "too-big", message: nil)
     }
 
-    private func shareableContent() async throws -> SCShareableContent {
+    private func latestBuffer() -> CVPixelBuffer? {
         lock.lock()
-        if let cached, Date().timeIntervalSince(cached.date) < 5 {
-            lock.unlock()
-            return cached.content
-        }
-        lock.unlock()
+        defer { lock.unlock() }
+        return latest
+    }
+
+    /// Uruchamia strumień albo zmienia jego rozmiar / częstotliwość.
+    private func ensureStream(_ settings: ScreenSettings) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
+            throw FerryError.remote(code: "io", message: String(localized: "Brak ekranu do udostępnienia."))
+        }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let width = min(settings.maxWidth, Int(Double(display.width) * scale))
         lock.lock()
-        cached = (content, Date())
+        let current = streamSize
+        let running = stream
         lock.unlock()
-        return content
+        if let current, current.width == width, current.fps == settings.fps, running != nil { return }
+        let config = SCStreamConfiguration()
+        config.width = width
+        config.height = Int((Double(display.height) / Double(display.width) * Double(width)).rounded())
+        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(settings.fps))
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = true
+        config.queueDepth = 4
+        if let running {
+            try await running.updateConfiguration(config)
+        } else {
+            let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: nil)
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            try await stream.startCapture()
+            lock.lock()
+            self.stream = stream
+            lock.unlock()
+        }
+        lock.lock()
+        streamSize = (width, settings.fps)
+        lock.unlock()
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sampleBuffer.isValid,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let status = (attachments.first?[.status] as? Int).flatMap(SCFrameStatus.init(rawValue:)), status == .complete,
+              let buffer = sampleBuffer.imageBuffer else { return }
+        lock.lock()
+        latest = buffer
+        sequence += 1
+        lock.unlock()
+    }
+
+    /// Koniec podglądu — strumień przestaje działać (zielona/fioletowa kropka nagrywania znika).
+    func stop() {
+        lock.lock()
+        let running = stream
+        stream = nil
+        streamSize = nil
+        latest = nil
+        lock.unlock()
+        Task { try? await running?.stopCapture() }
     }
 
     static func jpeg(_ image: CGImage, quality: Double) -> Data? {

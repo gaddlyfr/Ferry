@@ -3,7 +3,8 @@ import Foundation
 // MARK: - Podgląd ekranu, sterowanie i wspólna mysz (PROTOCOL 6.4, 6.5)
 
 extension FerryNode {
-    static let maxFramesPerSecond = 15.0
+    /// Klatki wysłane bez potwierdzenia (PROTOCOL 6.4).
+    static let framesInFlight = 2
 
     /// Strona udostępniająca ekran / sterowana. Zwraca true, jeśli to była sesja ekranu (rozmowa skończona).
     func serveScreen(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
@@ -26,30 +27,41 @@ extension FerryNode {
             try await channel.send(["t": "error", "code": "disabled"])
             return
         }
-        let maxWidth = min(max(json["maxWidth"] as? Int ?? 1600, 320), 3840)
+        let settings = SettingsBox(ScreenSettings(json: json, base: .legacy))
         let control = (json["control"] as? Bool ?? false) && access.control && access.sink != nil
-        let first = try await source.capture(maxWidth: maxWidth)
+        let start = settings.value
+        let first = try await source.capture(start)
         try await channel.send(["t": "ok", "control": control, "w": first.width, "h": first.height])
         await MainActor.run { delegate?.node(self, remoteSession: peer, kind: .screen, active: true) }
-        defer { Task { @MainActor in self.delegate?.node(self, remoteSession: peer, kind: .screen, active: false) } }
+        defer {
+            source.stop()
+            Task { @MainActor in self.delegate?.node(self, remoteSession: peer, kind: .screen, active: false) }
+        }
 
         let (acks, ackContinuation) = AsyncStream<Void>.makeStream()
         let sender = Task {
-            var frame: ScreenFrame? = first
+            var pending: ScreenFrame? = first
             var iterator = acks.makeAsyncIterator()
+            var inFlight = 0
             while !Task.isCancelled {
-                let started = Date()
-                let current: ScreenFrame
-                if let pending = frame {
-                    current = pending
-                    frame = nil
-                } else {
-                    current = try await source.capture(maxWidth: maxWidth)
+                // Najwyżej 2 klatki bez potwierdzenia — opóźnienie sieci nie zjada klatek na sekundę.
+                while inFlight >= Self.framesInFlight {
+                    guard await iterator.next() != nil else { return }
+                    inFlight -= 1
                 }
-                try await channel.send(["t": "frame", "w": current.width, "h": current.height])
-                try await channel.send(chunk: current.jpeg)
-                guard await iterator.next() != nil else { return }
-                let wait = 1 / Self.maxFramesPerSecond - Date().timeIntervalSince(started)
+                let started = Date()
+                let current = settings.value
+                let frame: ScreenFrame
+                if let pending_ = pending {
+                    frame = pending_
+                    pending = nil
+                } else {
+                    frame = try await source.capture(current)
+                }
+                try await channel.send(["t": "frame", "w": frame.width, "h": frame.height])
+                try await channel.send(chunk: frame.jpeg)
+                inFlight += 1
+                let wait = 1 / Double(current.fps) - Date().timeIntervalSince(started)
                 if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
             }
         }
@@ -65,6 +77,8 @@ extension FerryNode {
                 ackContinuation.yield()
             case "input":
                 if control, let event = InputEvent(json: message) { access.sink?.apply(event, from: peer) }
+            case "screen-config":
+                settings.value = ScreenSettings(json: message, base: settings.value)
             case "bye":
                 return
             default:
@@ -105,14 +119,18 @@ extension FerryNode {
     }
 
     /// Podgląd ekranu drugiego komputera (opcjonalnie ze sterowaniem).
-    func openScreen(of peer: PairedPeer, host: String, port: UInt16, maxWidth: Int = 1600, control: Bool) async throws -> RemoteScreen {
+    func openScreen(of peer: PairedPeer, host: String, port: UInt16, settings: ScreenSettings = ScreenSettings(),
+                    control: Bool) async throws -> RemoteScreen {
         let session = try await openSession(to: peer, host: host, port: port)
         guard session.has(Caps.screen) else {
             session.channel.close()
             throw FerryError.remote(code: "unsupported", message: nil)
         }
         session.channel.channel.setTimeout(15)
-        try await session.channel.send(["t": "screen-start", "maxWidth": maxWidth, "control": control])
+        var start = settings.clamped.json
+        start["t"] = "screen-start"
+        start["control"] = control
+        try await session.channel.send(start)
         let reply: [String: Any]
         do {
             reply = try await session.channel.expect("ok")
@@ -121,7 +139,8 @@ extension FerryNode {
             throw error
         }
         return RemoteScreen(channel: session.channel, control: reply["control"] as? Bool ?? false,
-                            width: reply["w"] as? Int ?? 0, height: reply["h"] as? Int ?? 0)
+                            width: reply["w"] as? Int ?? 0, height: reply["h"] as? Int ?? 0,
+                            canConfigure: session.has(Caps.screenConfig))
     }
 
     /// Wspólna mysz: kursor wjeżdża na ekran drugiego komputera.
@@ -150,11 +169,23 @@ final class RemoteScreen: @unchecked Sendable {
     let width: Int
     let height: Int
 
-    init(channel: SecureChannel, control: Bool, width: Int, height: Int) {
+    /// Druga strona przyjmuje zmianę ustawień w trakcie (inaczej trzeba połączyć się ponownie).
+    let canConfigure: Bool
+
+    init(channel: SecureChannel, control: Bool, width: Int, height: Int, canConfigure: Bool = false) {
         self.channel = channel
         self.control = control
         self.width = width
         self.height = height
+        self.canConfigure = canConfigure
+    }
+
+    /// Nowa rozdzielczość / FPS / jakość bez ponownego łączenia.
+    func configure(_ settings: ScreenSettings) async {
+        guard canConfigure else { return }
+        var message = settings.clamped.json
+        message["t"] = "screen-config"
+        try? await channel.send(message)
     }
 
     /// Odbiera klatki aż do zamknięcia; po każdej potwierdza (`ack`), więc szybkość dopasowuje się do sieci.
@@ -211,3 +242,19 @@ final class SharedInput: @unchecked Sendable {
         }
     }
 }
+
+/// Ustawienia zmieniane w trakcie przez klienta, czytane przez wątek wysyłający klatki.
+final class SettingsBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: ScreenSettings
+
+    init(_ value: ScreenSettings) {
+        current = value
+    }
+
+    var value: ScreenSettings {
+        get { lock.lock(); defer { lock.unlock() }; return current }
+        set { lock.lock(); current = newValue; lock.unlock() }
+    }
+}
+

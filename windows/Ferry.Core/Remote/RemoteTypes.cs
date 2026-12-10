@@ -64,10 +64,32 @@ public static class ScreenEdges
 /// <summary>Klatka ekranu w JPEG.</summary>
 public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height);
 
+/// <summary>Ustawienia podglądu: szerokość, klatki na sekundę i jakość JPEG (PROTOCOL 6.4).</summary>
+public sealed record ScreenSettings(int MaxWidth = 1920, int Fps = 30, double Quality = 0.6)
+{
+    /// <summary>Dla starszych klientów (1.1.0 nie wysyłały fps ani jakości).</summary>
+    public static readonly ScreenSettings Legacy = new(1600, 15, 0.6);
+
+    public ScreenSettings Clamped => new(Math.Clamp(MaxWidth, 320, 3840), Math.Clamp(Fps, 1, 60), Math.Clamp(Quality, 0.2, 0.95));
+
+    public void WriteTo(JsonObject json)
+    {
+        json["maxWidth"] = MaxWidth;
+        json["fps"] = Fps;
+        json["quality"] = Quality;
+    }
+
+    /// <summary>Pola z wiadomości; brakujące — z <paramref name="baseSettings"/>.</summary>
+    public static ScreenSettings From(JsonObject json, ScreenSettings baseSettings) => new ScreenSettings(
+        FerryNode.Double(json, "maxWidth") is { } w ? (int)w : baseSettings.MaxWidth,
+        FerryNode.Double(json, "fps") is { } f ? (int)f : baseSettings.Fps,
+        FerryNode.Double(json, "quality") ?? baseSettings.Quality).Clamped;
+}
+
 /// <summary>Źródło klatek (Windows: kopia ekranu; testy: obrazek testowy).</summary>
 public interface IScreenSource
 {
-    Task<ScreenFrame> CaptureAsync(int maxWidth);
+    Task<ScreenFrame> CaptureAsync(ScreenSettings settings);
 }
 
 /// <summary>Wykonuje zdarzenia z drugiego komputera (Windows: SendInput).</summary>

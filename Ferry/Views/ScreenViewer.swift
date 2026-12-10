@@ -6,8 +6,19 @@ import SwiftUI
 enum ScreenViewerWindow {
     private static var windows: [NSWindow] = []
 
+    /// Ostatnio wybrane ustawienia podglądu (zapamiętywane).
+    static var savedSettings: ScreenSettings {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: "screenSettings"),
+                  let settings = try? JSONDecoder().decode(ScreenSettings.self, from: data) else { return ScreenSettings() }
+            return settings.clamped
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "screenSettings") }
+    }
+
     static func show(_ screen: RemoteScreen, title: String) {
         let view = ScreenView(screen: screen)
+        let controls = ScreenControls(screen: screen)
         let aspect = screen.height > 0 ? Double(screen.width) / Double(screen.height) : 16 / 9
         let width = min(1280, (NSScreen.main?.visibleFrame.width ?? 1440) * 0.8)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: width / aspect),
@@ -15,6 +26,10 @@ enum ScreenViewerWindow {
         window.title = screen.control ? String(localized: "\(title) — sterowanie") : String(localized: "\(title) — podgląd")
         window.contentAspectRatio = NSSize(width: aspect, height: 1)
         window.contentView = view
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = controls
+        accessory.layoutAttribute = .trailing
+        window.addTitlebarAccessoryViewController(accessory)
         window.isReleasedWhenClosed = false
         window.center()
         window.makeFirstResponder(view)
@@ -31,7 +46,10 @@ enum ScreenViewerWindow {
         Task {
             try? await screen.receiveFrames { frame in
                 let image = NSImage(data: frame.jpeg)
-                await MainActor.run { view.image = image }
+                await MainActor.run {
+                    view.image = image
+                    controls.frameArrived(width: frame.width, height: frame.height)
+                }
             }
             await MainActor.run {
                 view.disconnected = true
@@ -132,3 +150,72 @@ final class ScreenView: NSView {
         return true
     }
 }
+
+/// Rozdzielczość, klatki na sekundę i jakość podglądu + licznik rzeczywistych FPS (pasek tytułu okna).
+@MainActor
+final class ScreenControls: NSStackView {
+    private let screen: RemoteScreen
+    private let resolution = NSPopUpButton()
+    private let fps = NSPopUpButton()
+    private let quality = NSPopUpButton()
+    private let meter = NSTextField(labelWithString: "")
+    private var frames: [Date] = []
+    private var size = ""
+
+    static let widths: [(String, Int)] = [("720p", 1280), ("1080p", 1920), ("1440p", 2560), (String(localized: "Pełna"), 3840)]
+    static let rates = [10, 15, 30, 60]
+    static let qualities: [(String, Double)] = [(String(localized: "Niska"), 0.4), (String(localized: "Średnia"), 0.6), (String(localized: "Wysoka"), 0.8)]
+
+    init(screen: RemoteScreen) {
+        self.screen = screen
+        super.init(frame: NSRect(x: 0, y: 0, width: 420, height: 28))
+        orientation = .horizontal
+        spacing = 6
+        edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 8)
+        let saved = ScreenViewerWindow.savedSettings
+        for (title, _) in Self.widths { resolution.addItem(withTitle: title) }
+        for rate in Self.rates { fps.addItem(withTitle: String(localized: "\(rate) kl./s")) }
+        for (title, _) in Self.qualities { quality.addItem(withTitle: title) }
+        resolution.selectItem(at: Self.widths.firstIndex { $0.1 >= saved.maxWidth } ?? 1)
+        fps.selectItem(at: Self.rates.firstIndex { $0 >= saved.fps } ?? 2)
+        quality.selectItem(at: Self.qualities.firstIndex { $0.1 >= saved.quality - 0.01 } ?? 1)
+        for popup in [resolution, fps, quality] {
+            popup.controlSize = .small
+            popup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            popup.target = self
+            popup.action = #selector(changed)
+            popup.isEnabled = screen.canConfigure
+            if !screen.canConfigure { popup.toolTip = String(localized: "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.") }
+        }
+        resolution.toolTip = resolution.toolTip ?? String(localized: "Rozdzielczość")
+        fps.toolTip = fps.toolTip ?? String(localized: "Klatki na sekundę")
+        quality.toolTip = quality.toolTip ?? String(localized: "Jakość obrazu")
+        meter.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        meter.textColor = .secondaryLabelColor
+        for view in [meter, resolution, fps, quality] { addArrangedSubview(view) }
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    var settings: ScreenSettings {
+        ScreenSettings(maxWidth: Self.widths[max(resolution.indexOfSelectedItem, 0)].1, fps: Self.rates[max(fps.indexOfSelectedItem, 0)],
+                       quality: Self.qualities[max(quality.indexOfSelectedItem, 0)].1)
+    }
+
+    @objc private func changed() {
+        let settings = settings
+        ScreenViewerWindow.savedSettings = settings
+        let screen = screen
+        Task { await screen.configure(settings) }
+    }
+
+    /// Licznik: klatki z ostatniej sekundy i rozmiar obrazu.
+    func frameArrived(width: Int, height: Int) {
+        let now = Date()
+        frames.append(now)
+        frames.removeAll { now.timeIntervalSince($0) > 1 }
+        size = "\(width)×\(height)"
+        meter.stringValue = "\(frames.count) kl./s · \(size)"
+    }
+}
+

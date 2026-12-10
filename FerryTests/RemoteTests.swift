@@ -6,7 +6,13 @@ final class FakeSource: ScreenSource, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var count = 0
 
-    func capture(maxWidth: Int) async throws -> ScreenFrame {
+    private(set) var lastSettings: ScreenSettings?
+
+    func capture(_ settings: ScreenSettings) async throws -> ScreenFrame {
+        lock.lock()
+        lastSettings = settings
+        lock.unlock()
+        let maxWidth = settings.maxWidth
         lock.lock()
         count += 1
         let n = count
@@ -89,7 +95,7 @@ final class RemoteTests: XCTestCase {
     @MainActor
     func testViewAndControl() async throws {
         let peerB = try await makeNodes()
-        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, maxWidth: 640, control: true)
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, settings: ScreenSettings(maxWidth: 640, fps: 30, quality: 0.5), control: true)
         XCTAssertTrue(screen.control)
         XCTAssertEqual(screen.width, 640)
         let frames = FrameCounter()
@@ -107,6 +113,36 @@ final class RemoteTests: XCTestCase {
         receiving.cancel()
         for _ in 0..<100 where delegateB.sessions.count < 2 { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(delegateB.sessions.last.map { $0.1 }, false, "Wskaźnik gaśnie po zamknięciu")
+    }
+
+    @MainActor
+    func testSettingsFpsAndLiveConfig() async throws {
+        let peerB = try await makeNodes()
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port,
+                                            settings: ScreenSettings(maxWidth: 1280, fps: 30, quality: 0.8), control: false)
+        XCTAssertTrue(screen.canConfigure)
+        XCTAssertEqual(source.lastSettings, ScreenSettings(maxWidth: 1280, fps: 30, quality: 0.8))
+        let frames = FrameCounter()
+        let receiving = Task { try await screen.receiveFrames { await frames.add($0) } }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let perSecond = await frames.count
+        XCTAssertGreaterThan(perSecond, 20, "30 kl./s zamiast dawnych 15")
+        await screen.configure(ScreenSettings(maxWidth: 640, fps: 5, quality: 0.3))
+        for _ in 0..<100 where source.lastSettings?.maxWidth != 640 { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(source.lastSettings, ScreenSettings(maxWidth: 640, fps: 5, quality: 0.3))
+        let before = await frames.count
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let slow = await frames.count - before
+        XCTAssertLessThanOrEqual(slow, 7, "Po zmianie na 5 kl./s")
+        screen.close()
+        receiving.cancel()
+    }
+
+    func testSettingsClampAndLegacyDefaults() {
+        XCTAssertEqual(ScreenSettings(json: ["maxWidth": 99999, "fps": 500, "quality": 2], base: .legacy),
+                       ScreenSettings(maxWidth: 3840, fps: 60, quality: 0.95))
+        XCTAssertEqual(ScreenSettings(json: ["maxWidth": 800], base: .legacy), ScreenSettings(maxWidth: 800, fps: 15, quality: 0.6),
+                       "Starsza wersja bez fps i jakości — jak dawniej")
     }
 
     @MainActor

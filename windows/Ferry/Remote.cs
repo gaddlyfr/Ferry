@@ -80,42 +80,67 @@ internal static class Win32
     public static Drawing.Rectangle Desktop => Forms.SystemInformation.VirtualScreen;
 }
 
-/// <summary>Klatki głównego ekranu (kopia GDI z kursorem).</summary>
+/// <summary>Klatki głównego ekranu: kopia GDI od razu w docelowym rozmiarze (StretchBlt z wygładzaniem) + kursor.</summary>
 public sealed class ScreenCapturer : IScreenSource
 {
     private static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+    private const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000, HALFTONE = 4;
 
-    public Task<ScreenFrame> CaptureAsync(int maxWidth) => Task.Run(() =>
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+    [DllImport("gdi32.dll")] private static extern bool StretchBlt(IntPtr dest, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, int rop);
+    [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr hdc, int mode);
+    [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr previous);
+
+    private Drawing.Bitmap? _bitmap; // ten sam bufor dla kolejnych klatek
+    private readonly object _lock = new();
+
+    public Task<ScreenFrame> CaptureAsync(ScreenSettings settings) => Task.Run(() =>
     {
-        var bounds = Forms.Screen.PrimaryScreen!.Bounds;
-        using var full = new Drawing.Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
-        using (var g = Drawing.Graphics.FromImage(full))
+        lock (_lock)
         {
-            g.CopyFromScreen(bounds.Location, Drawing.Point.Empty, bounds.Size);
-            var cursor = new Win32.CURSORINFO { cbSize = Marshal.SizeOf<Win32.CURSORINFO>() };
-            if (Win32.GetCursorInfo(ref cursor) && (cursor.flags & Win32.CURSOR_SHOWING) != 0)
+            var bounds = Forms.Screen.PrimaryScreen!.Bounds;
+            int width = Math.Min(settings.MaxWidth, bounds.Width), height = (int)Math.Round(bounds.Height * (double)width / bounds.Width);
+            if (_bitmap == null || _bitmap.Width != width || _bitmap.Height != height)
             {
-                var hdc = g.GetHdc();
-                Win32.DrawIconEx(hdc, cursor.ptScreenPos.X - bounds.X, cursor.ptScreenPos.Y - bounds.Y, cursor.hCursor, 0, 0, 0, IntPtr.Zero, Win32.DI_NORMAL);
-                g.ReleaseHdc(hdc);
+                _bitmap?.Dispose();
+                _bitmap = new Drawing.Bitmap(width, height, PixelFormat.Format24bppRgb);
             }
+            using (var g = Drawing.Graphics.FromImage(_bitmap))
+            {
+                var dest = g.GetHdc();
+                var screen = GetDC(IntPtr.Zero);
+                try
+                {
+                    SetStretchBltMode(dest, HALFTONE);
+                    SetBrushOrgEx(dest, 0, 0, IntPtr.Zero);
+                    StretchBlt(dest, 0, 0, width, height, screen, bounds.X, bounds.Y, bounds.Width, bounds.Height, SRCCOPY | CAPTUREBLT);
+                    var cursor = new Win32.CURSORINFO { cbSize = Marshal.SizeOf<Win32.CURSORINFO>() };
+                    if (Win32.GetCursorInfo(ref cursor) && (cursor.flags & Win32.CURSOR_SHOWING) != 0)
+                    {
+                        double scale = (double)width / bounds.Width;
+                        int size = Math.Max(12, (int)(32 * Math.Max(scale, 0.5)));
+                        Win32.DrawIconEx(dest, (int)((cursor.ptScreenPos.X - bounds.X) * scale), (int)((cursor.ptScreenPos.Y - bounds.Y) * scale),
+                            cursor.hCursor, size, size, 0, IntPtr.Zero, Win32.DI_NORMAL);
+                    }
+                }
+                finally
+                {
+                    ReleaseDC(IntPtr.Zero, screen);
+                    g.ReleaseHdc(dest);
+                }
+            }
+            // Za duża klatka (> 1 MiB) — niższa jakość.
+            foreach (var quality in new[] { settings.Quality, settings.Quality * 0.7, 0.3 })
+            {
+                using var output = new MemoryStream();
+                using var parameters = new EncoderParameters(1);
+                parameters.Param[0] = new EncoderParameter(Encoder.Quality, (long)Math.Round(quality * 100));
+                _bitmap.Save(output, Jpeg, parameters);
+                if (output.Length < 1_000_000) return new ScreenFrame(output.ToArray(), width, height);
+            }
+            throw new FerryException(FerryError.Remote, "too-big");
         }
-        int width = Math.Min(maxWidth, bounds.Width), height = (int)Math.Round(bounds.Height * (double)width / bounds.Width);
-        using var scaled = new Drawing.Bitmap(width, height, PixelFormat.Format24bppRgb);
-        using (var g = Drawing.Graphics.FromImage(scaled))
-        {
-            g.InterpolationMode = Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-            g.DrawImage(full, 0, 0, width, height);
-        }
-        foreach (var quality in new long[] { 60, 45, 30 })
-        {
-            using var output = new MemoryStream();
-            using var parameters = new EncoderParameters(1);
-            parameters.Param[0] = new EncoderParameter(Encoder.Quality, quality);
-            scaled.Save(output, Jpeg, parameters);
-            if (output.Length < 1_000_000) return new ScreenFrame(output.ToArray(), width, height);
-        }
-        throw new FerryException(FerryError.Remote, "too-big");
     });
 }
 
