@@ -12,6 +12,9 @@ final class FakeSource: ScreenSource, @unchecked Sendable {
     private let encoder = H264Encoder()
 
     var supportsH264: Bool { h264Enabled }
+    var fakeDisplays: [DisplayInfo] = [DisplayInfo(id: 0, name: "Główny", width: 1920, height: 1080, main: true),
+                                       DisplayInfo(id: 1, name: "Boczny", width: 1080, height: 1920, main: false)]
+    var displays: [DisplayInfo] { fakeDisplays }
 
     func requestKeyframe() {
         lock.lock()
@@ -161,6 +164,41 @@ final class RemoteTests: XCTestCase {
         XCTAssertLessThanOrEqual(slow, 7, "Po zmianie na 5 kl./s")
         screen.close()
         receiving.cancel()
+    }
+
+    @MainActor
+    func testDisplayChoiceAndSwitchBackToMain() async throws {
+        let peerB = try await makeNodes()
+        let list = try await a.displays(of: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(list, source.fakeDisplays)
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port,
+                                            settings: ScreenSettings(maxWidth: 1280, fps: 30, quality: 0.8, display: 1), codec: .jpeg, control: false)
+        XCTAssertEqual(screen.displays.count, 2)
+        XCTAssertEqual(screen.display, 1)
+        XCTAssertEqual(source.lastSettings?.display, 1)
+        let receiving = Task { try await screen.receiveFrames { _ in } }
+        // Powrót na ekran 0 — pole musi dojść, inaczej zostaje poprzedni ekran.
+        await screen.configure(ScreenSettings(maxWidth: 1280, fps: 30, quality: 0.8, display: 0))
+        for _ in 0..<100 where source.lastSettings?.display != 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(source.lastSettings?.display, 0)
+        screen.close()
+        receiving.cancel()
+
+        // Zapamiętany ekran zniknął → główny.
+        let gone = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port,
+                                          settings: ScreenSettings(display: 5), codec: .jpeg, control: false)
+        XCTAssertEqual(gone.display, 0)
+        gone.close()
+        let decoded = try JSONDecoder().decode(ScreenSettings.self, from: Data(#"{"maxWidth":1280,"fps":15,"quality":0.5}"#.utf8))
+        XCTAssertEqual(decoded, ScreenSettings(maxWidth: 1280, fps: 15, quality: 0.5, display: 0), "Ustawienia sprzed 1.4")
+    }
+
+    func testMacDisplaysStartWithMain() {
+        let list = MacDisplays.list()
+        XCTAssertFalse(list.isEmpty)
+        XCTAssertEqual(list.first?.info.id, 0)
+        XCTAssertEqual(list.first?.info.main, true)
+        XCTAssertEqual(list.first?.displayID, CGMainDisplayID())
     }
 
     func testSettingsClampAndLegacyDefaults() {

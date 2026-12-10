@@ -115,30 +115,65 @@ struct ScreenSettings: Equatable, Sendable, Codable {
     var maxWidth: Int = 1920
     var fps: Int = 30
     var quality: Double = 0.6
+    /// Ekran drugiego komputera (PROTOCOL 7.3): 0 = główny.
+    var display: Int = 0
 
     /// Wartości w dozwolonych granicach.
     var clamped: ScreenSettings {
-        ScreenSettings(maxWidth: min(max(maxWidth, 320), 3840), fps: min(max(fps, 1), 60), quality: min(max(quality, 0.2), 0.95))
+        ScreenSettings(maxWidth: min(max(maxWidth, 320), 3840), fps: min(max(fps, 1), 60), quality: min(max(quality, 0.2), 0.95),
+                       display: min(max(display, 0), 15))
     }
 
-    var json: [String: Any] { ["maxWidth": maxWidth, "fps": fps, "quality": quality] }
+    /// `display` zawsze — `screen-config` uzupełnia brakujące pola poprzednimi wartościami (powrót na ekran 0 musi dojść).
+    var json: [String: Any] { ["maxWidth": maxWidth, "fps": fps, "quality": quality, "display": display] }
 
-    /// Pola z wiadomości; brakujące — z `base` (stare wersje nie wysyłają fps i jakości).
+    /// Pola z wiadomości; brakujące — z `base` (stare wersje nie wysyłają fps, jakości ani ekranu).
     init(json: [String: Any], base: ScreenSettings) {
         maxWidth = (json["maxWidth"] as? NSNumber)?.intValue ?? base.maxWidth
         fps = (json["fps"] as? NSNumber)?.intValue ?? base.fps
         quality = (json["quality"] as? NSNumber)?.doubleValue ?? base.quality
+        display = (json["display"] as? NSNumber)?.intValue ?? base.display
         self = clamped
     }
 
-    init(maxWidth: Int = 1920, fps: Int = 30, quality: Double = 0.6) {
+    init(maxWidth: Int = 1920, fps: Int = 30, quality: Double = 0.6, display: Int = 0) {
         self.maxWidth = maxWidth
         self.fps = fps
         self.quality = quality
+        self.display = display
+    }
+
+    /// Zapisane ustawienia sprzed 1.4 nie mają `display`.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        maxWidth = try container.decodeIfPresent(Int.self, forKey: .maxWidth) ?? 1920
+        fps = try container.decodeIfPresent(Int.self, forKey: .fps) ?? 30
+        quality = try container.decodeIfPresent(Double.self, forKey: .quality) ?? 0.6
+        display = try container.decodeIfPresent(Int.self, forKey: .display) ?? 0
     }
 
     /// Domyślne dla starych klientów (1.1.0 nie wysyłały fps ani jakości).
     static let legacy = ScreenSettings(maxWidth: 1600, fps: 15, quality: 0.6)
+}
+
+/// Ekran do wyboru w podglądzie (PROTOCOL 7.3). `id` = numer w `ScreenSettings.display`.
+struct DisplayInfo: Equatable, Sendable, Identifiable {
+    var id: Int
+    var name: String
+    var width: Int
+    var height: Int
+    var main: Bool
+
+    var json: [String: Any] { ["id": id, "name": name, "w": width, "h": height, "main": main] }
+
+    static func parseList(_ json: [String: Any]) -> [DisplayInfo] {
+        (json["list"] as? [[String: Any]] ?? []).compactMap { item in
+            guard let id = (item["id"] as? NSNumber)?.intValue, (0...15).contains(id) else { return nil }
+            return DisplayInfo(id: id, name: String((item["name"] as? String ?? String(localized: "Ekran \(id + 1)")).prefix(64)),
+                               width: max(0, (item["w"] as? NSNumber)?.intValue ?? 0), height: max(0, (item["h"] as? NSNumber)?.intValue ?? 0),
+                               main: item["main"] as? Bool ?? false)
+        }
+    }
 }
 
 /// Źródło klatek (na Macu: ScreenCaptureKit; w testach: obrazek testowy).
@@ -150,12 +185,15 @@ protocol ScreenSource: Sendable {
     var supportsH264: Bool { get }
     /// Następna klatka H.264 ma być kluczowa (nowy oglądający, błąd dekodowania, zapchana kolejka).
     func requestKeyframe()
+    /// Ekrany do wyboru (PROTOCOL 7.3); pusta lista = tylko główny.
+    var displays: [DisplayInfo] { get }
 }
 
 extension ScreenSource {
     func stop() {}
     var supportsH264: Bool { false }
     func requestKeyframe() {}
+    var displays: [DisplayInfo] { [] }
     func capture(_ settings: ScreenSettings) async throws -> ScreenFrame { try await capture(settings, codec: .jpeg) }
 }
 

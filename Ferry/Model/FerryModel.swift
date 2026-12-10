@@ -269,6 +269,7 @@ final class FerryModel {
         RunLoop.main.add(syncTimer, forMode: .common)
         self.syncTimer = syncTimer
         injector.swapCommandControl = { [weak self] in MainActor.assumeIsolated { self?.swapCommandControl ?? true } }
+        injector.viewBounds = { [capturer] in capturer.currentBounds }
         sharedMouse.node = node
         sharedMouse.target = { [weak self] in self?.sharedTarget }
         sharedMouse.onChange = { [weak self] name in self?.sharedActive = name }

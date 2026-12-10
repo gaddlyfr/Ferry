@@ -22,7 +22,8 @@ enum Caps {
     // 1.4 (PROTOCOL 7)
     static let status = "status"
     static let clipGet = "clip-get"
-    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet]
+    static let displays = "displays"
+    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).

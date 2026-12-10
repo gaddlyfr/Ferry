@@ -22,12 +22,64 @@ enum RemotePermissions {
     }
 }
 
-/// Klatki głównego ekranu: ciągły strumień ScreenCaptureKit (wymaga zgody „Nagrywanie ekranu”).
+/// Ekrany tego Maca w kolejności protokołu (PROTOCOL 7.3): id 0 = główny, pozostałe od lewej.
+enum MacDisplays {
+    struct Entry {
+        let info: DisplayInfo
+        let displayID: CGDirectDisplayID
+        /// Współrzędne globalne z lewego górnego rogu ekranu głównego (jak CGEvent).
+        let bounds: CGRect
+    }
+
+    static func list() -> [Entry] {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
+        let main = CGMainDisplayID()
+        // Lustrzane kopie pomijamy (ten sam obraz).
+        let ordered = ids.prefix(Int(count)).filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay }.sorted { a, b in
+            if (a == main) != (b == main) { return a == main }
+            let fa = CGDisplayBounds(a), fb = CGDisplayBounds(b)
+            return fa.minX != fb.minX ? fa.minX < fb.minX : fa.minY < fb.minY
+        }
+        let names = Dictionary(NSScreen.screens.compactMap { screen -> (CGDirectDisplayID, String)? in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+            return (CGDirectDisplayID(number.uint32Value), screen.localizedName)
+        }, uniquingKeysWith: { first, _ in first })
+        return ordered.prefix(16).enumerated().map { index, id in
+            let mode = CGDisplayCopyDisplayMode(id)
+            let bounds = CGDisplayBounds(id)
+            let name = names[id].flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Ekran \(index + 1)")
+            return Entry(info: DisplayInfo(id: index, name: String(name.prefix(64)), width: mode?.pixelWidth ?? Int(bounds.width),
+                                           height: mode?.pixelHeight ?? Int(bounds.height), main: id == main),
+                         displayID: id, bounds: bounds)
+        }
+    }
+
+    /// Ekran o danym id; nieznany → główny.
+    static func entry(_ id: Int) -> Entry? {
+        let all = list()
+        return all.first { $0.info.id == id } ?? all.first
+    }
+}
+
+/// Klatki wybranego ekranu: ciągły strumień ScreenCaptureKit (wymaga zgody „Nagrywanie ekranu”).
 /// Strumień podaje klatkę tylko przy zmianie obrazu — przy nieruchomym ekranie wysyłamy ostatnią rzadziej.
 final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked Sendable {
     private let lock = NSLock()
     private var stream: SCStream?
-    private var streamSize: (width: Int, fps: Int)?
+    private var streamSize: (width: Int, fps: Int, display: CGDirectDisplayID)?
+    /// Obszar ekranu z podglądu — do przeliczania współrzędnych myszy (`move`).
+    private var bounds = CGDisplayBounds(CGMainDisplayID())
+
+    var displays: [DisplayInfo] { MacDisplays.list().map(\.info) }
+
+    var currentBounds: CGRect {
+        lock.lock()
+        defer { lock.unlock() }
+        return bounds
+    }
     private var latest: CVPixelBuffer?
     private var sequence = 0
     private var delivered = 0
@@ -121,19 +173,37 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
         return latest
     }
 
-    /// Uruchamia strumień albo zmienia jego rozmiar / częstotliwość.
+    /// Uruchamia strumień albo zmienia jego rozmiar / częstotliwość; inny ekran = nowy strumień.
     private func ensureStream(_ settings: ScreenSettings) async throws {
+        let chosen = MacDisplays.entry(settings.display)
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
+        let wantedID = chosen?.displayID ?? CGMainDisplayID()
+        guard let display = content.displays.first(where: { $0.displayID == wantedID })
+            ?? content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
             throw FerryError.remote(code: "io", message: String(localized: "Brak ekranu do udostępnienia."))
         }
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let screen = NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display.displayID
+        }
+        let scale = screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let width = min(settings.maxWidth, Int(Double(display.width) * scale))
         lock.lock()
         let current = streamSize
-        let running = stream
+        var running = stream
+        bounds = CGDisplayBounds(display.displayID)
         lock.unlock()
-        if let current, current.width == width, current.fps == settings.fps, running != nil { return }
+        if let current, current.width == width, current.fps == settings.fps, current.display == display.displayID, running != nil { return }
+        if let current, current.display != display.displayID, let old = running {
+            // Inny ekran: zatrzymujemy stary strumień, nowy zacznie od świeżej klatki (H.264 — kluczowej).
+            lock.lock()
+            stream = nil
+            latest = nil
+            lastFrame = nil
+            lock.unlock()
+            try? await old.stopCapture()
+            running = nil
+            requestKeyframe()
+        }
         let config = SCStreamConfiguration()
         config.width = width
         config.height = Int((Double(display.height) / Double(display.width) * Double(width)).rounded())
@@ -152,7 +222,7 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
             lock.unlock()
         }
         lock.lock()
-        streamSize = (width, settings.fps)
+        streamSize = (width, settings.fps, display.displayID)
         lock.unlock()
     }
 
@@ -191,6 +261,8 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
 final class InputInjector: InputSink, @unchecked Sendable {
     /// Zamiana Ctrl ↔ ⌘, gdy steruje komputer z Windows.
     var swapCommandControl: () -> Bool = { true }
+    /// Ekran oglądany w podglądzie — współrzędne `move` są względem niego (PROTOCOL 7.3).
+    var viewBounds: () -> CGRect = { CGDisplayBounds(CGMainDisplayID()) }
 
     private let lock = NSLock()
     private var buttonsDown: Set<Int> = []
@@ -206,7 +278,7 @@ final class InputInjector: InputSink, @unchecked Sendable {
         defer { lock.unlock() }
         switch event {
         case let .move(x, y):
-            let bounds = screen
+            let bounds = viewBounds()
             moveTo(CGPoint(x: bounds.minX + x * bounds.width, y: bounds.minY + y * bounds.height))
         case let .relative(dx, dy):
             relative(dx: dx, dy: dy)

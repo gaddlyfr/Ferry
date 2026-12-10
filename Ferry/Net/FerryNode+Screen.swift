@@ -20,6 +20,16 @@ extension FerryNode {
         }
     }
 
+    /// Lista ekranów przed `screen-start` albo do układu wspólnej myszy (PROTOCOL 7.3); rozmowa trwa dalej.
+    func serveDisplays(_ type: String, session: Session, peer: PairedPeer) async throws -> Bool {
+        guard type == "displays" else { return false }
+        let access = await MainActor.run { delegate?.node(self, remoteAccessFor: peer) }
+        var list: [DisplayInfo] = []
+        if session.has(Caps.displays), let access, access.view || access.control, let source = access.source { list = source.displays }
+        try await session.channel.send(["t": "displays", "list": list.map(\.json)])
+        return true
+    }
+
     private func serveScreenSession(json: [String: Any], session: Session, peer: PairedPeer) async throws {
         let channel = session.channel
         let access = await MainActor.run { delegate?.node(self, remoteAccessFor: peer) }
@@ -166,13 +176,21 @@ extension FerryNode {
             throw FerryError.remote(code: "unsupported", message: nil)
         }
         session.channel.channel.setTimeout(15)
-        var start = settings.clamped.json
-        start["t"] = "screen-start"
-        start["control"] = control
-        if codec == .h264, session.has(Caps.h264) { start["codec"] = "h264" }
-        try await session.channel.send(start)
         let reply: [String: Any]
+        var displays: [DisplayInfo] = []
+        var wanted = settings.clamped
         do {
+            if session.has(Caps.displays) {
+                try await session.channel.send(["t": "displays"])
+                displays = DisplayInfo.parseList(try await session.channel.expect("displays"))
+            }
+            // Zapamiętany ekran mógł zniknąć (odłączony monitor) — wtedy główny.
+            if !displays.contains(where: { $0.id == wanted.display }) { wanted.display = 0 }
+            var start = wanted.json
+            start["t"] = "screen-start"
+            start["control"] = control
+            if codec == .h264, session.has(Caps.h264) { start["codec"] = "h264" }
+            try await session.channel.send(start)
             reply = try await session.channel.expect("ok")
         } catch {
             session.channel.close()
@@ -181,7 +199,20 @@ extension FerryNode {
         return RemoteScreen(channel: session.channel, control: reply["control"] as? Bool ?? false,
                             width: reply["w"] as? Int ?? 0, height: reply["h"] as? Int ?? 0,
                             canConfigure: session.has(Caps.screenConfig),
-                            codec: ScreenCodec(rawValue: reply["codec"] as? String ?? "") ?? .jpeg)
+                            codec: ScreenCodec(rawValue: reply["codec"] as? String ?? "") ?? .jpeg,
+                            displays: displays, display: wanted.display)
+    }
+
+    /// Ekrany drugiego komputera (do układu wspólnej myszy). Pusta lista = brak zgody albo starsza wersja.
+    func displays(of peer: PairedPeer, host: String, port: UInt16) async throws -> [DisplayInfo] {
+        let session = try await openSession(to: peer, host: host, port: port)
+        defer { session.channel.close() }
+        guard session.has(Caps.displays) else { return [] }
+        session.channel.channel.setTimeout(10)
+        try await session.channel.send(["t": "displays"])
+        let list = DisplayInfo.parseList(try await session.channel.expect("displays"))
+        try? await session.channel.send(["t": "bye"])
+        return list
     }
 
     /// Wspólna mysz: kursor wjeżdża na ekran drugiego komputera.
@@ -216,7 +247,14 @@ final class RemoteScreen: @unchecked Sendable {
     /// Kodek wybrany przez drugą stronę.
     let codec: ScreenCodec
 
-    init(channel: SecureChannel, control: Bool, width: Int, height: Int, canConfigure: Bool = false, codec: ScreenCodec = .jpeg) {
+    /// Ekrany drugiego komputera (PROTOCOL 7.3) i wybrany na starcie.
+    let displays: [DisplayInfo]
+    let display: Int
+
+    init(channel: SecureChannel, control: Bool, width: Int, height: Int, canConfigure: Bool = false, codec: ScreenCodec = .jpeg,
+         displays: [DisplayInfo] = [], display: Int = 0) {
+        self.displays = displays
+        self.display = display
         self.channel = channel
         self.control = control
         self.width = width
