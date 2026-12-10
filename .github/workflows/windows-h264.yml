@@ -1,0 +1,30 @@
+name: Windows H.264
+
+# Koder i dekoder Media Foundation na prawdziwym Windowsie (na Macu nie da się ich uruchomić).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["windows/Ferry/WindowsH264.cs", "windows/Ferry.H264Probe/**", "windows/Ferry.Core/Remote/**", ".github/workflows/windows-h264.yml"]
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Media Foundation
+        shell: pwsh
+        run: |
+          Get-Item C:\Windows\System32\mfplat.dll, C:\Windows\System32\msmpeg2vdec.dll, C:\Windows\System32\mfh264enc.dll -ErrorAction SilentlyContinue | Select-Object Name, Length
+          (Get-CimInstance Win32_OperatingSystem).Caption
+      - name: Test H.264
+        run: dotnet run -c Release --project windows/Ferry.H264Probe -- testvectors/screen-h264.bin windows-h264.bin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-h264
+          path: windows-h264.bin
+          if-no-files-found: ignore

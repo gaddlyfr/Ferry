@@ -61,8 +61,14 @@ public static class WindowsH264
                     if (frames.Count == 0) throw new InvalidOperationException("koder nie oddał żadnej klatki");
                     using var decoder = new MfH264Decoder();
                     int decoded = frames.Count(f => decoder.Decode(f) != null);
-                    for (int i = 0; i < 10 && decoded == 0; i++) decoded += decoder.Drain() != null ? 1 : 0;
-                    if (decoded == 0) throw new InvalidOperationException($"dekoder nie oddał obrazu ({frames.Count} klatek z kodera)");
+                    if (decoded == 0)
+                    {
+                        // Dekoder trzyma klatki mimo trybu niskiego opóźnienia — wtedy podgląd byłby opóźniony, więc to porażka.
+                        int held = decoder.Flush();
+                        throw new InvalidOperationException(held > 0
+                            ? $"dekoder oddaje obraz dopiero po opróżnieniu ({held} klatek)"
+                            : $"dekoder nie oddał obrazu ({frames.Count} klatek z kodera, typy NAL: {string.Join(",", H264.NalTypes(frames[0]).Take(6))})");
+                    }
                     _available = true;
                     Status = "dostępne";
                 }
@@ -77,10 +83,14 @@ public static class WindowsH264
         }
     }
 
+    /// <summary>Folder dziennika (aplikacja ustawia %APPDATA%\Ferry; null — bez dziennika).</summary>
+    public static string? LogFolder { get; set; }
+
     /// <summary>Dziennik w %APPDATA%\Ferry\ferry.log (do diagnozy na PC).</summary>
     public static void Log(string line)
     {
-        try { File.AppendAllText(Path.Combine(Settings.Folder, "ferry.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}"); }
+        if (LogFolder == null) return;
+        try { File.AppendAllText(Path.Combine(LogFolder, "ferry.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}"); }
         catch (Exception) { /* trudno */ }
     }
 
@@ -101,7 +111,11 @@ public static class WindowsH264
             new RegisterTypeInfo { GuidMajorType = MediaTypeGuids.Video, GuidSubtype = output });
         foreach (var activate in list)
         {
-            try { return activate.ActivateObject<IMFTransform>(); } catch (Exception) { /* następny */ }
+            IMFTransform transform;
+            try { transform = activate.ActivateObject<IMFTransform>(); } catch (Exception) { continue; }
+            // MF_LOW_LATENCY: bez tego dekoder Microsoftu trzyma do 16 klatek, zanim cokolwiek odda.
+            try { transform.Attributes.Set(LowLatency, 1u); } catch (Exception) { /* nie każdy MFT ma atrybuty */ }
+            return transform;
         }
         throw new InvalidOperationException("Brak kodeka H.264");
     }
@@ -370,6 +384,26 @@ public sealed class MfH264Decoder : IDisposable
             last = (width, height, bgra);
         }
         return last;
+    }
+
+    /// <summary>Opróżnienie dekodera (koniec strumienia); liczba oddanych klatek — tylko do diagnozy.</summary>
+    public int Flush()
+    {
+        try
+        {
+            _transform.ProcessMessage(TMessageType.MessageCommandDrain, UIntPtr.Zero);
+            int count = 0;
+            for (int i = 0; i < 32; i++)
+            {
+                if (Drain() is { }) count++;
+                else if (i > 2) break;
+            }
+            return count;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
     }
 
     /// <summary>Odbiór klatki, która utknęła w dekoderze (bez nowych danych).</summary>

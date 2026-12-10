@@ -44,6 +44,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        WindowsH264.LogFolder = Settings.Folder;
         var sendPaths = SendArgs(e.Args);
         var updated = e.Args.Contains("--updated");
         _mutex = new Mutex(true, MutexName, out bool isFirst);
