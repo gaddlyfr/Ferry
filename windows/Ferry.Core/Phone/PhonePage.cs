@@ -29,6 +29,8 @@ public static class PhonePage
           border-radius: 16px; background: rgba(139,92,246,.06); text-align: center; cursor: pointer; }
   .pick b { font-size: 17px; }
   .pick span { color: var(--dim); font-size: 13px; }
+  .pick .btn { color: #fff; font-size: 16px; }
+  header > div:last-child { min-width: 0; }
   .btn { margin-top: 10px; background: linear-gradient(#9d74ff, #8b5cf6); color: #fff; border: 0; border-radius: 12px; padding: 12px 20px;
          font: inherit; font-weight: 600; }
   input[type=file] { display: none; }
