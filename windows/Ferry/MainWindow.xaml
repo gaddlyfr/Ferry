@@ -48,6 +48,12 @@
                 <StackPanel>
                     <TextBlock Text="{Binding StartError}" Foreground="#FFD60A" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
                                Visibility="{Binding HasStartError, Converter={StaticResource Show}}"/>
+                    <TextBlock Foreground="#FFD60A" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Visibility="{Binding HasRemoteStatus, Converter={StaticResource Show}}">
+                        <Run FontFamily="{StaticResource Icons}" Text="&#xE7B3;"/> <Run Text="{Binding RemoteStatus, Mode=OneWay}"/>
+                    </TextBlock>
+                    <TextBlock Text="{Binding SharedStatus}" Foreground="{StaticResource AccentLight}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Visibility="{Binding HasSharedStatus, Converter={StaticResource Show}}"/>
 
                     <!-- Pliki z „Wyślij do”, gdy jest kilka komputerów -->
                     <Border Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="10"
@@ -98,6 +104,7 @@
                                                                VerticalAlignment="Center" Margin="0,0,4,0" Visibility="{Binding Busy, Converter={StaticResource Show}}"/>
                                                     <Button Style="{StaticResource IconButton}" Content="&#xE723;" ToolTip="Wyślij pliki…" Click="OnSendFiles"/>
                                                     <Button Style="{StaticResource IconButton}" Content="&#xE77F;" ToolTip="Wyślij schowek" Click="OnSendClipboard"/>
+                                                    <Button Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="Pokaż ekran i steruj" Click="OnScreen"/>
                                                     <Button Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="Więcej" Click="OnMore"/>
                                                 </StackPanel>
                                                 <Button Style="{StaticResource AccentButton}" Content="Sparuj" Padding="12,4" Click="OnPair"
@@ -132,6 +139,23 @@
                         <Button Grid.Column="1" Style="{StaticResource AccentButton}" Content="Paruj" Margin="8,0,0,0" Click="OnManualPair"/>
                     </Grid>
 
+                    <!-- Ferry Sync -->
+                    <Grid Margin="0,12,0,0" Visibility="{Binding HasSync, Converter={StaticResource Show}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="26"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE895;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource AccentLight}" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="{Binding SyncTitle}" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding SyncStatus}" FontSize="11" Foreground="{StaticResource TextDim}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Synchronizuj teraz" Click="OnSyncNow"/>
+                        <Button Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Otwórz folder Ferry Sync" Click="OnOpenSync"/>
+                    </Grid>
+
                     <!-- Przesyłanie -->
                     <StackPanel Margin="0,12,0,0" Visibility="{Binding HasTransfers, Converter={StaticResource Show}}">
                         <Grid Margin="0,0,0,6">
@@ -155,6 +179,8 @@
                                             <ProgressBar Height="4" Margin="0,4,0,0" Maximum="100" Value="{Binding Progress, Mode=OneWay}"
                                                          Foreground="{StaticResource Accent}" Background="{StaticResource Elevated}" BorderThickness="0"
                                                          Visibility="{Binding Running, Converter={StaticResource Show}}"/>
+                                            <TextBlock Text="{Binding SpeedText}" FontSize="11" Foreground="{StaticResource TextDim}"
+                                                       Visibility="{Binding Running, Converter={StaticResource Show}}"/>
                                             <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{StaticResource TextDim}"
                                                        Visibility="{Binding Finished, Converter={StaticResource Show}}"/>
                                             <TextBlock Text="{Binding Error}" FontSize="11" Foreground="{StaticResource Error}" TextWrapping="Wrap"
@@ -166,6 +192,48 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </StackPanel>
+                    <!-- Historia schowka -->
+                    <StackPanel Margin="0,12,0,0" Visibility="{Binding HasHistory, Converter={StaticResource Show}}">
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="Historia schowka" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold"/>
+                            <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnClearHistory">
+                                <TextBlock Text="Wyczyść" Foreground="{StaticResource AccentLight}" FontSize="11"/>
+                            </Button>
+                        </Grid>
+                        <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding History}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Click="OnHistoryItem" Cursor="Hand" ToolTip="Kliknij, żeby skopiować">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="row" Background="Transparent" CornerRadius="6" Padding="6,4">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="row" Property="Background" Value="{StaticResource Elevated}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Image Source="{Binding Thumbnail}" Width="28" Height="20" Stretch="UniformToFill" Margin="0,0,8,0"
+                                                       Visibility="{Binding IsImage, Converter={StaticResource Show}}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Preview}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Source}" FontSize="11" Foreground="{StaticResource TextDim}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

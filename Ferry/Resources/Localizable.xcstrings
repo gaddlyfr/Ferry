@@ -11,6 +11,46 @@
         }
       }
     },
+    "%@ ogląda ten ekran": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is viewing this screen"
+          }
+        }
+      }
+    },
+    "%@ steruje tym Makiem": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is controlling this Mac"
+          }
+        }
+      }
+    },
+    "%@ — podgląd": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — view"
+          }
+        }
+      }
+    },
+    "%@ — sterowanie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — control"
+          }
+        }
+      }
+    },
     "%lld plików": {
       "localizations": {
         "en": {
@@ -93,6 +133,16 @@
         }
       }
     },
+    "Brak ekranu do udostępnienia.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No screen to share."
+          }
+        }
+      }
+    },
     "Brak komputerów w sieci": {
       "localizations": {
         "en": {
@@ -153,6 +203,16 @@
         }
       }
     },
+    "Czekam na pierwszą synchronizację…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the first sync…"
+          }
+        }
+      }
+    },
     "Czekam na potwierdzenie na drugim komputerze…": {
       "localizations": {
         "en": {
@@ -193,6 +253,26 @@
         }
       }
     },
+    "Dostępność (do sterowania i wspólnej myszy)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accessibility (for control and shared mouse)"
+          }
+        }
+      }
+    },
+    "Drugi komputer jest poza siecią.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer is offline."
+          }
+        }
+      }
+    },
     "Drugi komputer jest zajęty innym parowaniem.": {
       "localizations": {
         "en": {
@@ -209,6 +289,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The other computer has an incompatible version of Ferry."
+          }
+        }
+      }
+    },
+    "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer has an older version of Ferry — update it."
           }
         }
       }
@@ -233,12 +323,32 @@
         }
       }
     },
+    "Drugi komputer nie pozwala na sterowanie.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer doesn't allow control."
+          }
+        }
+      }
+    },
     "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The other computer no longer knows this device — pair it again."
+          }
+        }
+      }
+    },
+    "Ekran i sterowanie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen and control"
           }
         }
       }
@@ -253,12 +363,62 @@
         }
       }
     },
+    "Ferry Sync · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry Sync · %@"
+          }
+        }
+      }
+    },
     "Folder Ferry": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Ferry folder"
+          }
+        }
+      }
+    },
+    "Folder synchronizowany": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced folder"
+          }
+        }
+      }
+    },
+    "Folder: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder: %@"
+          }
+        }
+      }
+    },
+    "Gdy ktoś ogląda ten ekran albo steruje, w menu Ferry widać ostrzeżenie i pojawia się powiadomienie.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When someone views or controls this screen, Ferry's menu shows a warning and you get a notification."
+          }
+        }
+      }
+    },
+    "Historia schowka": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard history"
           }
         }
       }
@@ -279,6 +439,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Install updates automatically"
+          }
+        }
+      }
+    },
+    "Kliknij, żeby skopiować": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to copy"
           }
         }
       }
@@ -313,12 +483,82 @@
         }
       }
     },
+    "Kursor wyjeżdża przez krawędź": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cursor leaves through the edge"
+          }
+        }
+      }
+    },
     "Masz najnowszą wersję (%@).": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "You have the latest version (%@)."
+          }
+        }
+      }
+    },
+    "Mniej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Less"
+          }
+        }
+      }
+    },
+    "Możesz to wyłączyć w ustawieniach Ferry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can turn this off in Ferry settings."
+          }
+        }
+      }
+    },
+    "Mysz i klawiatura sterują: %@ (⌃⌥⎋ — powrót)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mouse and keyboard control: %@ (⌃⌥⎋ to return)"
+          }
+        }
+      }
+    },
+    "Na drugim komputerze wybierz ten komputer do synchronizacji.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the other computer, choose this computer for syncing."
+          }
+        }
+      }
+    },
+    "Na drugim komputerze włącz „Pozwól oglądać ekran” w ustawieniach Ferry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the other computer, turn on “Allow viewing this screen” in Ferry settings."
+          }
+        }
+      }
+    },
+    "Nagrywanie ekranu (do podglądu)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen Recording (for viewing)"
           }
         }
       }
@@ -389,6 +629,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The new version downloads in the background and the app restarts for a second — no clicks needed. Checking only contacts GitHub's public API; the old version goes to the Trash."
+          }
+        }
+      }
+    },
+    "Obrazek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image"
           }
         }
       }
@@ -469,6 +719,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open"
+          }
+        }
+      }
+    },
+    "Otwórz folder Ferry Sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Ferry Sync folder"
           }
         }
       }
@@ -563,6 +823,16 @@
         }
       }
     },
+    "Pliku już nie ma.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file no longer exists."
+          }
+        }
+      }
+    },
     "Pobieranie…": {
       "localizations": {
         "en": {
@@ -613,6 +883,26 @@
         }
       }
     },
+    "Pokaż ekran (tylko podgląd)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show screen (view only)"
+          }
+        }
+      }
+    },
+    "Pokaż ekran i steruj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show screen and control"
+          }
+        }
+      }
+    },
     "Pokaż w Finderze": {
       "localizations": {
         "en": {
@@ -653,12 +943,52 @@
         }
       }
     },
+    "Pozwól sparowanym komputerom oglądać ten ekran": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow paired computers to view this screen"
+          }
+        }
+      }
+    },
+    "Pozwól sterować myszą i klawiaturą": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow control with mouse and keyboard"
+          }
+        }
+      }
+    },
     "Połącz po adresie IP…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Connect by IP address…"
+          }
+        }
+      }
+    },
+    "Połączenie przerwane — próba %lld…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection lost — attempt %lld…"
+          }
+        }
+      }
+    },
+    "Połączenie zakończone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection ended"
           }
         }
       }
@@ -673,6 +1003,26 @@
         }
       }
     },
+    "Połączony: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected: %@"
+          }
+        }
+      }
+    },
+    "Przesuń kursor za krawędź ekranu Maca — mysz i klawiatura zaczną sterować drugim komputerem. Powrót: wyjedź kursorem z powrotem albo ⌃⌥⎋. Drugi komputer musi pozwalać na sterowanie.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move the cursor past the edge of the Mac's screen — your mouse and keyboard will control the other computer. To return, move the cursor back or press ⌃⌥⎋. The other computer must allow control."
+          }
+        }
+      }
+    },
     "Przesyłanie": {
       "localizations": {
         "en": {
@@ -683,7 +1033,18 @@
         }
       }
     },
+    "Schowek nie zawiera tekstu ani obrazka.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard contains no text or image."
+          }
+        }
+      }
+    },
     "Schowek nie zawiera tekstu.": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -699,6 +1060,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clipboard contents from password managers are never sent. Everything goes directly between computers on your local network, encrypted (AES-256-GCM) — no cloud."
+          }
+        }
+      }
+    },
+    "Skrót ⌃⌥F wysyła pliki zaznaczone w Finderze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⌃⌥F sends the files selected in Finder"
           }
         }
       }
@@ -769,6 +1140,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Check that the other computer shows the same code. Different code = don't pair."
+          }
+        }
+      }
+    },
+    "Steruj komputerem": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control computer"
+          }
+        }
+      }
+    },
+    "Synchronizuj folder Ferry Sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync the Ferry Sync folder"
+          }
+        }
+      }
+    },
+    "Synchronizuj teraz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync now"
+          }
+        }
+      }
+    },
+    "Synchronizuj z": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync with"
+          }
+        }
+      }
+    },
+    "Synchronizuję…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing…"
           }
         }
       }
@@ -923,6 +1344,36 @@
         }
       }
     },
+    "Więcej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        }
+      }
+    },
+    "Wspólna mysz i klawiatura": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared mouse and keyboard"
+          }
+        }
+      }
+    },
+    "Wspólna mysz potrzebuje zgody „Dostępność” (Ustawienia systemowe → Prywatność i ochrona).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared mouse needs Accessibility permission (System Settings → Privacy & Security)."
+          }
+        }
+      }
+    },
     "Wspólny schowek": {
       "localizations": {
         "en": {
@@ -963,12 +1414,53 @@
         }
       }
     },
+    "Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending from Finder: drag files onto the Ferry menu bar icon, press ⌃⌥F, or right-click → Services → “Wyślij przez Ferry”."
+          }
+        }
+      }
+    },
     "Wysyłanie z Findera: zaznacz pliki → prawy przycisk → Usługi → „Wyślij przez Ferry”.": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Sending from Finder: select files → right-click → Services → “Wyślij przez Ferry”."
+          }
+        }
+      }
+    },
+    "Wyłącz synchronizację folderu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off folder sync"
+          }
+        }
+      }
+    },
+    "Wyłącz wspólną mysz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off shared mouse"
+          }
+        }
+      }
+    },
+    "Wyłączone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
           }
         }
       }
@@ -1063,6 +1555,16 @@
         }
       }
     },
+    "Zamieniaj Ctrl i ⌘ przy sterowaniu z Windows i na Windows": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swap Ctrl and ⌘ when controlling to or from Windows"
+          }
+        }
+      }
+    },
     "Zamknij": {
       "localizations": {
         "en": {
@@ -1089,6 +1591,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "Forget this device"
+          }
+        }
+      }
+    },
+    "Zawartość folderu Ferry Sync jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Na drugim komputerze wybierz ten komputer.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Ferry Sync folder has the same contents on both computers. Deleted files go to the Trash, and if both sides change a file at once, both versions are kept. Choose this computer on the other one too."
+          }
+        }
+      }
+    },
+    "Zezwól…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow…"
+          }
+        }
+      }
+    },
+    "Zsynchronizowano %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced %@"
+          }
+        }
+      }
+    },
+    "dolną": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bottom"
+          }
+        }
+      }
+    },
+    "górną": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "top"
+          }
+        }
+      }
+    },
+    "konflikty: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "conflicts: %lld"
+          }
+        }
+      }
+    },
+    "lewą": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "left"
+          }
+        }
+      }
+    },
+    "prawą": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "right"
+          }
+        }
+      }
+    },
+    "ten Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this Mac"
+          }
+        }
+      }
+    },
+    "zostało %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ left"
+          }
+        }
+      }
+    },
+    "Łączenie…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
           }
         }
       }

@@ -313,7 +313,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             if (at < 0) Devices.Insert(i, ordered[i]);
             else if (at != i) Devices.Move(at, i);
         }
-        Raise(nameof(NoDevices));
+        Raise(nameof(NoDevices), nameof(SyncTitle));
     }
 
     public List<DeviceVM> OnlinePaired => Devices.Where(d => d.Paired && d.Online).ToList();
@@ -536,6 +536,48 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     public event Action<string>? RemoteNotice;
     public event Action<bool>? HotkeyChanged;
 
+    public bool AllowScreenView
+    {
+        get => Settings.AllowScreenView;
+        set { Settings.AllowScreenView = value; Settings.Save(); Raise(nameof(AllowScreenView)); }
+    }
+
+    public bool AllowControl
+    {
+        get => Settings.AllowControl;
+        set { Settings.AllowControl = value; Settings.Save(); Raise(nameof(AllowControl)); }
+    }
+
+    public bool SwapCommandControl
+    {
+        get => Settings.SwapCommandControl;
+        set { Settings.SwapCommandControl = value; Settings.Save(); Raise(nameof(SwapCommandControl)); }
+    }
+
+    /// <summary>Wspólna mysz: komputer, którym sterujemy (null = wyłączone).</summary>
+    public string? KvmPeerId
+    {
+        get => Settings.KvmPeerId;
+        set
+        {
+            Settings.KvmPeerId = value;
+            Settings.Save();
+            UpdateSharedMouse();
+            if (value == null) SharedStatus = "";
+            Raise(nameof(KvmPeerId));
+        }
+    }
+
+    public string KvmEdge
+    {
+        get => Settings.KvmEdge;
+        set { Settings.KvmEdge = value; Settings.Save(); Raise(nameof(KvmEdge)); }
+    }
+
+    /// <summary>Wiersz „Ferry Sync · PC” w okienku.</summary>
+    public string SyncTitle => SyncPeerId is { } id ? $"Ferry Sync · {Devices.FirstOrDefault(d => d.Id == id)?.Name ?? "?"}" : "";
+    public bool HasSync => SyncPeerId != null;
+
     public bool SendHotkeyEnabled
     {
         get => Settings.SendHotkey;
@@ -636,7 +678,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             _syncSignature = null;
             SyncStatus = value == null ? "" : "Czekam na drugi komputer…";
             if (value != null) Directory.CreateDirectory(SyncFolder.Root);
-            Raise(nameof(SyncPeerId));
+            Raise(nameof(SyncPeerId), nameof(SyncTitle), nameof(HasSync));
         }
     }
 

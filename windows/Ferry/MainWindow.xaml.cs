@@ -50,6 +50,15 @@ public partial class MainWindow : Window
     private void OnClearTransfers(object sender, RoutedEventArgs e) => _model.ClearFinished();
     private void OnPair(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.Pair(d); }
     private void OnSendClipboard(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.SendClipboard(d); }
+    private void OnScreen(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.OpenScreen(d, control: true); }
+    private void OnSyncNow(object sender, RoutedEventArgs e) => _model.SyncNow();
+    private void OnOpenSync(object sender, RoutedEventArgs e) => _model.OpenSyncFolder();
+    private void OnClearHistory(object sender, RoutedEventArgs e) => _model.ClearHistory();
+
+    private void OnHistoryItem(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is ClipItemVM item) _model.CopyFromHistory(item);
+    }
 
     private void OnReveal(object sender, RoutedEventArgs e)
     {
@@ -94,9 +103,22 @@ public partial class MainWindow : Window
                 _keepOpen = false;
             }
         };
+        var view = new MenuItem { Header = "Pokaż ekran (tylko podgląd)" };
+        view.Click += (_, _) => _model.OpenScreen(device, control: false);
+        var control = new MenuItem { Header = "Pokaż ekran i steruj" };
+        control.Click += (_, _) => _model.OpenScreen(device, control: true);
+        var sync = new MenuItem { Header = _model.SyncPeerId == device.Id ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync" };
+        sync.Click += (_, _) => _model.SyncPeerId = _model.SyncPeerId == device.Id ? null : device.Id;
+        var shared = new MenuItem { Header = _model.KvmPeerId == device.Id ? "Wyłącz wspólną mysz" : "Wspólna mysz i klawiatura" };
+        shared.Click += (_, _) => _model.KvmPeerId = _model.KvmPeerId == device.Id ? null : device.Id;
         var forget = new MenuItem { Header = "Zapomnij to urządzenie" };
         forget.Click += (_, _) => _model.Forget(device);
         menu.Items.Add(folder);
+        menu.Items.Add(view);
+        menu.Items.Add(control);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(sync);
+        menu.Items.Add(shared);
         menu.Items.Add(new Separator());
         menu.Items.Add(forget);
         menu.PlacementTarget = button;

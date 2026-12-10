@@ -49,6 +49,48 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="Folder synchronizowany" Style="{StaticResource Heading}"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Synchronizuj z"/>
+                    <ComboBox x:Name="SyncCombo" Margin="0,4,0,0" SelectionChanged="OnSyncChanged"/>
+                    <Grid Margin="0,10,0,0">
+                        <TextBlock x:Name="SyncFolderText" Style="{StaticResource Hint}" Margin="0" VerticalAlignment="Center"/>
+                        <Button Style="{StaticResource PlainButton}" Content="Otwórz" HorizontalAlignment="Right" Padding="10,4" Click="OnOpenSync"/>
+                    </Grid>
+                    <TextBlock Text="Zawartość folderu Ferry Sync jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Na drugim komputerze wybierz ten komputer."
+                               Style="{StaticResource Hint}"/>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="Ekran i sterowanie" Style="{StaticResource Heading}"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <CheckBox Style="{StaticResource Switch}" Content="Pozwól sparowanym komputerom oglądać ten ekran" IsChecked="{Binding AllowScreenView}" Margin="0,0,0,10"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Pozwól sterować myszą i klawiaturą" IsChecked="{Binding AllowControl}" Margin="0,0,0,10"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Zamieniaj Ctrl i ⌘ przy sterowaniu Makiem i z Maca" IsChecked="{Binding SwapCommandControl}"/>
+                    <TextBlock Text="Gdy ktoś ogląda ten ekran albo steruje, w okienku Ferry widać ostrzeżenie i pojawia się dymek. Okna uruchomione jako administrator nie przyjmują sterowania."
+                               Style="{StaticResource Hint}"/>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="Wspólna mysz i klawiatura" Style="{StaticResource Heading}"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Steruj komputerem"/>
+                    <ComboBox x:Name="KvmCombo" Margin="0,4,0,10" SelectionChanged="OnKvmChanged"/>
+                    <TextBlock Text="Kursor wyjeżdża przez krawędź"/>
+                    <ComboBox x:Name="EdgeCombo" Margin="0,4,0,0" SelectionChanged="OnEdgeChanged">
+                        <ComboBoxItem Content="prawą" Tag="right"/>
+                        <ComboBoxItem Content="lewą" Tag="left"/>
+                        <ComboBoxItem Content="górną" Tag="top"/>
+                        <ComboBoxItem Content="dolną" Tag="bottom"/>
+                    </ComboBox>
+                    <TextBlock Text="Przesuń kursor za krawędź pulpitu — mysz i klawiatura zaczną sterować drugim komputerem. Powrót: wyjedź kursorem z powrotem albo Ctrl+Alt+Esc. Drugi komputer musi pozwalać na sterowanie."
+                               Style="{StaticResource Hint}"/>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="Sparowane urządzenia" Style="{StaticResource Heading}"/>
             <Border Style="{StaticResource Card}">
                 <StackPanel>
@@ -75,6 +117,7 @@
                     <CheckBox x:Name="AutostartBox" Style="{StaticResource Switch}" Content="Uruchamiaj z Windows" Margin="0,0,0,10" Click="OnAutostart"/>
                     <CheckBox x:Name="SendToBox" Style="{StaticResource Switch}" Content="Ferry w menu „Wyślij do” w Eksploratorze" Click="OnSendTo"/>
                     <TextBlock Text="Prawy przycisk na pliku → Wyślij do → Ferry (Mac i PC)." Style="{StaticResource Hint}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Skrót Ctrl+Alt+F wysyła pliki zaznaczone w Eksploratorze" IsChecked="{Binding SendHotkeyEnabled}" Margin="0,10,0,0"/>
                     <TextBlock Text="Przy pierwszym uruchomieniu Zapora Windows pyta o dostęp — zaznacz sieci prywatne i kliknij „Zezwalaj”."
                                Style="{StaticResource Hint}"/>
                 </StackPanel>

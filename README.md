@@ -12,6 +12,12 @@ Pliki i schowek między **Makiem a Windowsem** (i Mac ↔ Mac, PC ↔ PC) w domo
   - Windows: prawy przycisk → **Wyślij do → Ferry (Mac i PC)** (do włączenia w ustawieniach).
 - Odebrane pliki trafiają do **Pobrane/Ferry**; nic nie jest nadpisywane (`plik (1).txt`).
 - Komputery znajdują się same w tej samej sieci. Gdy sieć blokuje wykrywanie (np. szkolne Wi-Fi) — **Połącz po adresie IP…**.
+- **Obrazki w schowku** (np. zrzut ekranu) i **historia** ostatnich 20 wpisów z obu komputerów — kliknięcie wraca do schowka.
+- **Folder synchronizowany** `Ferry Sync` — ta sama zawartość na obu komputerach; usunięte trafiają do Kosza, przy konflikcie zostają obie wersje.
+- **Podgląd ekranu i sterowanie** drugim komputerem w oknie (oglądany komputer musi na to pozwolić w ustawieniach).
+- **Wspólna mysz i klawiatura** — wyjeżdżasz kursorem za krawędź ekranu i sterujesz drugim komputerem (powrót: z powrotem kursorem albo ⌃⌥⎋ / Ctrl+Alt+Esc).
+- Przerwane przesyłanie **wznawia się samo**; widać prędkość i czas do końca.
+- Skrót **⌃⌥F** (Mac, Finder) / **Ctrl+Alt+F** (Windows, Eksplorator) wysyła zaznaczone pliki; na Macu pliki można też upuścić na ikonę w pasku menu.
 - Mac: ikona w pasku menu. Windows: ikona w zasobniku.
 
 ## Bezpieczeństwo
@@ -48,6 +54,12 @@ dotnet publish Ferry -c Release -r win-x64 --self-contained false -p:PublishSing
 
 Przy pierwszym uruchomieniu **Zapora Windows** zapyta o dostęp — zaznacz **sieci prywatne** i kliknij „Zezwalaj”.
 Sieć Wi-Fi w Windows powinna być ustawiona jako **prywatna** (w sieci publicznej Windows blokuje wykrywanie).
+
+### Uprawnienia na Macu
+- **Sieć lokalna** — przy pierwszym uruchomieniu (bez tego komputery się nie znajdą).
+- **Nagrywanie ekranu** — gdy pozwolisz innym oglądać ekran Maca.
+- **Dostępność** — gdy pozwolisz sterować Makiem albo używasz wspólnej myszy.
+- **Sterowanie Finderem** — przy pierwszym użyciu skrótu ⌃⌥F.
 
 ## Pierwsze połączenie
 

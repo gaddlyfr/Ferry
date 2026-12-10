@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 
 namespace Ferry;
 
@@ -20,18 +21,55 @@ public partial class SettingsWindow : Window
         UpdatesBox.IsChecked = model.Settings.CheckUpdates;
         ShowUpdateStatus();
         RefreshPaired();
+        SyncFolderText.Text = $"Folder: {model.SyncFolder.Root}";
+        foreach (ComboBoxItem item in EdgeCombo.Items)
+            if ((string)item.Tag == model.KvmEdge) EdgeCombo.SelectedItem = item;
+        _loaded = true;
         model.Store.Changed += OnStoreChanged;
         Closed += (_, _) => model.Store.Changed -= OnStoreChanged;
     }
 
     private void OnStoreChanged() => Dispatcher.BeginInvoke(RefreshPaired);
 
+    private bool _loaded;
+
     private void RefreshPaired()
     {
         var paired = _model.Devices.Where(d => d.Paired).ToList();
         PairedList.ItemsSource = paired;
         NoPaired.Visibility = paired.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var wasLoaded = _loaded;
+        _loaded = false;
+        Fill(SyncCombo, paired, _model.SyncPeerId);
+        Fill(KvmCombo, paired, _model.KvmPeerId);
+        _loaded = wasLoaded;
     }
+
+    /// <summary>„Wyłączone” + sparowane urządzenia; Tag = id.</summary>
+    private static void Fill(ComboBox combo, List<DeviceVM> devices, string? selected)
+    {
+        combo.Items.Clear();
+        combo.Items.Add(new ComboBoxItem { Content = "Wyłączone", Tag = null });
+        foreach (var d in devices) combo.Items.Add(new ComboBoxItem { Content = d.Name, Tag = d.Id });
+        combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == selected) ?? combo.Items[0];
+    }
+
+    private void OnSyncChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loaded && SyncCombo.SelectedItem is ComboBoxItem item) _model.SyncPeerId = (string?)item.Tag;
+    }
+
+    private void OnKvmChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loaded && KvmCombo.SelectedItem is ComboBoxItem item) _model.KvmPeerId = (string?)item.Tag;
+    }
+
+    private void OnEdgeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loaded && EdgeCombo.SelectedItem is ComboBoxItem item) _model.KvmEdge = (string)item.Tag;
+    }
+
+    private void OnOpenSync(object sender, RoutedEventArgs e) => _model.OpenSyncFolder();
 
     private void OnNameChanged(object sender, RoutedEventArgs e)
     {
