@@ -117,9 +117,10 @@ sealed class ConsoleHost(bool autoAccept) : IFerryHost
     public void PairingEnded(string peerId) { }
     public void Paired(PairedPeer peer) => Print($"PAIRED {peer.Id} {peer.Name} {peer.Platform}");
 
-    public bool ReceivedClipboard(string text, PairedPeer from)
+    public bool ReceivedClipboard(ClipboardContent content, PairedPeer from)
     {
-        Print($"CLIP {from.Name} {JsonSerializer.Serialize(text)}");
+        Print(content.Png is { } png ? $"CLIPIMAGE {from.Name} {png.Length} {FerryCrypto.Hex(System.Security.Cryptography.SHA256.HashData(png))}"
+                                     : $"CLIP {from.Name} {JsonSerializer.Serialize(content.Text)}");
         return true;
     }
 

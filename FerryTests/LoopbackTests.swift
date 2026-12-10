@@ -22,9 +22,14 @@ final class TestDelegate: FerryNodeDelegate {
 
     func node(_ node: FerryNode, didPair peer: PairedPeer) { paired.append(peer) }
 
-    func node(_ node: FerryNode, receivedClipboard text: String, from peer: PairedPeer) -> Bool {
+    var images: [Data] = []
+
+    func node(_ node: FerryNode, receivedClipboard content: ClipboardContent, from peer: PairedPeer) -> Bool {
         guard clipboardEnabled else { return false }
-        clips.append(text)
+        switch content {
+        case let .text(text): clips.append(text)
+        case let .image(png): images.append(png)
+        }
         return true
     }
 

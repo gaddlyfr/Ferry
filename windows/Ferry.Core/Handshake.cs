@@ -4,17 +4,36 @@ using System.Text.Json.Nodes;
 namespace Ferry.Core;
 
 /// <summary>To urządzenie w protokole.</summary>
-public sealed record LocalIdentity(string Id, string Name, string Platform = "windows");
+public sealed record LocalIdentity(string Id, string Name, string Platform = "windows")
+{
+    /// <summary>Obsługiwane rozszerzenia (PROTOCOL 6). Puste = zachowanie wersji 1.0.</summary>
+    public IReadOnlySet<string> Caps { get; init; } = Ferry.Core.Caps.All;
+}
+
+/// <summary>Rozszerzenia protokołu 1.1.</summary>
+public static class Caps
+{
+    public const string Resume = "resume", ClipImage = "clip-image", Sync = "sync", Screen = "screen", Kvm = "kvm";
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Resume, ClipImage, Sync, Screen, Kvm };
+    public static readonly IReadOnlySet<string> None = new HashSet<string>();
+}
 
 /// <summary>Wiadomość „hello” (PROTOCOL 3.1).</summary>
 public sealed record Hello(string Id, string Name, string Platform, PairMode Mode, byte[] Key, byte[] Nonce)
 {
-    public JsonObject ToJson() => new()
+    public IReadOnlySet<string> Caps { get; init; } = Ferry.Core.Caps.None;
+
+    public JsonObject ToJson()
     {
-        ["t"] = "hello", ["v"] = 1, ["id"] = Id, ["name"] = Name, ["platform"] = Platform,
-        ["mode"] = Mode == PairMode.Pair ? "pair" : "paired",
-        ["key"] = Convert.ToBase64String(Key), ["nonce"] = Convert.ToBase64String(Nonce),
-    };
+        var json = new JsonObject
+        {
+            ["t"] = "hello", ["v"] = 1, ["id"] = Id, ["name"] = Name, ["platform"] = Platform,
+            ["mode"] = Mode == PairMode.Pair ? "pair" : "paired",
+            ["key"] = Convert.ToBase64String(Key), ["nonce"] = Convert.ToBase64String(Nonce),
+        };
+        if (Caps.Count > 0) json["caps"] = new JsonArray(Caps.Order().Select(c => (JsonNode)c).ToArray());
+        return json;
+    }
 
     public static Hello Parse(JsonObject json)
     {
@@ -28,8 +47,12 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
         if (string.IsNullOrEmpty(id) || id.Length > 64 || mode == null || key?.Length != 65 || nonce?.Length != 32)
             throw new FerryException(FerryError.Protocol, "zły hello");
         var name = Str("name") ?? "?";
+        var caps = new HashSet<string>();
+        if (json["caps"] is JsonArray array)
+            foreach (var item in array)
+                if (item is JsonValue v2 && v2.TryGetValue<string>(out var c)) caps.Add(c);
         return new Hello(id.ToLowerInvariant(), name.Length > 64 ? name[..64] : name,
-            Str("platform") == "mac" ? "mac" : Str("platform") == "windows" ? "windows" : "mac", mode.Value, key, nonce);
+            Str("platform") == "windows" ? "windows" : "mac", mode.Value, key, nonce) { Caps = caps };
     }
 
     private static byte[]? TryBase64(string? text)
@@ -40,7 +63,12 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
 }
 
 /// <summary>Wynik uzgodnienia: kanał szyfrowany i druga strona.</summary>
-public sealed record Session(SecureChannel Channel, Hello Peer, PairMode Mode, string? Code, byte[]? PairKey);
+public sealed record Session(SecureChannel Channel, Hello Peer, PairMode Mode, string? Code, byte[]? PairKey)
+{
+    /// <summary>Rozszerzenia dostępne w tej sesji (obie strony je mają).</summary>
+    public IReadOnlySet<string> Caps { get; init; } = Ferry.Core.Caps.None;
+    public bool Has(string cap) => Caps.Contains(cap);
+}
 
 public static class Handshake
 {
@@ -51,7 +79,7 @@ public static class Handshake
     {
         var mode = pairedKey == null ? PairMode.Pair : PairMode.Paired;
         using var key = FerryCrypto.NewKey();
-        var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32));
+        var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps };
         await channel.SendAsync(Plain(hello.ToJson()));
         var reply = Hello.Parse(SecureChannel.ParseJson(await channel.ReceiveAsync()));
         var ecdh = FerryCrypto.SharedSecret(key, reply.Key);
@@ -70,7 +98,7 @@ public static class Handshake
                 throw new FerryException(FerryError.UnknownDevice);
             }
         }
-        return new Session(secure, reply, mode, keys.Code, keys.PairKey);
+        return new Session(secure, reply, mode, keys.Code, keys.PairKey) { Caps = identity.Caps.Intersect(reply.Caps).ToHashSet() };
     }
 
     /// <summary>Strona nasłuchująca.</summary>
@@ -102,7 +130,7 @@ public static class Handshake
             throw new FerryException(FerryError.Remote, "busy");
         }
         using var key = FerryCrypto.NewKey();
-        var reply = new Hello(identity.Id, identity.Name, identity.Platform, request.Mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32));
+        var reply = new Hello(identity.Id, identity.Name, identity.Platform, request.Mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps };
         var ecdh = FerryCrypto.SharedSecret(key, request.Key);
         await channel.SendAsync(Plain(reply.ToJson()));
         var keys = FerryCrypto.DeriveKeys(request.Mode, ecdh, request.Nonce, reply.Nonce, pairedKey);
@@ -112,7 +140,7 @@ public static class Handshake
             await secure.ExpectAsync("auth");
             await secure.SendAsync(new JsonObject { ["t"] = "auth" });
         }
-        return new Session(secure, request, request.Mode, keys.Code, keys.PairKey);
+        return new Session(secure, request, request.Mode, keys.Code, keys.PairKey) { Caps = identity.Caps.Intersect(request.Caps).ToHashSet() };
     }
 
     private static async Task TrySend(FrameChannel channel, JsonObject json)

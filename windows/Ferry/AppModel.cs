@@ -57,6 +57,50 @@ public sealed class DeviceVM(string id) : Observable
 /// <summary>Przesyłanie z postępem.</summary>
 public sealed class TransferVM(Guid id, string peerName, bool incoming) : Observable
 {
+    private double _speed;
+    private int _retry;
+    private (DateTime At, long Bytes)? _sample;
+
+    /// <summary>Wygładzona prędkość (bajty/s) — liczba nie skacze.</summary>
+    public double Speed { get => _speed; private set { if (Set(ref _speed, value)) Raise(nameof(SpeedText)); } }
+    public int Retry { get => _retry; set { if (Set(ref _retry, value)) Raise(nameof(SpeedText)); } }
+
+    public string SpeedText
+    {
+        get
+        {
+            if (_retry > 0 && Running) return $"Połączenie przerwane — próba {_retry + 1}…";
+            if (_speed < 1) return "";
+            var text = $"{FormatBytes((long)_speed)}/s";
+            if (_total > _done) text += $" · zostało {FormatDuration((_total - _done) / _speed)}";
+            return text;
+        }
+    }
+
+    public void Update(long bytes, DateTime? now = null)
+    {
+        var at = now ?? DateTime.UtcNow;
+        if (_sample is { } s && (at - s.At).TotalSeconds >= 0.25 && bytes >= s.Bytes)
+        {
+            var instant = (bytes - s.Bytes) / (at - s.At).TotalSeconds;
+            Speed = _speed == 0 ? instant : _speed * 0.7 + instant * 0.3;
+            _sample = (at, bytes);
+        }
+        else if (_sample == null || bytes < _sample.Value.Bytes)
+        {
+            _sample = (at, bytes);
+        }
+        Done = bytes;
+        Raise(nameof(SpeedText));
+    }
+
+    public static string FormatDuration(double seconds) => seconds switch
+    {
+        < 60 => $"{Math.Ceiling(seconds)} s",
+        < 3600 => $"{Math.Ceiling(seconds / 60)} min",
+        _ => $"{seconds / 3600:0.#} h",
+    };
+
     private int _files;
     private long _total, _done;
     private string _state = "running", _error = "";
@@ -108,6 +152,9 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     public ObservableCollection<DeviceVM> Devices { get; } = [];
     public ObservableCollection<TransferVM> Transfers { get; } = [];
     public ClipboardWatcher Clipboard { get; } = new();
+    /// <summary>Ostatnie 20 wpisów schowka z obu komputerów (tylko w pamięci).</summary>
+    public ObservableCollection<ClipItemVM> History { get; } = [];
+    public const int HistoryLimit = 20;
 
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private readonly Dictionary<string, Beacon> _beacons = new();
@@ -128,7 +175,11 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Downloads = Path.Combine(KnownFolders.DownloadsFolder, "Ferry");
         var name = Settings.DeviceName.Length > 64 ? Settings.DeviceName[..64] : Settings.DeviceName;
         Node = new FerryNode(new LocalIdentity(Settings.DeviceId, name), Store, Downloads, this);
-        Clipboard.TextCopied += BroadcastClipboard;
+        Clipboard.Copied += content =>
+        {
+            Remember(content, null);
+            BroadcastClipboard(content);
+        };
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _tick.Tick += (_, _) => Refresh();
@@ -155,6 +206,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             StartError = "Wykrywanie w sieci nie działa (port UDP 47801 zajęty). Możesz połączyć się po adresie IP.";
         }
         Clipboard.Enabled = Settings.ClipboardSync;
+        FileReceiver.RemoveStalePartials(Downloads);
         _tick.Start();
         Refresh();
     }
@@ -350,22 +402,21 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public void SendClipboard(DeviceVM device)
     {
-        var text = ClipboardWatcher.ReadText();
-        if (string.IsNullOrEmpty(text))
+        if (ClipboardWatcher.Read() is not { } content)
         {
-            device.Error = "Schowek nie zawiera tekstu.";
+            device.Error = "Schowek nie zawiera tekstu ani obrazka.";
             return;
         }
-        SendText(text, device, manual: true);
+        SendContent(content, device, manual: true);
     }
 
-    private void BroadcastClipboard(string text)
+    private void BroadcastClipboard(ClipboardContent content)
     {
         if (!Settings.ClipboardSync) return;
-        foreach (var device in OnlinePaired) SendText(text, device, manual: false);
+        foreach (var device in OnlinePaired) SendContent(content, device, manual: false);
     }
 
-    private void SendText(string text, DeviceVM device, bool manual)
+    private void SendContent(ClipboardContent content, DeviceVM device, bool manual)
     {
         if (Address(device) is not { } address) return;
         var (peer, host, port) = address;
@@ -375,11 +426,11 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             string error = "";
             try
             {
-                await Node.SendClipboardAsync(text, peer, host, port);
+                await Node.SendClipboardAsync(content, peer, host, port);
             }
-            catch (FerryException e) when (!manual && e.Code == "disabled")
+            catch (FerryException e) when (!manual && e.Code is "disabled" or "unsupported")
             {
-                // Druga strona ma wyłączony wspólny schowek — przy automatycznym wysyłaniu to nie błąd.
+                // Wyłączony wspólny schowek albo starsza wersja bez obrazków — przy automatycznym wysyłaniu to nie błąd.
             }
             catch (Exception e)
             {
@@ -387,6 +438,33 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             }
             await _ui.InvokeAsync(() => { device.Busy = false; device.Error = error; });
         });
+    }
+
+    // ------------------------------------------------------------------ historia schowka
+
+    private void Remember(ClipboardContent content, string? from)
+    {
+        if (History.Count > 0 && History[0].Content.Same(content)) return;
+        foreach (var same in History.Where(h => h.Content.Same(content)).ToList()) History.Remove(same);
+        History.Insert(0, new ClipItemVM(content, from, DateTime.Now));
+        while (History.Count > HistoryLimit) History.RemoveAt(History.Count - 1);
+        Raise(nameof(HasHistory));
+    }
+
+    public bool HasHistory => History.Count > 0;
+
+    /// <summary>Kliknięcie we wpis historii: wraca do schowka (i do drugiego komputera, jeśli schowek jest wspólny).</summary>
+    public void CopyFromHistory(ClipItemVM item)
+    {
+        Clipboard.Write(item.Content);
+        Remember(item.Content, item.From);
+        BroadcastClipboard(item.Content);
+    }
+
+    public void ClearHistory()
+    {
+        History.Clear();
+        Raise(nameof(HasHistory));
     }
 
     public void OpenDownloads() => KnownFolders.Open(Downloads);
@@ -420,12 +498,13 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Refresh();
     });
 
-    public bool ReceivedClipboard(string text, PairedPeer from)
+    public bool ReceivedClipboard(ClipboardContent content, PairedPeer from)
     {
         if (!Settings.ClipboardSync) return false;
         _ui.Invoke(() =>
         {
-            Clipboard.Write(text);
+            Clipboard.Write(content);
+            Remember(content, from.Name);
             LastClipboard = $"Ostatnio z: {from.Name}, {DateTime.Now:HH:mm}";
         });
         return true;
@@ -450,7 +529,10 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
                 vm.Total = update.Bytes;
                 break;
             case TransferPhase.Progress:
-                vm.Done = update.Bytes;
+                vm.Update(update.Bytes);
+                break;
+            case TransferPhase.Retrying:
+                vm.Retry = update.Files;
                 break;
             case TransferPhase.Finished:
                 vm.Paths = update.Paths?.ToList() ?? [];
@@ -480,3 +562,17 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
 /// <summary>Prośba o parowanie dla okna z kodem.</summary>
 public sealed record PairingRequest(string PeerId, string Name, string Platform, string Code, bool Incoming, CancellationToken Cancelled);
+
+/// <summary>Wpis historii schowka.</summary>
+public sealed class ClipItemVM(ClipboardContent content, string? from, DateTime date)
+{
+    public ClipboardContent Content { get; } = content;
+    public string? From { get; } = from;
+    public DateTime Date { get; } = date;
+    public bool IsImage => Content.IsImage;
+    public string Preview => Content.Text is { } t ? t.Trim().Replace("\r", " ").Replace("\n", " ") : "Obrazek";
+    public string Source => $"{From ?? "Ten komputer"} · {Date:HH:mm}";
+    public System.Windows.Media.Imaging.BitmapSource? Thumbnail =>
+        Content.Png is { } png ? ClipboardWatcher.DecodePng(png) : null;
+}
+

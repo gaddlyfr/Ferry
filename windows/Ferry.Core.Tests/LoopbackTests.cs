@@ -23,10 +23,12 @@ public sealed class TestHost : IFerryHost
     public void PairingEnded(string peerId) { }
     public void Paired(PairedPeer peer) { }
 
-    public bool ReceivedClipboard(string text, PairedPeer from)
+    public readonly ConcurrentQueue<byte[]> Images = new();
+
+    public bool ReceivedClipboard(ClipboardContent content, PairedPeer from)
     {
         if (!ClipboardEnabled) return false;
-        Clips.Enqueue(text);
+        if (content.Png is { } png) Images.Enqueue(png); else Clips.Enqueue(content.Text!);
         return true;
     }
 

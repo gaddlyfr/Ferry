@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.IO;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
 using Ferry.Core;
 
 namespace Ferry;
@@ -30,7 +32,7 @@ public sealed class ClipboardWatcher : IDisposable
     private uint _ownSequence;
     private bool _enabled;
 
-    public event Action<string>? TextCopied;
+    public event Action<ClipboardContent>? Copied;
 
     public ClipboardWatcher()
     {
@@ -51,14 +53,25 @@ public sealed class ClipboardWatcher : IDisposable
         }
     }
 
-    /// <summary>Wstawia tekst z sieci — bez odsyłania go z powrotem.</summary>
-    public void Write(string text)
+    /// <summary>Wstawia zawartość z sieci (albo z historii) — bez odsyłania jej z powrotem.</summary>
+    public void Write(ClipboardContent content)
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
             try
             {
-                Clipboard.SetDataObject(text, true);
+                if (content.Png is { } png)
+                {
+                    var data = new DataObject();
+                    data.SetData("PNG", new MemoryStream(png)); // przeglądarki i komunikatory czytają PNG z przezroczystością
+                    var image = DecodePng(png);
+                    if (image != null) data.SetImage(image);
+                    Clipboard.SetDataObject(data, true);
+                }
+                else
+                {
+                    Clipboard.SetDataObject(content.Text ?? "", true);
+                }
                 _ownSequence = GetClipboardSequenceNumber();
                 return;
             }
@@ -69,13 +82,24 @@ public sealed class ClipboardWatcher : IDisposable
         }
     }
 
-    public static string? ReadText()
+    /// <summary>Bieżąca zawartość: tekst albo obrazek; null, gdy coś innego (np. skopiowane pliki) albo za duże.</summary>
+    public static ClipboardContent? Read()
     {
         for (int attempt = 0; attempt < 5; attempt++)
         {
             try
             {
-                return Clipboard.ContainsText() ? Clipboard.GetText() : null;
+                if (Clipboard.ContainsFileDropList()) return null;
+                if (Clipboard.ContainsText())
+                {
+                    var text = Clipboard.GetText();
+                    return text.Length > 0 && System.Text.Encoding.UTF8.GetByteCount(text) <= FerryNode.MaxClipboardBytes
+                        ? ClipboardContent.FromText(text) : null;
+                }
+                byte[]? png = null;
+                if (Clipboard.GetData("PNG") is MemoryStream stream) png = stream.ToArray();
+                else if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } bitmap) png = EncodePng(bitmap);
+                return png != null && png.LongLength <= FerryNode.MaxImageBytes ? ClipboardContent.FromImage(png) : null;
             }
             catch (COMException)
             {
@@ -85,14 +109,39 @@ public sealed class ClipboardWatcher : IDisposable
         return null;
     }
 
+    public static byte[] EncodePng(BitmapSource bitmap)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        return output.ToArray();
+    }
+
+    public static BitmapSource? DecodePng(byte[] png)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = new MemoryStream(png);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg != WM_CLIPBOARDUPDATE || !_enabled) return IntPtr.Zero;
         if (GetClipboardSequenceNumber() == _ownSequence) return IntPtr.Zero;
         if (Skipped.Any(IsClipboardFormatAvailable) || IsClipboardFormatAvailable(NoHistory)) return IntPtr.Zero;
-        var text = ReadText();
-        if (string.IsNullOrEmpty(text) || System.Text.Encoding.UTF8.GetByteCount(text) > FerryNode.MaxClipboardBytes) return IntPtr.Zero;
-        TextCopied?.Invoke(text);
+        if (Read() is { } content) Copied?.Invoke(content);
         return IntPtr.Zero;
     }
 

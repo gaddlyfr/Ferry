@@ -6,6 +6,18 @@ struct LocalIdentity: Sendable, Equatable {
     var id: String
     var name: String
     var platform: String = "mac"
+    /// Obsługiwane rozszerzenia (PROTOCOL 6). Puste = zachowanie wersji 1.0.
+    var caps: Set<String> = Caps.all
+}
+
+/// Rozszerzenia protokołu 1.1.
+enum Caps {
+    static let resume = "resume"
+    static let clipImage = "clip-image"
+    static let sync = "sync"
+    static let screen = "screen"
+    static let kvm = "kvm"
+    static let all: Set<String> = [resume, clipImage, sync, screen, kvm]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).
@@ -16,19 +28,23 @@ struct Hello: Sendable, Equatable {
     var mode: FerryCrypto.Mode
     var key: Data
     var nonce: Data
+    var caps: Set<String> = []
 
     var json: [String: Any] {
-        ["t": "hello", "v": 1, "id": id, "name": name, "platform": platform, "mode": mode.rawValue,
-         "key": key.base64EncodedString(), "nonce": nonce.base64EncodedString()]
+        var json: [String: Any] = ["t": "hello", "v": 1, "id": id, "name": name, "platform": platform, "mode": mode.rawValue,
+                                   "key": key.base64EncodedString(), "nonce": nonce.base64EncodedString()]
+        if !caps.isEmpty { json["caps"] = caps.sorted() }
+        return json
     }
 
-    init(id: String, name: String, platform: String, mode: FerryCrypto.Mode, key: Data, nonce: Data) {
+    init(id: String, name: String, platform: String, mode: FerryCrypto.Mode, key: Data, nonce: Data, caps: Set<String> = []) {
         self.id = id
         self.name = name
         self.platform = platform
         self.mode = mode
         self.key = key
         self.nonce = nonce
+        self.caps = caps
     }
 
     init(json: [String: Any]) throws {
@@ -49,6 +65,7 @@ struct Hello: Sendable, Equatable {
         self.mode = mode
         self.key = key
         self.nonce = nonce
+        self.caps = Set((json["caps"] as? [Any] ?? []).compactMap { $0 as? String })
     }
 }
 
@@ -60,6 +77,10 @@ struct Session {
     /// Tylko przy parowaniu.
     let code: String?
     let pairKey: Data?
+    /// Rozszerzenia dostępne w tej sesji (obie strony je mają).
+    var caps: Set<String> = []
+
+    func has(_ cap: String) -> Bool { caps.contains(cap) }
 }
 
 enum Handshake {
@@ -79,7 +100,7 @@ enum Handshake {
         let mode: FerryCrypto.Mode = pairedKey == nil ? .pair : .paired
         let privateKey = P256.KeyAgreement.PrivateKey()
         let hello = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: mode,
-                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32))
+                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps)
         try await channel.send(plain(hello.json))
         let replyData = try await channel.receive()
         let reply = try Hello(json: parse(replyData))
@@ -95,7 +116,8 @@ enum Handshake {
                 throw FerryError.unknownDevice
             }
         }
-        return Session(channel: secure, peer: reply, mode: mode, code: keys.code, pairKey: keys.pairKey)
+        return Session(channel: secure, peer: reply, mode: mode, code: keys.code, pairKey: keys.pairKey,
+                       caps: identity.caps.intersection(reply.caps))
     }
 
     /// Strona nasłuchująca. `keyFor` zwraca zapisany klucz urządzenia; `canPair` — czy wolno teraz parować.
@@ -126,7 +148,7 @@ enum Handshake {
         }
         let privateKey = P256.KeyAgreement.PrivateKey()
         let reply = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: request.mode,
-                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32))
+                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps)
         let ecdh = try FerryCrypto.sharedSecret(privateKey, peerPublicKey: request.key)
         try await channel.send(plain(reply.json))
         let keys = FerryCrypto.deriveKeys(mode: request.mode, ecdh: ecdh, clientNonce: request.nonce, serverNonce: reply.nonce,
@@ -136,6 +158,7 @@ enum Handshake {
             _ = try await secure.expect("auth")
             try await secure.send(["t": "auth"])
         }
-        return Session(channel: secure, peer: request, mode: request.mode, code: keys.code, pairKey: keys.pairKey)
+        return Session(channel: secure, peer: request, mode: request.mode, code: keys.code, pairKey: keys.pairKey,
+                       caps: identity.caps.intersection(request.caps))
     }
 }

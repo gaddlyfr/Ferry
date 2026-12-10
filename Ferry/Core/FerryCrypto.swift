@@ -103,6 +103,14 @@ enum FerryError: LocalizedError, Equatable {
         }
     }
 
+    /// Zerwane połączenie / brak sieci — warto spróbować jeszcze raz.
+    var isTransient: Bool {
+        switch self {
+        case .connectionClosed, .unreachable, .timeout: true
+        default: false
+        }
+    }
+
     static func describe(_ code: String) -> String {
         switch code {
         case "disabled": String(localized: "Drugi komputer ma wyłączony odbiór.")
@@ -113,6 +121,9 @@ enum FerryError: LocalizedError, Equatable {
         case "busy": String(localized: "Drugi komputer jest zajęty innym parowaniem.")
         case "version": String(localized: "Drugi komputer ma niezgodną wersję Ferry.")
         case "unknown-device": String(localized: "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.")
+        case "unsupported": String(localized: "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.")
+        case "missing": String(localized: "Pliku już nie ma.")
+        case "no-control": String(localized: "Drugi komputer nie pozwala na sterowanie.")
         default: String(localized: "Błąd drugiego komputera: \(code)")
         }
     }

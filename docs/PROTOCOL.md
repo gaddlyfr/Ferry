@@ -107,3 +107,54 @@ Kody błędów: `disabled` (odbiór wyłączony), `checksum`, `io`, `too-big`, `
 - Odbiorca wstawia tekst tylko, jeśli sam ma włączony „Wspólny schowek”; inaczej odpowiada `error` `disabled`.
 - Wstawiony z sieci tekst nie jest odsyłany z powrotem (pętla).
 - Pomijane: schowek z menedżerów haseł (macOS: `org.nspasteboard.ConcealedType` / `TransientType`; Windows: format `ExcludeClipboardContentFromMonitorProcessing`) i tekst > 1 MiB.
+
+## 6. Rozszerzenia 1.1 (lista funkcji w `hello`)
+
+`hello` może mieć pole `"caps": ["resume", "clip-image", "sync", "screen", "kvm"]`. Brak pola = wersja 1.0 (żadnych rozszerzeń).
+Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowiązuje zachowanie z wersji 1.0.
+
+### 6.1 Wznawianie przesyłania (`resume`)
+
+- `files` ma pole `"batch": "<uuid>"`. Odbiorca pamięta przez 24 h, do jakich nazw najwyższego poziomu zapisał paczkę — ponowione wysłanie tej samej paczki trafia do tych samych folderów (bez „Projekt (1)”).
+- `file` ma pole `"key": "<32 znaki hex>"` (nadawca: SHA-256 z `id nadawcy|ścieżka|rozmiar|czas modyfikacji`, pierwsze 16 bajtów).
+- Odbiorca odpowiada na `file`: `{"t":"offset","bytes":N}` — tyle bajtów ma już w pliku `.ferry-<key>.part` (0, jeśli nie ma albo za duży). Nadawca pomija N bajtów i wysyła resztę. `file-end.sha256` dotyczy zawsze całego pliku.
+- Pliki `.ferry-*.part` starsze niż 24 h są usuwane przy starcie.
+- Nadawca po zerwaniu połączenia ponawia do 3 razy (po 2, 5 i 10 s), wysyłając tylko pliki jeszcze niepotwierdzone, z tym samym `batch`.
+
+### 6.2 Obrazek w schowku (`clip-image`)
+
+`{"t":"clip-image","format":"png","size":N}` → kawałki `0x02` (razem N bajtów) → `{"t":"clip-image-end","sha256":"…"}` → odpowiedź `ok` / `error` (`disabled`, `too-big` > 32 MiB, `checksum`).
+
+### 6.3 Folder synchronizowany (`sync`)
+
+- Każda strona ma folder `Ferry Sync` (Mac: `~/Ferry Sync`, Windows: `%USERPROFILE%\Ferry Sync`) i wybrane jedno urządzenie do synchronizacji. Obie strony muszą wybrać siebie nawzajem, inaczej `error` `disabled`.
+- **Prowadzi** strona z mniejszym `id` (porównanie tekstowe). Prowadzący co 30 s (i po `sync-poke`) porównuje stan i wykonuje zmiany. Druga strona po zmianie u siebie wysyła sesję z samym `{"t":"sync-poke"}` → `ok`.
+- `{"t":"sync-list"}` → jedna lub więcej odpowiedzi `{"t":"sync-list","files":[{"path":"a/b.txt","size":1,"mtime":1733840000.5,"sha256":"…"}],"more":true|false}` (≤ 2000 pozycji w wiadomości).
+- `{"t":"sync-get","path":"…"}` → druga strona wysyła `file` (`name` = ścieżka, `size`, `mtime`) + kawałki + `file-end`; albo `error` `missing`.
+- `{"t":"sync-put","path":"…","size":N,"mtime":…}` + kawałki + `{"t":"file-end","sha256":"…"}` → `ok` / `error`. Odbiorca zapisuje dokładnie pod tą ścieżką (stara wersja do Kosza), ustawia czas modyfikacji.
+- `{"t":"sync-delete","path":"…"}` → plik/folder do Kosza → `ok`.
+- Pomijane: pliki ukryte (`.`), `.ferry-*`, `~$*`, `Thumbs.db`, `desktop.ini`, `.DS_Store`, dowiązania.
+- Prowadzący pamięta **bazę** (stan po ostatniej synchronizacji: ścieżka → sha256). Dla każdej ścieżki: L = lokalnie, R = zdalnie, B = baza:
+  - L = R → nic (baza := L)
+  - tylko L: L = B → usunięto zdalnie → usuń lokalnie; inaczej → wyślij
+  - tylko R: R = B → usunięto lokalnie → usuń zdalnie; inaczej → pobierz
+  - L ≠ R: L = B → pobierz; R = B → wyślij; inaczej **konflikt** → lokalny plik zostaje jako `nazwa (konflikt <nazwa urządzenia>).ext` i jest wysyłany, zdalny jest pobierany.
+
+### 6.4 Podgląd ekranu i sterowanie (`screen`)
+
+- Klient: `{"t":"screen-start","maxWidth":1600,"control":true|false}` → serwer `{"t":"ok","control":true|false,"w":…,"h":…}` albo `error` `disabled` (podgląd niedozwolony w ustawieniach). `control` = czy sterowanie jest dozwolone.
+- Serwer wysyła `{"t":"frame","w":W,"h":H}` + jeden kawałek `0x02` (JPEG ≤ 1 MiB). Następną klatkę dopiero po `{"t":"ack"}` od klienta (max ~15 kl./s).
+- Klient może w dowolnej chwili wysłać `input` (ignorowane, gdy sterowanie niedozwolone):
+  - `{"t":"input","k":"move","x":0.5,"y":0.25}` — współrzędne 0…1 względem udostępnianego ekranu
+  - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora)
+  - `{"t":"input","k":"scroll","dx":0,"dy":-3}` — w liniach (dodatnie dy = w dół)
+  - `{"t":"input","k":"key","code":"KeyA","down":true}` — `code` jak w `KeyboardEvent.code` (W3C), lista w `testvectors/v1.json` → `keyCodes`
+- Koniec: klient `{"t":"bye"}` albo zamknięcie połączenia.
+
+### 6.5 Wspólna mysz i klawiatura (`kvm`)
+
+- Klient = komputer, którego mysz i klawiatura sterują drugim. Gdy kursor klienta wyjedzie za ustawioną krawędź, klient wysyła `{"t":"kvm-start","edge":"left|right|top|bottom","pos":0.4}` — `edge` to krawędź ekranu **serwera**, przez którą kursor wjeżdża; `pos` 0…1 wzdłuż tej krawędzi.
+- Serwer → `ok` albo `error` `disabled` (sterowanie niedozwolone). Ustawia kursor przy tej krawędzi.
+- Klient przechwytuje swoją mysz i klawiaturę i wysyła `input` jak w 6.4, z ruchem względnym `{"t":"input","k":"rel","dx":3,"dy":-1}` (punkty ekranu).
+- Gdy kursor serwera wyjedzie z powrotem przez krawędź wejścia, serwer wysyła `{"t":"kvm-leave","pos":0.6}`. Klient oddaje kursor u siebie (w miejscu `pos` przy swojej krawędzi) i kończy `bye`.
+- Awaryjnie: zerwane połączenie albo skrót ⌃⌥⎋ / Ctrl+Alt+Esc u klienta kończy przechwytywanie.

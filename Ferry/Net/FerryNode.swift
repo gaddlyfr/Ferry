@@ -10,12 +10,21 @@ struct TransferUpdate: Sendable {
         case progress(bytes: Int64)
         case finished([URL])
         case failed(String)
+        /// Połączenie zerwane — kolejna próba za chwilę.
+        case retrying(attempt: Int)
     }
 
     let id: UUID
     let peerName: String
     let direction: Direction
     let phase: Phase
+}
+
+/// Zawartość schowka przesyłana między komputerami.
+enum ClipboardContent: Equatable, Sendable {
+    case text(String)
+    /// PNG.
+    case image(Data)
 }
 
 /// Zdarzenia sieci dla interfejsu. Wywoływane na wątku głównym.
@@ -27,7 +36,7 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, pairingEndedWith peerID: String)
     func node(_ node: FerryNode, didPair peer: PairedPeer)
     /// Zwraca false, gdy „Wspólny schowek” jest wyłączony.
-    func node(_ node: FerryNode, receivedClipboard text: String, from peer: PairedPeer) -> Bool
+    func node(_ node: FerryNode, receivedClipboard content: ClipboardContent, from peer: PairedPeer) -> Bool
     func nodeAcceptsFiles(_ node: FerryNode) -> Bool
     func node(_ node: FerryNode, transfer: TransferUpdate)
 }
@@ -37,6 +46,7 @@ final class FerryNode: @unchecked Sendable {
     static let defaultPort: UInt16 = 47800
     static let chunkSize = 256 * 1024
     static let maxClipboardBytes = 1_048_576
+    static let maxImageBytes: Int64 = 32 * 1_048_576
 
     let identity: LocalIdentity
     let store: PeerStore
@@ -48,6 +58,11 @@ final class FerryNode: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ferry.node")
     private let lock = NSLock()
     private var pairingInProgress = false
+
+    /// Tylko testy: zerwij połączenie po tylu wysłanych bajtach danych (raz).
+    var testDropAfterBytes: Int64?
+    /// Tylko testy: ile bajtów danych plików naprawdę wysłano (bez pominiętych przy wznowieniu).
+    private(set) var testBytesOnWire: Int64 = 0
 
     init(identity: LocalIdentity, store: PeerStore, downloads: URL) {
         self.identity = identity
@@ -139,19 +154,29 @@ final class FerryNode: @unchecked Sendable {
         channel.close()
     }
 
-    /// Obsługa sparowanego połączenia: schowek i pliki (PROTOCOL 4).
+    /// Obsługa sparowanego połączenia: schowek, pliki, rozszerzenia (PROTOCOL 4, 6).
     private func serve(_ session: Session) async throws {
         guard let peer = store.peer(session.peer.id) else { throw FerryError.notPaired }
         let channel = session.channel
         var receiver: FileReceiver?
-        defer { receiver?.abort() }
+        var batch: String?
+        var image: ImageReceiver?
+        defer {
+            receiver?.abort()
+            if let batch, let receiver { rememberBatch(batch, topLevel: receiver.topLevel) }
+        }
         while true {
             channel.channel.setTimeout(30)
             let incoming = try await channel.receive()
             switch incoming {
             case let .chunk(data):
-                guard let receiver else { throw FerryError.protocolViolation("dane bez pliku") }
-                try receiver.append(data)
+                if let image {
+                    try image.append(data)
+                } else if let receiver {
+                    try receiver.append(data)
+                } else {
+                    throw FerryError.protocolViolation("dane bez pliku")
+                }
             case let .message(json):
                 switch json["t"] as? String {
                 case "clip":
@@ -160,7 +185,23 @@ final class FerryNode: @unchecked Sendable {
                         try await channel.send(["t": "error", "code": "too-big"])
                         continue
                     }
-                    let accepted = await MainActor.run { delegate?.node(self, receivedClipboard: text, from: peer) ?? false }
+                    let accepted = await MainActor.run { delegate?.node(self, receivedClipboard: .text(text), from: peer) ?? false }
+                    try await channel.send(accepted ? ["t": "ok"] : ["t": "error", "code": "disabled"])
+                case "clip-image":
+                    let size = (json["size"] as? NSNumber)?.int64Value ?? -1
+                    guard size >= 0, size <= Self.maxImageBytes else {
+                        try await channel.send(["t": "error", "code": "too-big"])
+                        throw FerryError.protocolViolation("clip-image")
+                    }
+                    image = ImageReceiver(expected: size)
+                case "clip-image-end":
+                    guard let pending = image, let hash = json["sha256"] as? String else { throw FerryError.protocolViolation("clip-image-end") }
+                    image = nil
+                    guard let png = pending.finish(sha256: hash) else {
+                        try await channel.send(["t": "error", "code": "checksum"])
+                        continue
+                    }
+                    let accepted = await MainActor.run { delegate?.node(self, receivedClipboard: .image(png), from: peer) ?? false }
                     try await channel.send(accepted ? ["t": "ok"] : ["t": "error", "code": "disabled"])
                 case "files":
                     let accepts = await MainActor.run { delegate?.nodeAcceptsFiles(self) ?? false }
@@ -170,7 +211,10 @@ final class FerryNode: @unchecked Sendable {
                     }
                     let count = json["count"] as? Int ?? 0
                     let bytes = (json["bytes"] as? NSNumber)?.int64Value ?? 0
-                    receiver = FileReceiver(directory: downloads, transferID: UUID(), peerName: peer.name)
+                    if let batch, let receiver { rememberBatch(batch, topLevel: receiver.topLevel) }
+                    batch = session.has(Caps.resume) ? json["batch"] as? String : nil
+                    receiver = FileReceiver(directory: downloads, transferID: UUID(), peerName: peer.name,
+                                            topLevel: batch.flatMap(recalledBatch) ?? [:])
                     try await channel.send(["t": "ok"])
                     await report(receiver!.transferID, peer.name, .incoming, .started(files: count, bytes: bytes))
                 case "file":
@@ -178,7 +222,18 @@ final class FerryNode: @unchecked Sendable {
                           let size = (json["size"] as? NSNumber)?.int64Value, size >= 0 else {
                         throw FerryError.protocolViolation("file")
                     }
-                    try receiver.begin(name: name, size: size)
+                    if session.has(Caps.resume) {
+                        let offset: Int64
+                        do {
+                            offset = try receiver.begin(name: name, size: size, key: json["key"] as? String)
+                        } catch let FileReceiver.Failure.code(code) {
+                            try await channel.send(["t": "error", "code": code])
+                            throw FerryError.remote(code: code, message: nil)
+                        }
+                        try await channel.send(["t": "offset", "bytes": offset])
+                    } else {
+                        try receiver.begin(name: name, size: size)
+                    }
                 case "file-end":
                     guard let receiver, let hash = json["sha256"] as? String else { throw FerryError.protocolViolation("file-end") }
                     do {
@@ -193,13 +248,39 @@ final class FerryNode: @unchecked Sendable {
                     if let receiver, !receiver.saved.isEmpty {
                         await report(receiver.transferID, peer.name, .incoming, .finished(receiver.saved))
                     }
-                    receiver = nil
                     return
+                case let type?:
+                    // Rozszerzenia z osobnych plików (sync, ekran, wspólna mysz) przejmują połączenie.
+                    if try await serveExtension(type, json: json, session: session, peer: peer) { return }
                 default:
                     throw FerryError.protocolViolation("nieznana wiadomość")
                 }
             }
         }
+    }
+
+    /// Obsługa rozszerzeń; `true` = rozmowa zakończona. Domyślnie: nieznana wiadomość.
+    func serveExtension(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
+        if try await serveSync(type, json: json, session: session, peer: peer) { return false }
+        if try await serveScreen(type, json: json, session: session, peer: peer) { return true }
+        throw FerryError.protocolViolation("nieznana wiadomość \(type)")
+    }
+
+    // MARK: Paczki (wznawianie)
+
+    private var batches: [String: (date: Date, topLevel: [String: String])] = [:]
+
+    private func rememberBatch(_ id: String, topLevel: [String: String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        batches = batches.filter { Date().timeIntervalSince($0.value.date) < FileReceiver.partialLifetime }
+        batches[id] = (Date(), topLevel)
+    }
+
+    private func recalledBatch(_ id: String) -> [String: String]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return batches[id]?.topLevel
     }
 
     // MARK: Parowanie
@@ -279,65 +360,164 @@ final class FerryNode: @unchecked Sendable {
     }
 
     func sendClipboard(_ text: String, to peer: PairedPeer, host: String, port: UInt16) async throws {
-        guard text.utf8.count <= Self.maxClipboardBytes else { throw FerryError.remote(code: "too-big", message: nil) }
-        let session = try await openSession(to: peer, host: host, port: port)
-        defer { session.channel.close() }
-        session.channel.channel.setTimeout(30)
-        try await session.channel.send(["t": "clip", "text": text])
-        _ = try await session.channel.expect("ok")
-        try? await session.channel.send(["t": "bye"])
+        try await sendClipboard(.text(text), to: peer, host: host, port: port)
     }
 
-    /// Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi).
+    /// Tekst albo obrazek (PNG). Obrazek tylko, gdy druga strona zna `clip-image` — inaczej `unsupported`.
+    func sendClipboard(_ content: ClipboardContent, to peer: PairedPeer, host: String, port: UInt16) async throws {
+        let session = try await openSession(to: peer, host: host, port: port)
+        defer { session.channel.close() }
+        let channel = session.channel
+        channel.channel.setTimeout(30)
+        switch content {
+        case let .text(text):
+            guard text.utf8.count <= Self.maxClipboardBytes else { throw FerryError.remote(code: "too-big", message: nil) }
+            try await channel.send(["t": "clip", "text": text])
+        case let .image(png):
+            guard session.has(Caps.clipImage) else { throw FerryError.remote(code: "unsupported", message: nil) }
+            guard Int64(png.count) <= Self.maxImageBytes else { throw FerryError.remote(code: "too-big", message: nil) }
+            try await channel.send(["t": "clip-image", "format": "png", "size": png.count])
+            var offset = 0
+            while offset < png.count {
+                let end = min(offset + Self.chunkSize, png.count)
+                try await channel.send(chunk: png.subdata(in: offset..<end))
+                offset = end
+            }
+            try await channel.send(["t": "clip-image-end", "sha256": FerryCrypto.sha256Hex(png)])
+        }
+        _ = try await channel.expect("ok")
+        try? await channel.send(["t": "bye"])
+    }
+
+    /// Opóźnienia kolejnych prób po zerwaniu połączenia (PROTOCOL 6.1).
+    static var retryDelays: [TimeInterval] = [2, 5, 10]
+
+    /// Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi). Po zerwaniu ponawia i wznawia.
     func sendFiles(_ urls: [URL], to peer: PairedPeer, host: String, port: UInt16, transferID: UUID = UUID()) async throws {
         let items = FileSender.collect(urls)
         guard !items.isEmpty else { return }
         let total = items.reduce(Int64(0)) { $0 + $1.size }
+        let batch = UUID().uuidString.lowercased()
         await report(transferID, peer.name, .outgoing, .started(files: items.count, bytes: total))
-        do {
-            let session = try await openSession(to: peer, host: host, port: port)
-            defer { session.channel.close() }
-            let channel = session.channel
-            channel.channel.setTimeout(30)
-            try await channel.send(["t": "files", "count": items.count, "bytes": total])
-            _ = try await channel.expect("ok")
-            var sent: Int64 = 0
-            var lastReport = Date.distantPast
-            for item in items {
-                try await channel.send(["t": "file", "name": item.relativePath, "size": item.size])
-                let handle = try FileHandle(forReadingFrom: item.url)
-                defer { try? handle.close() }
-                var hasher = SHA256()
-                var remaining = item.size
-                while remaining > 0 {
-                    let data = try handle.read(upToCount: Int(min(Int64(Self.chunkSize), remaining))) ?? Data()
-                    guard !data.isEmpty else { throw FerryError.protocolViolation("plik się zmienił w trakcie wysyłania") }
-                    hasher.update(data: data)
-                    channel.channel.setTimeout(30)
-                    try await channel.send(chunk: data)
-                    remaining -= Int64(data.count)
-                    sent += Int64(data.count)
-                    if Date().timeIntervalSince(lastReport) > 0.15 {
-                        lastReport = Date()
-                        await report(transferID, peer.name, .outgoing, .progress(bytes: sent))
-                    }
-                }
-                let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-                try await channel.send(["t": "file-end", "sha256": digest])
-                channel.channel.setTimeout(60)
-                _ = try await channel.expect("ok")
+        let done = Counter() // potwierdzone pliki (od początku listy)
+        var attempt = 0
+        while true {
+            do {
+                let start = done.value
+                let confirmedBytes = items.prefix(start).reduce(Int64(0)) { $0 + $1.size }
+                try await sendBatch(Array(items[start...]), batch: batch, alreadySent: confirmedBytes,
+                                    peer: peer, host: host, port: port, transferID: transferID, confirmed: done)
+                await report(transferID, peer.name, .outgoing, .progress(bytes: total))
+                await report(transferID, peer.name, .outgoing, .finished(items.map(\.url)))
+                return
+            } catch let error as FerryError where error.isTransient && attempt < Self.retryDelays.count {
+                await report(transferID, peer.name, .outgoing, .retrying(attempt: attempt + 1))
+                try? await Task.sleep(nanoseconds: UInt64(Self.retryDelays[attempt] * 1_000_000_000))
+                attempt += 1
+            } catch {
+                await report(transferID, peer.name, .outgoing, .failed(error.localizedDescription))
+                throw error
             }
-            try? await channel.send(["t": "bye"])
-            await report(transferID, peer.name, .outgoing, .progress(bytes: sent))
-            await report(transferID, peer.name, .outgoing, .finished(items.map(\.url)))
-        } catch {
-            await report(transferID, peer.name, .outgoing, .failed(error.localizedDescription))
-            throw error
         }
+    }
+
+    /// Jedno połączenie: wysyła pliki po kolei. `confirmed` rośnie po każdym potwierdzonym pliku — przy błędzie
+    /// w połowie wiadomo, od którego pliku wznowić.
+    private func sendBatch(_ items: [FileSender.Item], batch: String, alreadySent: Int64, peer: PairedPeer, host: String, port: UInt16,
+                           transferID: UUID, confirmed: Counter) async throws {
+        let session = try await openSession(to: peer, host: host, port: port)
+        defer { session.channel.close() }
+        let channel = session.channel
+        let resume = session.has(Caps.resume)
+        channel.channel.setTimeout(30)
+        var announce: [String: Any] = ["t": "files", "count": items.count, "bytes": items.reduce(Int64(0)) { $0 + $1.size }]
+        if resume { announce["batch"] = batch }
+        try await channel.send(announce)
+        _ = try await channel.expect("ok")
+        var sent = alreadySent
+        var lastReport = Date.distantPast
+        for item in items {
+            var header: [String: Any] = ["t": "file", "name": item.relativePath, "size": item.size]
+            if resume { header["key"] = item.resumeKey(senderID: identity.id) }
+            try await channel.send(header)
+            var skip: Int64 = 0
+            if resume {
+                let reply = try await channel.expect("offset")
+                skip = min(max((reply["bytes"] as? NSNumber)?.int64Value ?? 0, 0), item.size)
+            }
+            let handle = try FileHandle(forReadingFrom: item.url)
+            defer { try? handle.close() }
+            var hasher = SHA256()
+            var remaining = item.size
+            // Część, którą odbiorca już ma: tylko do sumy kontrolnej.
+            var toSkip = skip
+            while toSkip > 0 {
+                let data = try handle.read(upToCount: Int(min(Int64(1 << 20), toSkip))) ?? Data()
+                guard !data.isEmpty else { throw FerryError.protocolViolation("plik się zmienił w trakcie wysyłania") }
+                hasher.update(data: data)
+                toSkip -= Int64(data.count)
+            }
+            remaining -= skip
+            sent += skip
+            while remaining > 0 {
+                let data = try handle.read(upToCount: Int(min(Int64(Self.chunkSize), remaining))) ?? Data()
+                guard !data.isEmpty else { throw FerryError.protocolViolation("plik się zmienił w trakcie wysyłania") }
+                hasher.update(data: data)
+                channel.channel.setTimeout(30)
+                try await channel.send(chunk: data)
+                remaining -= Int64(data.count)
+                sent += Int64(data.count)
+                testBytesOnWire += Int64(data.count)
+                if let limit = testDropAfterBytes, testBytesOnWire >= limit {
+                    testDropAfterBytes = nil
+                    channel.close()
+                }
+                if Date().timeIntervalSince(lastReport) > 0.15 {
+                    lastReport = Date()
+                    await report(transferID, peer.name, .outgoing, .progress(bytes: sent))
+                }
+            }
+            let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            try await channel.send(["t": "file-end", "sha256": digest])
+            channel.channel.setTimeout(60)
+            _ = try await channel.expect("ok")
+            confirmed.increment()
+        }
+        try? await channel.send(["t": "bye"])
     }
 
     private func report(_ id: UUID, _ name: String, _ direction: TransferUpdate.Direction, _ phase: TransferUpdate.Phase) async {
         let update = TransferUpdate(id: id, peerName: name, direction: direction, phase: phase)
         await MainActor.run { delegate?.node(self, transfer: update) }
+    }
+}
+
+/// Licznik współdzielony między próbami wysyłania.
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return current }
+    func increment() { lock.lock(); current += 1; lock.unlock() }
+}
+
+/// Odbiór obrazka ze schowka (PROTOCOL 6.2).
+final class ImageReceiver {
+    private let expected: Int64
+    private var data = Data()
+
+    init(expected: Int64) {
+        self.expected = expected
+        data.reserveCapacity(Int(expected))
+    }
+
+    func append(_ chunk: Data) throws {
+        guard Int64(data.count + chunk.count) <= expected else { throw FerryError.protocolViolation("za dużo danych") }
+        data.append(chunk)
+    }
+
+    /// PNG, jeśli rozmiar i suma się zgadzają.
+    func finish(sha256: String) -> Data? {
+        guard Int64(data.count) == expected, FerryCrypto.sha256Hex(data) == sha256.lowercased() else { return nil }
+        return data
     }
 }

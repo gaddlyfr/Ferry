@@ -1,6 +1,6 @@
 import AppKit
 
-/// Śledzi schowek (co 0,5 s) i zgłasza nowy tekst. Pomija menedżery haseł i tekst wstawiony z sieci.
+/// Śledzi schowek (co 0,5 s) i zgłasza nowy tekst albo obrazek. Pomija menedżery haseł i zawartość wstawioną z sieci.
 @MainActor
 final class ClipboardWatcher {
     /// Typy oznaczane przez menedżery haseł (nspasteboard.org).
@@ -11,7 +11,7 @@ final class ClipboardWatcher {
         NSPasteboard.PasteboardType("com.agilebits.onepassword"),
     ]
 
-    var onText: ((String) -> Void)?
+    var onChange: ((ClipboardContent) -> Void)?
     private let pasteboard: NSPasteboard
     private var lastChangeCount: Int
     private var timer: Timer?
@@ -36,10 +36,17 @@ final class ClipboardWatcher {
         timer = nil
     }
 
-    /// Wstawia tekst z sieci — bez odsyłania go z powrotem.
-    func write(_ text: String) {
+    /// Wstawia zawartość z sieci (albo z historii) — bez odsyłania jej z powrotem.
+    func write(_ content: ClipboardContent) {
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        switch content {
+        case let .text(text):
+            pasteboard.setString(text, forType: .string)
+        case let .image(png):
+            pasteboard.setData(png, forType: .png)
+            // TIFF dla starszych aplikacji, które nie czytają PNG.
+            if let tiff = NSImage(data: png)?.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
+        }
         lastChangeCount = pasteboard.changeCount
     }
 
@@ -47,11 +54,26 @@ final class ClipboardWatcher {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
-        let types = Set(pasteboard.types ?? [])
-        guard types.isDisjoint(with: Self.skippedTypes), let text = pasteboard.string(forType: .string), !text.isEmpty,
-              text.utf8.count <= FerryNode.maxClipboardBytes else { return }
-        onText?(text)
+        if let content = current { onChange?(content) }
     }
 
-    var currentText: String? { pasteboard.string(forType: .string) }
+    /// Bieżąca zawartość: tekst albo obrazek; bez haseł, bez skopiowanych plików i bez zbyt dużych danych.
+    var current: ClipboardContent? {
+        let types = Set(pasteboard.types ?? [])
+        guard types.isDisjoint(with: Self.skippedTypes), !types.contains(.fileURL) else { return nil }
+        if let text = pasteboard.string(forType: .string), !text.isEmpty {
+            return text.utf8.count <= FerryNode.maxClipboardBytes ? .text(text) : nil
+        }
+        if let png = Self.png(from: pasteboard), Int64(png.count) <= FerryNode.maxImageBytes {
+            return .image(png)
+        }
+        return nil
+    }
+
+    /// PNG z obrazka w schowku (zrzuty ekranu i przeglądarki dają PNG albo TIFF).
+    static func png(from pasteboard: NSPasteboard) -> Data? {
+        if let png = pasteboard.data(forType: .png) { return png }
+        guard let tiff = pasteboard.data(forType: .tiff), let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
+    }
 }

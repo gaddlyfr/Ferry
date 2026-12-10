@@ -29,8 +29,52 @@ struct Transfer: Identifiable, Equatable {
     var state: State = .running
     var urls: [URL] = []
     var date = Date()
+    /// Średnia prędkość z ostatnich sekund (bajty/s).
+    var bytesPerSecond: Double = 0
+    /// Numer próby po zerwaniu połączenia (0 = pierwsza).
+    var retry = 0
+    fileprivate var sample: (date: Date, bytes: Int64)?
 
     var progress: Double { totalBytes > 0 ? min(1, Double(doneBytes) / Double(totalBytes)) : (state == .running ? 0 : 1) }
+
+    /// Szacowany czas do końca.
+    var remaining: TimeInterval? {
+        guard state == .running, bytesPerSecond > 1, totalBytes > doneBytes else { return nil }
+        return Double(totalBytes - doneBytes) / bytesPerSecond
+    }
+
+    /// Nowy pomiar: wygładzona prędkość (żeby liczba nie skakała).
+    mutating func update(bytes: Int64, now: Date = Date()) {
+        if let sample, now.timeIntervalSince(sample.date) >= 0.25, bytes >= sample.bytes {
+            let instant = Double(bytes - sample.bytes) / now.timeIntervalSince(sample.date)
+            bytesPerSecond = bytesPerSecond == 0 ? instant : bytesPerSecond * 0.7 + instant * 0.3
+            self.sample = (now, bytes)
+        } else if sample == nil || bytes < (sample?.bytes ?? 0) {
+            sample = (now, bytes)
+        }
+        doneBytes = bytes
+    }
+
+    static func == (a: Transfer, b: Transfer) -> Bool {
+        a.id == b.id && a.state == b.state && a.doneBytes == b.doneBytes && a.files == b.files && a.retry == b.retry
+            && a.urls == b.urls && a.bytesPerSecond == b.bytesPerSecond
+    }
+}
+
+/// Wpis historii schowka (tylko w pamięci, znika po zamknięciu Ferry).
+struct ClipItem: Identifiable, Equatable {
+    let id = UUID()
+    let content: ClipboardContent
+    /// nil = z tego komputera.
+    let from: String?
+    let date: Date
+
+    var preview: String {
+        switch content {
+        case let .text(text): text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+        case .image: String(localized: "Obrazek")
+        }
+    }
 }
 
 /// Okienko parowania z kodem.
@@ -66,6 +110,9 @@ final class FerryModel {
     var pairingPrompt: PairingPrompt?
     var pairingError: String?
     private(set) var lastClipboard: (from: String, date: Date)?
+    /// Ostatnie 20 wpisów schowka z obu komputerów.
+    private(set) var clipHistory: [ClipItem] = []
+    static let historyLimit = 20
     private(set) var startError: String?
     private var pairingContinuation: CheckedContinuation<Bool, Never>?
     private var tick: Timer?
@@ -122,7 +169,10 @@ final class FerryModel {
             guard let self else { return true }
             return self.pairingPrompt == nil && !self.transfers.contains { $0.state == .running }
         }
-        clipboard.onText = { [weak self] text in self?.broadcastClipboard(text) }
+        clipboard.onChange = { [weak self] content in
+            self?.remember(content, from: nil)
+            self?.broadcastClipboard(content)
+        }
         guard !Self.isRunningTests else { return }
         start()
     }
@@ -140,6 +190,7 @@ final class FerryModel {
         discovery.start()
         self.discovery = discovery
         if clipboardSync { clipboard.start() }
+        FileReceiver.removeStalePartials(in: downloads)
         let tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.prune() }
         }
@@ -259,32 +310,54 @@ final class FerryModel {
     }
 
     func sendClipboard(to device: DeviceItem) {
-        guard let text = clipboard.currentText, !text.isEmpty else {
-            deviceErrors[device.id] = String(localized: "Schowek nie zawiera tekstu.")
+        guard let content = clipboard.current else {
+            deviceErrors[device.id] = String(localized: "Schowek nie zawiera tekstu ani obrazka.")
             return
         }
-        send(text, to: device, manual: true)
+        send(content, to: device, manual: true)
     }
 
-    private func broadcastClipboard(_ text: String) {
+    private func broadcastClipboard(_ content: ClipboardContent) {
         guard clipboardSync else { return }
-        for device in onlinePaired { send(text, to: device, manual: false) }
+        for device in onlinePaired { send(content, to: device, manual: false) }
     }
 
-    private func send(_ text: String, to device: DeviceItem, manual: Bool) {
+    private func send(_ content: ClipboardContent, to device: DeviceItem, manual: Bool) {
         guard let (peer, host, port) = address(of: device) else { return }
         busyDevices.insert(device.id)
         Task {
             defer { busyDevices.remove(device.id) }
             do {
-                try await node.sendClipboard(text, to: peer, host: host, port: port)
+                try await node.sendClipboard(content, to: peer, host: host, port: port)
                 deviceErrors[device.id] = nil
             } catch FerryError.remote(code: "disabled", _) where !manual {
                 // Druga strona ma wyłączony wspólny schowek — przy automatycznym wysyłaniu to nie błąd.
+            } catch FerryError.remote(code: "unsupported", _) where !manual {
+                // Starsza wersja po drugiej stronie nie zna obrazków — tekst nadal działa.
             } catch {
                 deviceErrors[device.id] = error.localizedDescription
             }
         }
+    }
+
+    // MARK: Historia schowka
+
+    private func remember(_ content: ClipboardContent, from: String?) {
+        if clipHistory.first?.content == content { return }
+        clipHistory.removeAll { $0.content == content }
+        clipHistory.insert(ClipItem(content: content, from: from, date: Date()), at: 0)
+        if clipHistory.count > Self.historyLimit { clipHistory.removeLast(clipHistory.count - Self.historyLimit) }
+    }
+
+    /// Kliknięcie we wpis historii: wraca do schowka (i trafia do drugiego komputera, jeśli schowek jest wspólny).
+    func copyFromHistory(_ item: ClipItem) {
+        clipboard.write(item.content)
+        remember(item.content, from: item.from)
+        broadcastClipboard(item.content)
+    }
+
+    func clearHistory() {
+        clipHistory.removeAll()
     }
 
     func openDownloads() {
@@ -335,9 +408,10 @@ extension FerryModel: FerryNodeDelegate {
         pairingError = nil
     }
 
-    func node(_ node: FerryNode, receivedClipboard text: String, from peer: PairedPeer) -> Bool {
+    func node(_ node: FerryNode, receivedClipboard content: ClipboardContent, from peer: PairedPeer) -> Bool {
         guard clipboardSync else { return false }
-        clipboard.write(text)
+        clipboard.write(content)
+        remember(content, from: peer.name)
         lastClipboard = (peer.name, Date())
         return true
     }
@@ -352,7 +426,9 @@ extension FerryModel: FerryNodeDelegate {
             transfer.files = files
             transfer.totalBytes = bytes
         case let .progress(bytes):
-            transfer.doneBytes = bytes
+            transfer.update(bytes: bytes)
+        case let .retrying(attempt):
+            transfer.retry = attempt
         case let .finished(urls):
             transfer.state = .done
             transfer.urls = urls
