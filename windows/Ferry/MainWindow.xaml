@@ -80,9 +80,14 @@
                         </CheckBox>
                     </Border>
                     <Grid Margin="4,12,4,0">
-                        <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Click="OnOpenFolder">
-                            <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE838;" BaselineAlignment="Center"/>  Folder Ferry</TextBlock>
-                        </Button>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button Style="{StaticResource LinkButton}" Click="OnOpenFolder">
+                                <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE838;" BaselineAlignment="Center"/>  Folder Ferry</TextBlock>
+                            </Button>
+                            <Button Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="OnHistory">
+                                <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE81C;" BaselineAlignment="Center"/>  Historia</TextBlock>
+                            </Button>
+                        </StackPanel>
                         <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnQuit">
                             <TextBlock Foreground="{StaticResource TextDim}"><Run FontFamily="{StaticResource Icons}" Text="&#xE7E8;" BaselineAlignment="Center"/>  Zakończ</TextBlock>
                         </Button>

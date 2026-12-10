@@ -117,6 +117,7 @@ public sealed class TransferVM(Guid id, string peerName, bool incoming) : Observ
     public bool Incoming { get; } = incoming;
     public string Glyph => Incoming ? "" : ""; // pobieranie / wysyłanie
     public List<string> Paths { get; set; } = [];
+    public string? PeerId { get; set; }
     public DateTime Date { get; } = DateTime.Now;
 
     public string Title => $"{(Incoming ? "Od" : "Do")}: {peerName} · {PluralFiles(_files)}";
@@ -845,6 +846,8 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             case TransferPhase.Started:
                 vm.Files = update.Files;
                 vm.Total = update.Bytes;
+                vm.PeerId = update.PeerId;
+                if (update.Paths != null) vm.Paths = update.Paths.ToList();
                 break;
             case TransferPhase.Progress:
                 vm.Update(update.Bytes);
@@ -867,7 +870,34 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
                 vm.Error = update.Error ?? "Błąd";
                 break;
         }
+        if (update.Phase is TransferPhase.Finished or TransferPhase.Failed)
+            TransferLog.Add(new HistoryEntry(vm.Id, DateTime.UtcNow, vm.PeerId ?? update.PeerId, update.PeerName, vm.Incoming, vm.Files, vm.Total,
+                vm.Paths, vm.Finished, vm.Failed ? vm.Error : null, (DateTime.Now - vm.Date).TotalSeconds));
     });
+
+    // ------------------------------------------------------------------ historia przesyłania
+
+    public TransferHistory TransferLog { get; } = new(Settings.Folder);
+
+    /// <summary>„Wyślij ponownie” z historii — tylko wysłane, gdy pliki jeszcze istnieją, a urządzenie jest sparowane.</summary>
+    public string? Resend(HistoryEntry entry)
+    {
+        var paths = entry.Paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+        if (paths.Count == 0) return "Tych plików już nie ma.";
+        var device = Devices.FirstOrDefault(d => d.Id == entry.PeerId && d.Paired);
+        if (device == null) return "To urządzenie nie jest już sparowane.";
+        SendFiles(paths, device);
+        return null;
+    }
+
+    public bool CanResend(HistoryEntry entry) => !entry.Incoming && entry.PeerId != null && Store.Get(entry.PeerId) != null;
+
+    public void Reveal(HistoryEntry entry)
+    {
+        var existing = entry.Paths.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p));
+        if (existing != null) KnownFolders.Reveal(existing);
+        else if (entry.Incoming) OpenDownloads();
+    }
 
     public void Dispose()
     {

@@ -59,6 +59,21 @@ public partial class MainWindow : Window
     private void OnSettings(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
     private void OnQuit(object sender, RoutedEventArgs e) => QuitRequested?.Invoke();
     private void OnOpenFolder(object sender, RoutedEventArgs e) => _model.OpenDownloads();
+
+    private HistoryWindow? _history;
+
+    private void OnHistory(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        if (_history is { IsLoaded: true })
+        {
+            _history.Activate();
+            return;
+        }
+        _history = new HistoryWindow(_model);
+        _history.Show();
+        _history.Activate();
+    }
     private void OnCancelPending(object sender, RoutedEventArgs e) => _model.PendingFiles = [];
     private void OnClearTransfers(object sender, RoutedEventArgs e) => _model.ClearFinished();
     private void OnPair(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.Pair(d); }
