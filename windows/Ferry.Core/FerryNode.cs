@@ -20,7 +20,11 @@ public sealed record ClipboardContent(string? Text, byte[]? Png)
 
 /// <summary>Zmiana stanu przesyłania (pasek postępu, historia).</summary>
 public sealed record TransferUpdate(Guid Id, string PeerName, bool Incoming, TransferPhase Phase,
-    int Files = 0, long Bytes = 0, IReadOnlyList<string>? Paths = null, string? Error = null);
+    int Files = 0, long Bytes = 0, IReadOnlyList<string>? Paths = null, string? Error = null)
+{
+    /// <summary>Id sparowanego urządzenia (historia, „Wyślij ponownie”).</summary>
+    public string? PeerId { get; init; }
+}
 
 /// <summary>Zdarzenia sieci dla interfejsu. Implementacja sama przenosi je na wątek interfejsu.</summary>
 public interface IFerryHost
@@ -206,7 +210,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         batch = session.Has(Caps.Resume) ? Str(message, "batch") : null;
                         receiver = new FileReceiver(Downloads, Guid.NewGuid(), peer.Name, batch != null ? RecallBatch(batch) : null);
                         await channel.SendAsync(Ok());
-                        host.Transfer(new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Started,
+                        Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Started,
                             Int(message, "count"), Long(message, "bytes")));
                         break;
                     case "file":
@@ -242,19 +246,19 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         {
                             receiver.Finish(hash);
                             await channel.SendAsync(Ok());
-                            host.Transfer(new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Progress, Bytes: receiver.TotalBytes));
+                            Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Progress, Bytes: receiver.TotalBytes));
                         }
                         catch (FileReceiver.Failure failure)
                         {
                             await channel.SendAsync(Error(failure.Code));
-                            host.Transfer(new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Failed,
+                            Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Failed,
                                 Error: FerryException.DescribeCode(failure.Code)));
                         }
                         break;
                     }
                     case "bye":
                         if (receiver is { Saved.Count: > 0 })
-                            host.Transfer(new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Finished,
+                            Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Finished,
                                 Bytes: receiver.TotalBytes, Paths: receiver.Saved.ToList()));
                         return;
                     case { } type:
@@ -447,12 +451,13 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     /// <summary>Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi). Po zerwaniu ponawia i wznawia.</summary>
     public async Task SendFilesAsync(IEnumerable<string> paths, PairedPeer peer, string remoteHost, int port, Guid? transferId = null)
     {
-        var items = FileSender.Collect(paths);
+        var chosen = paths.ToList();
+        var items = FileSender.Collect(chosen);
         if (items.Count == 0) return;
         var id = transferId ?? Guid.NewGuid();
         long total = items.Sum(i => i.Size);
         var batch = Guid.NewGuid().ToString().ToLowerInvariant();
-        host.Transfer(new TransferUpdate(id, peer.Name, false, TransferPhase.Started, items.Count, total));
+        Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Started, items.Count, total, chosen));
         int done = 0;
         for (int attempt = 0; ; attempt++)
         {
@@ -460,17 +465,17 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             {
                 long confirmedBytes = items.Take(done).Sum(i => i.Size);
                 await SendBatchAsync(items.Skip(done).ToList(), batch, confirmedBytes, peer, remoteHost, port, id, () => done++);
-                host.Transfer(new TransferUpdate(id, peer.Name, false, TransferPhase.Finished, items.Count, total, items.Select(i => i.Path).ToList()));
+                Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Finished, items.Count, total, chosen));
                 return;
             }
             catch (FerryException e) when (IsTransient(e) && attempt < RetryDelays.Length)
             {
-                host.Transfer(new TransferUpdate(id, peer.Name, false, TransferPhase.Retrying, Files: attempt + 1));
+                Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Retrying, Files: attempt + 1));
                 await Task.Delay(RetryDelays[attempt]);
             }
             catch (Exception e)
             {
-                host.Transfer(new TransferUpdate(id, peer.Name, false, TransferPhase.Failed, Error: e.Message));
+                Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Failed, Error: e.Message));
                 throw;
             }
         }
@@ -529,7 +534,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                     if (DateTime.UtcNow - lastReport > TimeSpan.FromMilliseconds(150))
                     {
                         lastReport = DateTime.UtcNow;
-                        host.Transfer(new TransferUpdate(id, peer.Name, false, TransferPhase.Progress, Bytes: sent));
+                        Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Progress, Bytes: sent));
                     }
                 }
             }
@@ -542,6 +547,8 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     }
 
     // ------------------------------------------------------------------ pomocnicze
+
+    private void Report(PairedPeer peer, TransferUpdate update) => host.Transfer(update with { PeerId = peer.Id });
 
     internal static JsonObject Ok() => new() { ["t"] = "ok" };
     internal static JsonObject Error(string code) => new() { ["t"] = "error", ["code"] = code };
