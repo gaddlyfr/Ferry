@@ -38,6 +38,11 @@ targets:
         ENABLE_APP_SANDBOX: NO
         MARKETING_VERSION: "1.3.5"
         CURRENT_PROJECT_VERSION: "10"
+      configs:
+        Release:
+          # Podpis ad hoc z wymaganiem po identyfikatorze (nie po skrócie binarki) — zgody macOS
+          # (Nagrywanie ekranu, Dostępność) zostają po aktualizacji. Tylko Release: w Debug są osobne dylib-y podglądów.
+          OTHER_CODE_SIGN_FLAGS: "--requirements $(SRCROOT)/scripts/designated.req"
   FerryTests:
     type: bundle.unit-test
     platform: macOS
