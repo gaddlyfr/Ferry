@@ -17,6 +17,18 @@ public sealed class Settings
     public bool ReceiveFiles { get; set; } = true;
     public bool OpenFolderAfterReceive { get; set; }
     public bool CheckUpdates { get; set; } = true;
+    /// <summary>Urządzenie, z którym synchronizujemy folder Ferry Sync (null = wyłączone).</summary>
+    public string? SyncPeerId { get; set; }
+    /// <summary>Pozwól sparowanym komputerom oglądać ten ekran / sterować myszą i klawiaturą.</summary>
+    public bool AllowScreenView { get; set; }
+    public bool AllowControl { get; set; }
+    /// <summary>Wspólna mysz: urządzenie i krawędź tego ekranu, za którą „wyjeżdża” kursor (left/right/top/bottom).</summary>
+    public string? KvmPeerId { get; set; }
+    public string KvmEdge { get; set; } = "right";
+    /// <summary>Zamiana Ctrl ↔ ⌘ przy sterowaniu Makiem.</summary>
+    public bool SwapCommandControl { get; set; } = true;
+    /// <summary>Skrót „wyślij zaznaczone pliki” (Ctrl+Alt+F).</summary>
+    public bool SendHotkey { get; set; } = true;
 
     public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ferry");
     private static string File => Path.Combine(Folder, "settings.json");
@@ -164,3 +176,18 @@ public static class Updates
 
     public static void OpenPage() => Process.Start(new ProcessStartInfo(ReleasesPage) { UseShellExecute = true });
 }
+
+/// <summary>Kosz Windows (pliki i foldery można przywrócić).</summary>
+public static class RecycleBin
+{
+    public static void Move(string path)
+    {
+        if (Directory.Exists(path))
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        else if (File.Exists(path))
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+    }
+}
+

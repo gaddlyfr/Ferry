@@ -183,6 +183,10 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _tick.Tick += (_, _) => Refresh();
+        Trash.Mover = RecycleBin.Move;
+        SyncFolder = new SyncFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ferry Sync"));
+        _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _syncTimer.Tick += (_, _) => SyncTick();
     }
 
     public void Start()
@@ -207,6 +211,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         }
         Clipboard.Enabled = Settings.ClipboardSync;
         FileReceiver.RemoveStalePartials(Downloads);
+        _syncTimer.Start();
         _tick.Start();
         Refresh();
     }
@@ -512,6 +517,106 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public bool AcceptsFiles => Settings.ReceiveFiles;
 
+    public SyncFolder? SyncFolderFor(PairedPeer peer) => Settings.SyncPeerId == peer.Id ? SyncFolder : null;
+
+    public void SyncPoked(PairedPeer peer) => _ui.BeginInvoke(() =>
+    {
+        if (Settings.SyncPeerId != peer.Id) return;
+        _syncRequested = true;
+        SyncNow();
+    });
+
+    // ------------------------------------------------------------------ folder synchronizowany
+
+    public SyncFolder SyncFolder { get; }
+    private readonly DispatcherTimer _syncTimer;
+    private string? _syncSignature;
+    private DateTime _lastSyncRound = DateTime.MinValue;
+    private bool _syncRequested, _syncing;
+    private string _syncStatus = "";
+
+    public string SyncStatus { get => _syncStatus; private set => Set(ref _syncStatus, value); }
+
+    public string? SyncPeerId
+    {
+        get => Settings.SyncPeerId;
+        set
+        {
+            Settings.SyncPeerId = value;
+            Settings.Save();
+            _syncSignature = null;
+            SyncStatus = value == null ? "" : "Czekam na drugi komputer…";
+            if (value != null) Directory.CreateDirectory(SyncFolder.Root);
+            Raise(nameof(SyncPeerId));
+        }
+    }
+
+    /// <summary>Prowadzi strona z mniejszym id (PROTOCOL 6.3).</summary>
+    public bool IsSyncLeader(string peerId) => string.CompareOrdinal(Node.Identity.Id, peerId) < 0;
+
+    private string BasePath(string peerId) => Path.Combine(Settings.Folder, $"sync-{peerId}.json");
+
+    private void SyncTick()
+    {
+        if (SyncPeerId is not { } peerId || _syncing) return;
+        var device = Devices.FirstOrDefault(d => d.Id == peerId);
+        if (device is not { Online: true }) return;
+        var signature = SyncFolder.Signature();
+        bool first = _syncSignature == null, changed = !first && signature != _syncSignature;
+        _syncSignature = signature;
+        if (IsSyncLeader(peerId))
+        {
+            if (first || changed || _syncRequested || DateTime.UtcNow - _lastSyncRound > TimeSpan.FromSeconds(30)) SyncNow();
+        }
+        else if (changed && Address(device) is { } address)
+        {
+            _ = Task.Run(() => Node.PokeSyncAsync(address.Item1, address.Item2, address.Item3).ContinueWith(_ => { }));
+        }
+    }
+
+    public void SyncNow()
+    {
+        if (SyncPeerId is not { } peerId || _syncing) return;
+        var device = Devices.FirstOrDefault(d => d.Id == peerId);
+        if (device == null || Address(device) is not { } address) return;
+        var (peer, host, port) = address;
+        if (!IsSyncLeader(peerId))
+        {
+            _ = Task.Run(() => Node.PokeSyncAsync(peer, host, port).ContinueWith(_ => { }));
+            return;
+        }
+        _syncing = true;
+        _syncRequested = false;
+        _lastSyncRound = DateTime.UtcNow;
+        var basePath = BasePath(peerId);
+        _ = Task.Run(async () =>
+        {
+            string status;
+            try
+            {
+                var @base = File.Exists(basePath)
+                    ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(basePath)) ?? new()
+                    : new Dictionary<string, string>();
+                var (newBase, report) = await Node.SyncRoundAsync(peer, host, port, SyncFolder, @base);
+                File.WriteAllText(basePath, System.Text.Json.JsonSerializer.Serialize(newBase));
+                status = report.IsEmpty ? $"Zsynchronizowano · {DateTime.Now:HH:mm}"
+                    : $"Zsynchronizowano · {DateTime.Now:HH:mm} · ↓{report.Pulled} ↑{report.Pushed}" +
+                      (report.Deleted > 0 ? $" · usunięto {report.Deleted}" : "") + (report.Conflicts > 0 ? $" · konflikty {report.Conflicts}" : "");
+            }
+            catch (FerryException e) when (e.Code == "disabled") { status = "Na drugim komputerze wybierz ten komputer do synchronizacji."; }
+            catch (FerryException e) when (e.Code == "unsupported") { status = "Drugi komputer ma starszą wersję Ferry — zaktualizuj go."; }
+            catch (Exception e) { status = e.Message; }
+            await _ui.InvokeAsync(() =>
+            {
+                SyncStatus = status;
+                _syncSignature = SyncFolder.Signature();
+                _syncing = false;
+            });
+        });
+    }
+
+    public void OpenSyncFolder() => KnownFolders.Open(SyncFolder.Root);
+
     public void Transfer(TransferUpdate update) => _ui.BeginInvoke(() =>
     {
         var vm = Transfers.FirstOrDefault(t => t.Id == update.Id);
@@ -553,6 +658,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public void Dispose()
     {
+        _syncTimer.Stop();
         _tick.Stop();
         _discovery?.Dispose();
         Node.Dispose();
