@@ -275,6 +275,14 @@ struct DeviceRow: View {
                 }
             }
             .buttonStyle(.borderless)
+            if let status = model.peerStatus[device.id] {
+                let low = (status.battery ?? 1) < 0.15 && !status.charging
+                Label(status.summary, systemImage: low ? "battery.25" : "gauge.with.dots.needle.33percent")
+                    .font(.caption2)
+                    .foregroundStyle(low ? Theme.Colors.warning : Theme.Colors.textSecondary)
+                    .lineLimit(1)
+                    .padding(.leading, 40)
+            }
             if targeted {
                 Text("Upuść, żeby wysłać do: \(device.name)").font(.caption).foregroundStyle(Theme.Colors.accentLight)
             }

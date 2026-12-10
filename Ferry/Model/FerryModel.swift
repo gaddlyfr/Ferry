@@ -364,6 +364,48 @@ final class FerryModel {
         paired = store.all
         probeUnheard()
         flushQueues()
+        pollStatus()
+    }
+
+    // MARK: Stan drugiego komputera
+
+    /// Wiersz stanu pod urządzeniem (bateria, CPU, RAM, dysk, czas pracy).
+    private(set) var peerStatus: [String: PeerStatus] = [:]
+    private var statusPolled: [String: Date] = [:]
+    private var statusUnsupported: Set<String> = []
+    private var lowBatteryWarned: Set<String> = []
+
+    /// Co 20 s pyta sparowane komputery w sieci o stan; ostrzega o słabej baterii.
+    private func pollStatus() {
+        let now = Date()
+        for device in devices where device.paired {
+            guard device.online else {
+                peerStatus[device.id] = nil
+                continue
+            }
+            guard !statusUnsupported.contains(device.id), now.timeIntervalSince(statusPolled[device.id] ?? .distantPast) >= 20,
+                  let (peer, host, port) = address(of: device) else { continue }
+            statusPolled[device.id] = now
+            Task {
+                do {
+                    let status = try await node.status(of: peer, host: host, port: port)
+                    peerStatus[device.id] = status
+                    if let battery = status.battery, battery < 0.15, !status.charging {
+                        if lowBatteryWarned.insert(device.id).inserted {
+                            notify(title: String(localized: "\(device.name): słaba bateria"),
+                                   body: String(localized: "Zostało \(Int((battery * 100).rounded()))% — podłącz ładowarkę."))
+                        }
+                    } else if status.charging || (status.battery ?? 1) > 0.2 {
+                        lowBatteryWarned.remove(device.id)
+                    }
+                } catch FerryError.remote(code: "unsupported", _) {
+                    statusUnsupported.insert(device.id)
+                    peerStatus[device.id] = nil
+                } catch {
+                    peerStatus[device.id] = nil
+                }
+            }
+        }
     }
 
     // MARK: Urządzenia po adresie (Tailscale, VPN, inna podsieć)
