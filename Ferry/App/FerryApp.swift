@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if urls.isEmpty { NSSound.beep() } else { self?.send(urls) }
         }
         if model.sendHotkey { SendHotKey.shared.register() }
+        PasteHotKey.shared.action = { [weak self] in self?.model.pasteFromRemote() }
+        if model.pasteHotkey { PasteHotKey.shared.register() }
     }
 
     /// Wysyła pliki: jeden komputer w sieci — od razu; kilka — menu z wyborem; żaden — komunikat.

@@ -25,6 +25,7 @@ struct SettingsView: View {
                 }
                 section("Odbieranie") {
                     Toggle("Wspólny schowek (wysyłaj i odbieraj tekst)", isOn: $model.clipboardSync)
+                    Toggle("Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)", isOn: $model.allowClipboardPull)
                     Toggle("Odbieraj pliki", isOn: $model.receiveFiles)
                     Toggle("Pokaż w Finderze po odebraniu", isOn: $model.revealReceived)
                     Toggle("Pokazuj stan tego Maca sparowanym komputerom (bateria, procesor, pamięć, dysk)", isOn: $model.shareStatus)
@@ -114,7 +115,8 @@ struct SettingsView: View {
                     Toggle("Uruchamiaj przy logowaniu", isOn: $launchAtLogin)
                         .onChange(of: launchAtLogin) { _, value in model.launchAtLogin = value }
                     Toggle("Skrót ⌃⌥F wysyła pliki zaznaczone w Finderze", isOn: $model.sendHotkey)
-                    Text("Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”.")
+                    Toggle("Skrót ⌃⌥V wkleja schowek drugiego komputera", isOn: $model.pasteHotkey)
+                    Text("Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”. ⌃⌥V wkleja schowek komputera ze wspólnej myszy albo jedynego w sieci (wklejanie wymaga zgody „Dostępność”).")
                         .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                 }
                 section("Aktualizacje") {

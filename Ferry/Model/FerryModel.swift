@@ -152,6 +152,13 @@ final class FerryModel {
     var allowClipboardPull: Bool {
         didSet { defaults.set(allowClipboardPull, forKey: "allowClipboardPull") }
     }
+    /// Skrót ⌃⌥V: wklej schowek drugiego komputera.
+    var pasteHotkey: Bool {
+        didSet {
+            defaults.set(pasteHotkey, forKey: "pasteHotkey")
+            pasteHotkey ? PasteHotKey.shared.register() : PasteHotKey.shared.unregister()
+        }
+    }
     /// Pozwól sparowanym komputerom widzieć stan tego Maca (bateria, procesor, pamięć, dysk).
     var shareStatus: Bool {
         didSet { defaults.set(shareStatus, forKey: "shareStatus") }
@@ -238,6 +245,7 @@ final class FerryModel {
         revealReceived = defaults.object(forKey: "revealReceived") as? Bool ?? false
         shareStatus = defaults.object(forKey: "shareStatus") as? Bool ?? true
         allowClipboardPull = defaults.object(forKey: "allowClipboardPull") as? Bool ?? true
+        pasteHotkey = defaults.object(forKey: "pasteHotkey") as? Bool ?? true
         identity = LocalIdentity(id: id, name: String(name.prefix(64)))
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
@@ -619,6 +627,55 @@ final class FerryModel {
                 deviceErrors[device.id] = error.localizedDescription
             }
         }
+    }
+
+    // MARK: Schowek na żądanie (⌃⌥V)
+
+    /// Komputer, z którego wkleja ⌃⌥V: ten ze wspólnej myszy, a jeśli go nie ma — jedyny sparowany w sieci.
+    var pasteSource: DeviceItem? {
+        let online = onlinePaired
+        return online.first { $0.id == sharedPeerID } ?? (online.count == 1 ? online[0] : nil)
+    }
+
+    /// ⌃⌥V: pobiera schowek i od razu wkleja w aktywnym oknie.
+    func pasteFromRemote() {
+        guard let device = pasteSource else {
+            NSSound.beep()
+            notify(title: String(localized: "Nie wiem, z którego komputera wkleić"),
+                   body: String(localized: "⌃⌥V działa, gdy w sieci jest jeden sparowany komputer albo wybrano wspólną mysz."))
+            return
+        }
+        pullClipboard(from: device, paste: true)
+    }
+
+    /// Pobiera schowek drugiego komputera do tego; `paste` = od razu wkleja (⌘V).
+    func pullClipboard(from device: DeviceItem, paste: Bool) {
+        guard let (peer, host, port) = address(of: device) else {
+            deviceErrors[device.id] = FerryError.unreachable.localizedDescription
+            return
+        }
+        busyDevices.insert(device.id)
+        Task {
+            defer { busyDevices.remove(device.id) }
+            do {
+                let content = try await node.clipboard(of: peer, host: host, port: port)
+                clipboard.write(content)
+                remember(content, from: device.name)
+                lastClipboard = (device.name, Date())
+                deviceErrors[device.id] = nil
+                if paste { await PasteHotKey.paste() }
+            } catch FerryError.remote(code: "disabled", _) {
+                report(String(localized: "\(device.name) nie pozwala pobierać schowka (ustawienia Ferry)."), for: device, notifyToo: paste)
+            } catch {
+                report(error.localizedDescription, for: device, notifyToo: paste)
+            }
+        }
+    }
+
+    /// Błąd przy urządzeniu; przy skrócie (menu zamknięte) także powiadomienie.
+    private func report(_ message: String, for device: DeviceItem, notifyToo: Bool) {
+        deviceErrors[device.id] = message
+        if notifyToo { notify(title: String(localized: "Schowek z: \(device.name)"), body: message) }
     }
 
     // MARK: Ekran

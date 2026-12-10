@@ -248,6 +248,7 @@ struct DeviceRow: View {
                         Button("Pokaż ekran (tylko podgląd)", systemImage: "eye") { model.openScreen(of: device, control: false) }
                         Button("Pokaż ekran i steruj", systemImage: "cursorarrow.click") { model.openScreen(of: device, control: true) }
                         Divider()
+                        Button("Pobierz schowek", systemImage: "arrow.down.doc") { model.pullClipboard(from: device, paste: false) }
                         Button(model.syncPeerID == device.id ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync",
                                systemImage: "arrow.triangle.2.circlepath") {
                             model.syncPeerID = model.syncPeerID == device.id ? nil : device.id
