@@ -39,6 +39,7 @@ Klient wysyła pierwszy, serwer odpowiada tym samym kształtem:
 - `mode` — `paired` (klient ma zapisany klucz dla `id` serwera) albo `pair` (parowanie)
 - `key` — jednorazowy klucz publiczny ECDH **P-256**, 65 bajtów (nieskompresowany punkt X9.63: `04 || X || Y`), base64 standardowe
 - `nonce` — 32 losowe bajty, base64
+- `app` (opcjonalne, od 1.3.1) — wersja aplikacji, np. `"1.3.1"` (tylko do diagnozy)
 
 Serwer zamiast `hello` może odpowiedzieć `{"t":"error","code":"…"}` i zamknąć połączenie:
 `unknown-device` (w trybie `paired` nie zna klienta), `version`, `busy` (trwa inne parowanie).

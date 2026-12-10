@@ -71,6 +71,7 @@
                     <CheckBox Style="{StaticResource Switch}" Content="Zamieniaj Ctrl i ⌘ przy sterowaniu Makiem i z Maca" IsChecked="{Binding SwapCommandControl}"/>
                     <TextBlock Text="Gdy ktoś ogląda ten ekran albo steruje, w okienku Ferry widać ostrzeżenie i pojawia się dymek. Okna uruchomione jako administrator nie przyjmują sterowania."
                                Style="{StaticResource Hint}"/>
+                    <TextBlock x:Name="H264Status" Style="{StaticResource Hint}"/>
                 </StackPanel>
             </Border>
 

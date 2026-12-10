@@ -24,6 +24,10 @@ public static class Caps
 public sealed record Hello(string Id, string Name, string Platform, PairMode Mode, byte[] Key, byte[] Nonce)
 {
     public IReadOnlySet<string> Caps { get; init; } = Ferry.Core.Caps.None;
+    /// <summary>Wersja aplikacji (do diagnozy; opcjonalna).</summary>
+    public string? App { get; init; }
+
+    public static readonly string? AppVersion = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } v ? v.ToString(3) : null;
 
     public JsonObject ToJson()
     {
@@ -34,6 +38,7 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
             ["key"] = Convert.ToBase64String(Key), ["nonce"] = Convert.ToBase64String(Nonce),
         };
         if (Caps.Count > 0) json["caps"] = new JsonArray(Caps.Order().Select(c => (JsonNode)c).ToArray());
+        if (App != null) json["app"] = App;
         return json;
     }
 
@@ -54,7 +59,7 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
             foreach (var item in array)
                 if (item is JsonValue v2 && v2.TryGetValue<string>(out var c)) caps.Add(c);
         return new Hello(id.ToLowerInvariant(), name.Length > 64 ? name[..64] : name,
-            Str("platform") == "windows" ? "windows" : "mac", mode.Value, key, nonce) { Caps = caps };
+            Str("platform") == "windows" ? "windows" : "mac", mode.Value, key, nonce) { Caps = caps, App = Str("app") is { } a ? a[..Math.Min(a.Length, 32)] : null };
     }
 
     private static byte[]? TryBase64(string? text)
@@ -81,7 +86,7 @@ public static class Handshake
     {
         var mode = pairedKey == null ? PairMode.Pair : PairMode.Paired;
         using var key = FerryCrypto.NewKey();
-        var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps };
+        var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps, App = Hello.AppVersion };
         await channel.SendAsync(Plain(hello.ToJson()));
         var reply = Hello.Parse(SecureChannel.ParseJson(await channel.ReceiveAsync()));
         var ecdh = FerryCrypto.SharedSecret(key, reply.Key);
@@ -132,7 +137,7 @@ public static class Handshake
             throw new FerryException(FerryError.Remote, "busy");
         }
         using var key = FerryCrypto.NewKey();
-        var reply = new Hello(identity.Id, identity.Name, identity.Platform, request.Mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps };
+        var reply = new Hello(identity.Id, identity.Name, identity.Platform, request.Mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps, App = Hello.AppVersion };
         var ecdh = FerryCrypto.SharedSecret(key, request.Key);
         await channel.SendAsync(Plain(reply.ToJson()));
         var keys = FerryCrypto.DeriveKeys(request.Mode, ecdh, request.Nonce, reply.Nonce, pairedKey);

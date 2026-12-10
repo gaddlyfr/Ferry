@@ -31,15 +31,21 @@ struct Hello: Sendable, Equatable {
     var key: Data
     var nonce: Data
     var caps: Set<String> = []
+    /// Wersja aplikacji (do diagnozy; opcjonalna).
+    var app: String?
+
+    static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
     var json: [String: Any] {
         var json: [String: Any] = ["t": "hello", "v": 1, "id": id, "name": name, "platform": platform, "mode": mode.rawValue,
                                    "key": key.base64EncodedString(), "nonce": nonce.base64EncodedString()]
         if !caps.isEmpty { json["caps"] = caps.sorted() }
+        if let app { json["app"] = app }
         return json
     }
 
-    init(id: String, name: String, platform: String, mode: FerryCrypto.Mode, key: Data, nonce: Data, caps: Set<String> = []) {
+    init(id: String, name: String, platform: String, mode: FerryCrypto.Mode, key: Data, nonce: Data, caps: Set<String> = [], app: String? = nil) {
+        self.app = app
         self.id = id
         self.name = name
         self.platform = platform
@@ -68,6 +74,7 @@ struct Hello: Sendable, Equatable {
         self.key = key
         self.nonce = nonce
         self.caps = Set((json["caps"] as? [Any] ?? []).compactMap { $0 as? String })
+        self.app = (json["app"] as? String).map { String($0.prefix(32)) }
     }
 }
 
@@ -102,7 +109,8 @@ enum Handshake {
         let mode: FerryCrypto.Mode = pairedKey == nil ? .pair : .paired
         let privateKey = P256.KeyAgreement.PrivateKey()
         let hello = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: mode,
-                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps)
+                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps,
+                          app: Hello.appVersion)
         try await channel.send(plain(hello.json))
         let replyData = try await channel.receive()
         let reply = try Hello(json: parse(replyData))
@@ -150,7 +158,8 @@ enum Handshake {
         }
         let privateKey = P256.KeyAgreement.PrivateKey()
         let reply = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: request.mode,
-                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps)
+                          key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps,
+                          app: Hello.appVersion)
         let ecdh = try FerryCrypto.sharedSecret(privateKey, peerPublicKey: request.key)
         try await channel.send(plain(reply.json))
         let keys = FerryCrypto.deriveKeys(mode: request.mode, ecdh: ecdh, clientNonce: request.nonce, serverNonce: reply.nonce,

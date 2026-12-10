@@ -151,6 +151,17 @@ try
             Console.WriteLine($"LEAVE {position?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) ?? "null"}");
             return 0;
         }
+        case "caps":
+        {
+            // caps <host> <port> <id> — połączenie sparowane tylko po to, żeby odczytać, co druga strona obsługuje
+            var peer = store.Get(argsList[3]) ?? throw new FerryException(FerryError.NotPaired);
+            using var channel = await FrameChannel.ConnectAsync(argsList[1], int.Parse(argsList[2]));
+            channel.SetTimeout(TimeSpan.FromSeconds(10));
+            var session = await Handshake.ClientAsync(channel, identity, peer.Key);
+            Console.WriteLine($"PEER {session.Peer.Name} {session.Peer.Platform} app={session.Peer.App ?? "?"} caps=[{string.Join(",", session.Peer.Caps.Order())}]");
+            try { await session.Channel.SendAsync(new System.Text.Json.Nodes.JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
+            return 0;
+        }
         case "peers":
             foreach (var p in store.All) Console.WriteLine($"{p.Id}\t{p.Name}\t{p.Platform}\t{p.LastHost}:{p.LastPort}");
             return 0;

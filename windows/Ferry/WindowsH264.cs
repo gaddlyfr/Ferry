@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using Ferry.Core;
 using Vortice.MediaFoundation;
@@ -30,7 +31,10 @@ public static class WindowsH264
     private static bool? _available;
     private static readonly object Lock = new();
 
-    /// <summary>Czy na tym komputerze da się kodować i dekodować H.264 (raz sprawdzane).</summary>
+    /// <summary>Wynik sondy do pokazania w ustawieniach („dostępne” albo powód).</summary>
+    public static string Status { get; private set; } = "nie sprawdzono";
+
+    /// <summary>Czy na tym komputerze da się kodować i dekodować H.264 (raz sprawdzane: kilka klatek przez koder i dekoder).</summary>
     public static bool Available
     {
         get
@@ -41,19 +45,43 @@ public static class WindowsH264
                 try
                 {
                     Startup();
-                    using var encoder = new MfH264Encoder();
-                    var nv12 = new byte[64 * 64 * 3 / 2];
-                    var encoded = encoder.Encode(nv12, 64, 64, 30, 1_000_000);
+                    const int w = 320, h = 240;
+                    var frames = new List<byte[]>();
+                    using (var encoder = new MfH264Encoder())
+                    {
+                        // Koder bywa o kilka klatek „do tyłu” — podajemy ruchomy wzór, aż coś wyjdzie.
+                        for (int n = 0; n < 30 && frames.Count < 5; n++)
+                        {
+                            var nv12 = new byte[w * h * 3 / 2];
+                            for (int i = 0; i < w * h; i++) nv12[i] = (byte)(16 + (i + n * 7) % 200);
+                            Array.Fill(nv12, (byte)128, w * h, w * h / 2);
+                            foreach (var frame in encoder.EncodeAll(nv12, w, h, 30, 1_000_000)) frames.Add(frame.Data);
+                        }
+                    }
+                    if (frames.Count == 0) throw new InvalidOperationException("koder nie oddał żadnej klatki");
                     using var decoder = new MfH264Decoder();
-                    _available = encoded != null && decoder.Decode(encoded.Value.Data) != null;
+                    int decoded = frames.Count(f => decoder.Decode(f) != null);
+                    for (int i = 0; i < 10 && decoded == 0; i++) decoded += decoder.Drain() != null ? 1 : 0;
+                    if (decoded == 0) throw new InvalidOperationException($"dekoder nie oddał obrazu ({frames.Count} klatek z kodera)");
+                    _available = true;
+                    Status = "dostępne";
                 }
-                catch (Exception)
+                catch (Exception e)
                 {
                     _available = false;
+                    Status = $"niedostępne — {e.Message}";
                 }
+                Log($"H.264: {Status}");
                 return _available.Value;
             }
         }
+    }
+
+    /// <summary>Dziennik w %APPDATA%\Ferry\ferry.log (do diagnozy na PC).</summary>
+    public static void Log(string line)
+    {
+        try { File.AppendAllText(Path.Combine(Settings.Folder, "ferry.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}"); }
+        catch (Exception) { /* trudno */ }
     }
 
     private static bool _started;
@@ -158,8 +186,17 @@ public sealed class MfH264Encoder : IDisposable
 
     public void RequestKeyframe() => _forceKey = true;
 
-    /// <summary>Kodowanie jednej klatki; null — koder zbiera dane (w trybie niskiego opóźnienia rzadko).</summary>
+    /// <summary>Kodowanie jednej klatki; null — koder jeszcze zbiera dane. Gdy odda kilka naraz — sklejone (kolejność zachowana).</summary>
     public (byte[] Data, bool IsKey)? Encode(byte[] nv12, int width, int height, int fps, int bitrate)
+    {
+        var all = EncodeAll(nv12, width, height, fps, bitrate);
+        if (all.Count == 0) return null;
+        if (all.Count == 1) return all[0];
+        return ([.. all.SelectMany(f => f.Data)], all.Any(f => f.IsKey));
+    }
+
+    /// <summary>Podaje klatkę i odbiera wszystko, co koder ma gotowe.</summary>
+    public List<(byte[] Data, bool IsKey)> EncodeAll(byte[] nv12, int width, int height, int fps, int bitrate)
     {
         if (_transform == null || _config != (width, height, fps)) Create(width, height, fps, bitrate);
         var transform = _transform!;
@@ -171,15 +208,38 @@ public sealed class MfH264Encoder : IDisposable
             _forceKey = false;
         }
         long duration = 10_000_000L / fps;
-        using (var sample = WindowsH264.MakeSample(nv12, _index * duration, duration)) transform.ProcessInput(0, sample, 0);
+        var results = new List<(byte[], bool)>();
+        using (var sample = WindowsH264.MakeSample(nv12, _index * duration, duration))
+        {
+            try
+            {
+                transform.ProcessInput(0, sample, 0);
+            }
+            catch (SharpGen.Runtime.SharpGenException e) when (e.ResultCode == ResultCode.Notaccepting)
+            {
+                // Koder ma jeszcze gotowe klatki — najpierw je odbieramy, potem podajemy nową.
+                Collect(transform, results);
+                transform.ProcessInput(0, sample, 0);
+            }
+        }
         _index++;
-        using var output = WindowsH264.Pull(transform, out _);
-        if (output == null) return null;
-        var data = WindowsH264.Read(output);
-        bool isKey = MediaFactory.MFGetAttributeUInt32(output, SampleAttributeKeys.CleanPoint, 0) != 0;
-        // SPS i PPS przed klatką kluczową (część koderów trzyma je tylko w typie wyjścia).
-        if (isKey && _sequenceHeader != null && !H264.HasParameterSets(data)) data = [.. _sequenceHeader, .. data];
-        return (data, isKey);
+        Collect(transform, results);
+        return results;
+    }
+
+    private void Collect(IMFTransform transform, List<(byte[], bool)> results)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            using var output = WindowsH264.Pull(transform, out var streamChange);
+            if (streamChange) continue;
+            if (output == null) return;
+            var data = WindowsH264.Read(output);
+            bool isKey = MediaFactory.MFGetAttributeUInt32(output, SampleAttributeKeys.CleanPoint, 0) != 0;
+            // SPS i PPS przed klatką kluczową (część koderów trzyma je tylko w typie wyjścia).
+            if (isKey && _sequenceHeader != null && !H264.HasParameterSets(data)) data = [.. _sequenceHeader, .. data];
+            results.Add((data, isKey));
+        }
     }
 
     private void Create(int width, int height, int fps, int bitrate)
@@ -281,10 +341,21 @@ public sealed class MfH264Decoder : IDisposable
     /// <summary>Klatka BGRA32 (szerokość, wysokość, dane) albo null (dekoder potrzebuje więcej danych / błąd).</summary>
     public (int Width, int Height, byte[] Bgra)? Decode(byte[] annexB, int displayWidth = 0, int displayHeight = 0)
     {
-        using (var sample = WindowsH264.MakeSample(annexB, _index * 333_333, 333_333)) _transform.ProcessInput(0, sample, 0);
-        _index++;
         (int, int, byte[])? last = null;
-        for (int attempt = 0; attempt < 4; attempt++)
+        using (var sample = WindowsH264.MakeSample(annexB, _index * 333_333, 333_333))
+        {
+            try
+            {
+                _transform.ProcessInput(0, sample, 0);
+            }
+            catch (SharpGen.Runtime.SharpGenException e) when (e.ResultCode == ResultCode.Notaccepting)
+            {
+                last = Drain() ?? last;
+                _transform.ProcessInput(0, sample, 0);
+            }
+        }
+        _index++;
+        for (int attempt = 0; attempt < 8; attempt++)
         {
             using var output = WindowsH264.Pull(_transform, out var streamChange);
             if (streamChange) { SelectOutput(); continue; }
@@ -299,6 +370,27 @@ public sealed class MfH264Decoder : IDisposable
             last = (width, height, bgra);
         }
         return last;
+    }
+
+    /// <summary>Odbiór klatki, która utknęła w dekoderze (bez nowych danych).</summary>
+    public (int Width, int Height, byte[] Bgra)? Drain()
+    {
+        try
+        {
+            using var output = WindowsH264.Pull(_transform, out var streamChange);
+            if (streamChange) { SelectOutput(); return null; }
+            if (output == null) return null;
+            var nv12 = WindowsH264.Read(output);
+            int uvOffset = _stride * _alignedHeight;
+            if (nv12.Length < uvOffset + _stride * _height / 2) return null;
+            var bgra = new byte[_width * _height * 4];
+            ColorConvert.Nv12ToBgra32(nv12, _width, _height, _stride, uvOffset, bgra);
+            return (_width, _height, bgra);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     public void Dispose() => _transform.Dispose();

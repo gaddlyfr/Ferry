@@ -23,6 +23,7 @@ public partial class SettingsWindow : Window
         ShowUpdateStatus();
         RefreshPaired();
         SyncFolderText.Text = $"Folder: {model.SyncFolder.Root}";
+        H264Status.Text = $"Wideo H.264 (płynny podgląd): {WindowsH264.Status}. Wersja Ferry {Updates.CurrentLabel}.";
         foreach (ComboBoxItem item in EdgeCombo.Items)
             if ((string)item.Tag == model.KvmEdge) EdgeCombo.SelectedItem = item;
         _loaded = true;
