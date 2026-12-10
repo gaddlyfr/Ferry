@@ -37,6 +37,50 @@ struct SettingsView: View {
                         .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                section("Folder synchronizowany") {
+                    Picker("Synchronizuj z", selection: $model.syncPeerID) {
+                        Text("Wyłączone").tag(String?.none)
+                        ForEach(model.devices.filter(\.paired)) { device in Text(device.name).tag(Optional(device.id)) }
+                    }
+                    HStack {
+                        Text("Folder: \(model.syncFolder.root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
+                            .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        Spacer()
+                        Button("Otwórz") { model.openSyncFolder() }
+                    }
+                    Text("Zawartość folderu Ferry Sync jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Na drugim komputerze wybierz ten komputer.")
+                        .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+                section("Ekran i sterowanie") {
+                    Toggle("Pozwól sparowanym komputerom oglądać ten ekran", isOn: $model.allowScreenView)
+                    Toggle("Pozwól sterować myszą i klawiaturą", isOn: $model.allowControl)
+                    Toggle("Zamieniaj Ctrl i ⌘ przy sterowaniu z Windows i na Windows", isOn: $model.swapCommandControl)
+                    permissionRow(String(localized: "Nagrywanie ekranu (do podglądu)"), granted: RemotePermissions.canCaptureScreen) {
+                        RemotePermissions.requestScreenCapture()
+                    }
+                    permissionRow(String(localized: "Dostępność (do sterowania i wspólnej myszy)"), granted: RemotePermissions.canControl) {
+                        RemotePermissions.requestControl()
+                    }
+                    Text("Gdy ktoś ogląda ten ekran albo steruje, w menu Ferry widać ostrzeżenie i pojawia się powiadomienie.")
+                        .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+                section("Wspólna mysz i klawiatura") {
+                    Picker("Steruj komputerem", selection: $model.sharedPeerID) {
+                        Text("Wyłączone").tag(String?.none)
+                        ForEach(model.devices.filter(\.paired)) { device in Text(device.name).tag(Optional(device.id)) }
+                    }
+                    Picker("Kursor wyjeżdża przez krawędź", selection: $model.sharedEdge) {
+                        Text("prawą").tag(ScreenEdge.right)
+                        Text("lewą").tag(ScreenEdge.left)
+                        Text("górną").tag(ScreenEdge.top)
+                        Text("dolną").tag(ScreenEdge.bottom)
+                    }
+                    if let error = model.sharedError {
+                        Text(error).font(.caption).foregroundStyle(Theme.Colors.warning)
+                    }
+                    Text("Przesuń kursor za krawędź ekranu Maca — mysz i klawiatura zaczną sterować drugim komputerem. Powrót: wyjedź kursorem z powrotem albo ⌃⌥⎋. Drugi komputer musi pozwalać na sterowanie.")
+                        .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
                 section("Sparowane urządzenia") {
                     let paired = model.devices.filter(\.paired)
                     if paired.isEmpty {
@@ -54,7 +98,8 @@ struct SettingsView: View {
                 section("Ogólne") {
                     Toggle("Uruchamiaj przy logowaniu", isOn: $launchAtLogin)
                         .onChange(of: launchAtLogin) { _, value in model.launchAtLogin = value }
-                    Text("Wysyłanie z Findera: zaznacz pliki → prawy przycisk → Usługi → „Wyślij przez Ferry”.")
+                    Toggle("Skrót ⌃⌥F wysyła pliki zaznaczone w Finderze", isOn: $model.sendHotkey)
+                    Text("Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”.")
                         .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                 }
                 section("Aktualizacje") {
@@ -67,6 +112,16 @@ struct SettingsView: View {
         .background(Theme.Colors.background)
         .tint(Theme.Colors.accent)
         .onAppear { launchAtLogin = model.launchAtLogin }
+    }
+
+    private func permissionRow(_ title: String, granted: Bool, request: @escaping () -> Void) -> some View {
+        HStack {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
+                .foregroundStyle(granted ? Color.green : Theme.Colors.warning)
+            Text(title).font(.caption)
+            Spacer()
+            if !granted { Button("Zezwól…", action: request).controlSize(.small) }
+        }
     }
 
     private func section(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {

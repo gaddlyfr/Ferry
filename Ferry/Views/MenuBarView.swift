@@ -7,6 +7,7 @@ struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var manualAddress = ""
     @State private var showManual = false
+    @State private var showAllHistory = false
 
     var body: some View {
         @Bindable var model = model
@@ -18,8 +19,11 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.warning)
             }
+            activity
             devices
+            if model.syncPeerID != nil { syncStatus }
             if !model.transfers.isEmpty { transfers }
+            if !model.clipHistory.isEmpty { history }
             Divider().overlay(Theme.Colors.border)
             footer
         }
@@ -48,6 +52,77 @@ struct MenuBarView: View {
             }
             .buttonStyle(.borderless)
             .help(Text("Ustawienia"))
+        }
+    }
+
+    /// Ktoś ogląda / steruje tym Makiem albo wspólna mysz steruje innym komputerem.
+    @ViewBuilder private var activity: some View {
+        if !model.remoteViewers.isEmpty {
+            Label("Połączony: \(Array(Set(model.remoteViewers)).sorted().joined(separator: ", "))", systemImage: "eye.fill")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.Colors.warning)
+        }
+        if let active = model.sharedActive {
+            Label("Mysz i klawiatura sterują: \(active) (⌃⌥⎋ — powrót)", systemImage: "cursorarrow.motionlines")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.Colors.accentLight)
+        } else if let error = model.sharedError {
+            Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Theme.Colors.warning)
+        }
+    }
+
+    private var syncStatus: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: model.syncing ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
+                .foregroundStyle(Theme.accentGradient)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Ferry Sync · \(model.syncDevice?.name ?? "?")").font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(syncText).font(.caption2).foregroundStyle(Theme.Colors.textSecondary).lineLimit(2)
+            }
+            Spacer()
+            Button { model.syncNow() } label: { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(.borderless)
+                .disabled(model.syncing)
+                .help(Text("Synchronizuj teraz"))
+            Button { model.openSyncFolder() } label: { Image(systemName: "folder") }
+                .buttonStyle(.borderless)
+                .help(Text("Otwórz folder Ferry Sync"))
+        }
+    }
+
+    private var syncText: String {
+        if let state = model.syncState { return state }
+        if model.syncing { return String(localized: "Synchronizuję…") }
+        guard let last = model.lastSync else {
+            return model.syncDevice?.online == true ? String(localized: "Czekam na pierwszą synchronizację…") : String(localized: "Drugi komputer jest poza siecią.")
+        }
+        var parts = [String(localized: "Zsynchronizowano \(last.date.formatted(date: .omitted, time: .shortened))")]
+        if last.pulled + last.pushed > 0 { parts.append("↓\(last.pulled) ↑\(last.pushed)") }
+        if last.conflicts > 0 { parts.append(String(localized: "konflikty: \(last.conflicts)")) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var history: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Historia schowka").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
+                Spacer()
+                Button(showAllHistory ? "Mniej" : "Więcej") { showAllHistory.toggle() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .opacity(model.clipHistory.count > 4 ? 1 : 0)
+                Button("Wyczyść") { model.clearHistory() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.clipHistory.prefix(showAllHistory ? FerryModel.historyLimit : 4)) { item in
+                        ClipRow(item: item)
+                    }
+                }
+            }
+            .frame(maxHeight: showAllHistory ? 220 : nil)
         }
     }
 
@@ -165,7 +240,21 @@ struct DeviceRow: View {
                         .help(Text("Wyślij pliki…"))
                     Button { model.sendClipboard(to: device) } label: { Image(systemName: "doc.on.clipboard") }
                         .help(Text("Wyślij schowek"))
+                    Button { model.openScreen(of: device, control: true) } label: { Image(systemName: "display") }
+                        .help(Text("Pokaż ekran i steruj"))
                     Menu {
+                        Button("Pokaż ekran (tylko podgląd)", systemImage: "eye") { model.openScreen(of: device, control: false) }
+                        Button("Pokaż ekran i steruj", systemImage: "cursorarrow.click") { model.openScreen(of: device, control: true) }
+                        Divider()
+                        Button(model.syncPeerID == device.id ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync",
+                               systemImage: "arrow.triangle.2.circlepath") {
+                            model.syncPeerID = model.syncPeerID == device.id ? nil : device.id
+                        }
+                        Button(model.sharedPeerID == device.id ? "Wyłącz wspólną mysz" : "Wspólna mysz i klawiatura",
+                               systemImage: "cursorarrow.motionlines") {
+                            model.sharedPeerID = model.sharedPeerID == device.id ? nil : device.id
+                        }
+                        Divider()
                         Button("Zapomnij to urządzenie", role: .destructive) { model.forget(device) }
                     } label: { Image(systemName: "ellipsis") }
                         .menuIndicator(.hidden)
@@ -234,6 +323,9 @@ struct TransferRow: View {
                 switch transfer.state {
                 case .running:
                     ProgressView(value: transfer.progress).controlSize(.small)
+                    if let speed = speedText {
+                        Text(speed).font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
+                    }
                 case .done:
                     Text(detail).font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
                 case let .failed(message):
@@ -255,6 +347,19 @@ struct TransferRow: View {
                                  : String(localized: "Do: \(transfer.peerName) · \(files)")
     }
 
+    private var speedText: String? {
+        if transfer.retry > 0 { return String(localized: "Połączenie przerwane — próba \(transfer.retry + 1)…") }
+        guard transfer.bytesPerSecond > 1 else { return nil }
+        var text = ByteCountFormatter.string(fromByteCount: Int64(transfer.bytesPerSecond), countStyle: .file) + "/s"
+        if let remaining = transfer.remaining {
+            let formatter = DateComponentsFormatter()
+            formatter.unitsStyle = .abbreviated
+            formatter.allowedUnits = remaining >= 3600 ? [.hour, .minute] : remaining >= 60 ? [.minute] : [.second]
+            text += " · " + String(localized: "zostało \(formatter.string(from: max(remaining, 1)) ?? "")")
+        }
+        return text
+    }
+
     private var detail: String {
         ByteCountFormatter.string(fromByteCount: transfer.totalBytes, countStyle: .file) + " · "
             + transfer.date.formatted(date: .omitted, time: .shortened)
@@ -270,3 +375,37 @@ extension NSItemProvider {
         }
     }
 }
+
+/// Wpis historii schowka: kliknięcie = z powrotem do schowka (i na drugi komputer).
+struct ClipRow: View {
+    @Environment(FerryModel.self) private var model
+    let item: ClipItem
+    @State private var hover = false
+
+    var body: some View {
+        Button { model.copyFromHistory(item) } label: {
+            HStack(spacing: Theme.Spacing.s) {
+                switch item.content {
+                case let .image(png):
+                    if let image = NSImage(data: png) {
+                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill).frame(width: 28, height: 20).clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                    }
+                    Text("Obrazek").font(.caption).foregroundStyle(Theme.Colors.textPrimary)
+                case .text:
+                    Text(item.preview).font(.caption).foregroundStyle(Theme.Colors.textPrimary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Text(item.from ?? String(localized: "ten Mac")).font(.caption2).foregroundStyle(Theme.Colors.textSecondary).lineLimit(1)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 6).fill(hover ? Theme.Colors.elevated : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(Text("Kliknij, żeby skopiować"))
+    }
+}
+
