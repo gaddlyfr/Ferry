@@ -23,7 +23,7 @@ public sealed class KvmLayoutTests
         Assert.Equal(Main, layout.Monitor);
         Assert.Equal(ScreenEdge.Bottom, layout.Edge);
         Assert.Equal(1080, layout.Remote.Y);
-        Assert.False(Monitors.Any(m => m.Overlaps(layout.Remote)));
+        Assert.DoesNotContain(Monitors, m => m.Overlaps(layout.Remote));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class KvmLayoutTests
         // Środek między monitorami: prawa krawędź głównego jest zajęta przez boczny.
         var layout = KvmLayout.Snap(Monitors, new Box(1500, 200, 800, 600))!;
         Assert.False(layout is { Monitor: var m, Edge: ScreenEdge.Right } && m == Main);
-        Assert.False(Monitors.Any(m => m.Overlaps(layout.Remote)));
+        Assert.DoesNotContain(Monitors, m => m.Overlaps(layout.Remote));
     }
 
     [Fact]
