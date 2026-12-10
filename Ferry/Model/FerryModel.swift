@@ -189,7 +189,12 @@ final class FerryModel {
     /// Pozwól sparowanym komputerom oglądać ten ekran / sterować myszą i klawiaturą.
     var allowScreenView: Bool { didSet { defaults.set(allowScreenView, forKey: "allowScreenView") } }
     var allowControl: Bool { didSet { defaults.set(allowControl, forKey: "allowControl") } }
-    var swapCommandControl: Bool { didSet { defaults.set(swapCommandControl, forKey: "swapCommandControl") } }
+    var swapCommandControl: Bool {
+        didSet {
+            defaults.set(swapCommandControl, forKey: "swapCommandControl")
+            injector.swapCommandControl = swapCommandControl
+        }
+    }
     /// Skrót ⌃⌥F „wyślij zaznaczone w Finderze”.
     var sendHotkey: Bool {
         didSet {
@@ -275,6 +280,7 @@ final class FerryModel {
         node = FerryNode(identity: identity, store: store, downloads: downloads)
         updates = UpdateChecker(repository: "Ferry")
         paired = store.all
+        injector.swapCommandControl = swapCommandControl
         node.delegate = self
         updates.canRestartNow = { [weak self] in
             guard let self else { return true }
@@ -312,7 +318,6 @@ final class FerryModel {
         }
         RunLoop.main.add(syncTimer, forMode: .common)
         self.syncTimer = syncTimer
-        injector.swapCommandControl = { [weak self] in MainActor.assumeIsolated { self?.swapCommandControl ?? true } }
         injector.viewBounds = { [capturer] in capturer.currentBounds }
         sharedMouse.node = node
         sharedMouse.target = { [weak self] in self?.sharedTarget }

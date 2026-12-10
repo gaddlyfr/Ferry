@@ -24,8 +24,9 @@ final class SharedMouseController {
     /// i czy łapacz pod kursorem czeka na puszczenie.
     private var dragChangeCount = NSPasteboard(name: .drag).changeCount
     private var catching = false
-    /// Znacznik naszych własnych zdarzeń (przepuszczane bez zmian).
-    private static let marker: Int64 = 0x4645_5259
+    /// Znacznik naszych własnych zdarzeń (łapacz, zdarzenia od drugiego komputera) — przepuszczane bez zmian
+    /// i bez sprawdzania krawędzi (inaczej sterowany Mac „odbijał” kursor z powrotem na drugi komputer).
+    nonisolated static let marker: Int64 = 0x4645_5259
 
     var isRunning: Bool { tap != nil }
 

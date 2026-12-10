@@ -259,8 +259,13 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
 
 /// Wykonuje zdarzenia myszy i klawiatury z drugiego komputera (CGEvent, wymaga zgody „Dostępność”).
 final class InputInjector: InputSink, @unchecked Sendable {
-    /// Zamiana Ctrl ↔ ⌘, gdy steruje komputer z Windows.
-    var swapCommandControl: () -> Bool = { true }
+    /// Zamiana Ctrl ↔ ⌘, gdy steruje komputer z Windows. Czytane z wątków sieci — zwykła wartość pod blokadą,
+    /// nie odczyt z modelu (MainActor), który poza wątkiem głównym kończył się awarią.
+    var swapCommandControl: Bool {
+        get { lock.withLock { swapKeys } }
+        set { lock.withLock { swapKeys = newValue } }
+    }
+    private var swapKeys = true
     /// Ekran oglądany w podglądzie — współrzędne `move` są względem niego (PROTOCOL 7.3).
     var viewBounds: () -> CGRect = { CGDisplayBounds(CGMainDisplayID()) }
 
@@ -290,9 +295,9 @@ final class InputInjector: InputSink, @unchecked Sendable {
             click(button, down: down)
         case let .scroll(dx, dy):
             CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(-dy.rounded()), wheel2: Int32(-dx.rounded()),
-                    wheel3: 0)?.post(tap: .cghidEventTap)
+                    wheel3: 0)?.postInjected()
         case let .key(code, down):
-            key(peer.platform == "windows" && swapCommandControl() ? KeyMap.swapped(code) : code, down: down)
+            key(peer.platform == "windows" && swapKeys ? KeyMap.swapped(code) : code, down: down)
         }
     }
 
@@ -300,7 +305,7 @@ final class InputInjector: InputSink, @unchecked Sendable {
         let type: CGEventType = buttonsDown.contains(0) ? .leftMouseDragged : buttonsDown.contains(1) ? .rightMouseDragged
             : buttonsDown.contains(2) ? .otherMouseDragged : .mouseMoved
         let button: CGMouseButton = buttonsDown.contains(1) ? .right : buttonsDown.contains(2) ? .center : .left
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)?.post(tap: .cghidEventTap)
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)?.postInjected()
     }
 
     /// Kursor wjechał z plikami — czekamy na nie z „wirtualnie” wciśniętym przyciskiem (tu jeszcze niewciśniętym).
@@ -367,7 +372,7 @@ final class InputInjector: InputSink, @unchecked Sendable {
         }
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: cgButton)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(lastClick?.count ?? 1))
-        event?.post(tap: .cghidEventTap)
+        event?.postInjected()
     }
 
     private func key(_ code: String, down: Bool) {
@@ -382,7 +387,7 @@ final class InputInjector: InputSink, @unchecked Sendable {
         if modifiers.contains("AltLeft") || modifiers.contains("AltRight") { flags.insert(.maskAlternate) }
         if modifiers.contains("MetaLeft") || modifiers.contains("MetaRight") { flags.insert(.maskCommand) }
         event?.flags = flags
-        event?.post(tap: .cghidEventTap)
+        event?.postInjected()
     }
 
     // MARK: Wspólna mysz (ten Mac jest sterowany)
@@ -491,3 +496,11 @@ final class HardwareJPEG: @unchecked Sendable {
     }
 }
 
+
+extension CGEvent {
+    /// Zdarzenie od drugiego komputera: oznaczone, żeby wspólna mysz tego Maca go nie przechwytywała.
+    func postInjected() {
+        setIntegerValueField(.eventSourceUserData, value: SharedMouseController.marker)
+        post(tap: .cghidEventTap)
+    }
+}
