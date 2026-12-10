@@ -186,7 +186,7 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 
 ### 7.3 Wybór ekranu w podglądzie (`displays`)
 
-- Przed `screen-start` klient może zapytać: `{"t":"displays"}` → `{"t":"displays","list":[{"id":0,"name":"DELL U2720Q","w":3840,"h":2160,"main":true},{"id":1,"name":"Ekran 2","w":1920,"h":1080,"main":false}]}`. Pusta lista = podgląd niedozwolony albo jeden ekran. Rozmowa trwa dalej.
+- Przed `screen-start` (albo w osobnej rozmowie — np. do układu wspólnej myszy) klient może zapytać: `{"t":"displays"}` → `{"t":"displays","list":[{"id":0,"name":"DELL U2720Q","w":3840,"h":2160,"main":true},{"id":1,"name":"Ekran 2","w":1920,"h":1080,"main":false}]}`. Pusta lista = ani podgląd, ani sterowanie niedozwolone. Rozmowa trwa dalej.
 - `screen-start` i `screen-config` mają pole `"display": id` (domyślnie 0 = ekran główny). Po zmianie ekranu serwer zaczyna od klatki kluczowej; klatki mają nowe `w`/`h`.
 - Współrzędne `input` `move` (6.4) dotyczą wybranego ekranu.
 - Nieznany `id` → ekran główny.

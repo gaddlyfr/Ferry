@@ -15,7 +15,7 @@ public sealed partial class FerryNode
             case "displays":
             {
                 // Lista ekranów przed screen-start (PROTOCOL 7.3); rozmowa trwa dalej.
-                var source = session.Has(Caps.Displays) && host.RemoteAccessFor(peer) is { View: true, Source: { } s } ? s : null;
+                var source = session.Has(Caps.Displays) && host.RemoteAccessFor(peer) is { Source: { } s } a && (a.View || a.Control) ? s : null;
                 var list = new JsonArray((source?.Displays ?? []).Select(d => (JsonNode)d.ToJson()).ToArray());
                 await session.Channel.SendAsync(new JsonObject { ["t"] = "displays", ["list"] = list });
                 return false;
@@ -255,6 +255,18 @@ public sealed partial class FerryNode
             session.Channel.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Ekrany drugiego komputera (do układu wspólnej myszy). Pusta lista = brak zgody albo starsza wersja.</summary>
+    public async Task<List<DisplayInfo>> GetDisplaysAsync(PairedPeer peer, string remoteHost, int port)
+    {
+        var session = await OpenSessionAsync(peer, remoteHost, port);
+        using var channel = session.Channel;
+        if (!session.Has(Caps.Displays)) return [];
+        await channel.SendAsync(new JsonObject { ["t"] = "displays" });
+        var list = DisplayInfo.ParseList(await channel.ExpectAsync("displays"));
+        try { await channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
+        return list;
     }
 
     /// <summary>Wspólna mysz: kursor wjeżdża na ekran drugiego komputera.</summary>
