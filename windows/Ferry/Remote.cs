@@ -93,6 +93,11 @@ public sealed class ScreenCapturer : IScreenSource
     [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr previous);
 
     private Drawing.Bitmap? _bitmap; // ten sam bufor dla kolejnych klatek
+    private DesktopDuplication? _duplication;
+    private DateTime _duplicationRetryAt;
+
+    /// <summary>Sposób kopiowania ekranu (do ustawień): Desktop Duplication albo GDI z powodem.</summary>
+    public static string Method { get; private set; } = "jeszcze nieużywana";
     private byte[]? _previous;
     private ScreenFrame? _lastFrame;
     private readonly object _lock = new();
@@ -159,8 +164,38 @@ public sealed class ScreenCapturer : IScreenSource
     /// <summary>Kopia ekranu w docelowym rozmiarze (StretchBlt) do tablicy BGR24; same = identyczna z poprzednią.</summary>
     private byte[] Grab(ScreenSettings settings, out int width, out int height, out int stride, out bool same, bool even = false)
     {
+        var bounds = Forms.Screen.PrimaryScreen!.Bounds;
+        if (DateTime.UtcNow >= _duplicationRetryAt)
         {
-            var bounds = Forms.Screen.PrimaryScreen!.Bounds;
+            try
+            {
+                if (_duplication == null)
+                {
+                    _duplication = new DesktopDuplication(bounds.X, bounds.Y);
+                    Method = "Desktop Duplication (karta graficzna)";
+                    WindowsH264.Log($"Kopia ekranu: {Method}, {_duplication.SourceWidth}×{_duplication.SourceHeight}");
+                }
+                var d = _duplication;
+                width = Math.Min(settings.MaxWidth, d.SourceWidth);
+                height = (int)Math.Round(d.SourceHeight * (double)width / d.SourceWidth);
+                if (even) { width &= ~1; height &= ~1; }
+                // Czekamy na nową klatkę najwyżej pół okresu — przy nieruchomym ekranie wraca „bez zmian”.
+                var pixels = d.Grab(width, height, Math.Clamp(500 / Math.Max(settings.Fps, 1), 1, 50), out stride, out same);
+                if (!same) DrawCursor(pixels, width, height, stride, (double)width / d.SourceWidth, d.Left, d.Top);
+                _previous = null;
+                return pixels;
+            }
+            catch (Exception e)
+            {
+                _duplication?.Dispose();
+                _duplication = null;
+                _duplicationRetryAt = DateTime.UtcNow.AddSeconds(5);
+                var method = $"GDI (Desktop Duplication: {e.Message})";
+                if (method != Method) WindowsH264.Log($"Kopia ekranu: {method}");
+                Method = method;
+            }
+        }
+        {
             width = Math.Min(settings.MaxWidth, bounds.Width);
             height = (int)Math.Round(bounds.Height * (double)width / bounds.Width);
             if (even) { width &= ~1; height &= ~1; } // H.264 / NV12 wymagają parzystych wymiarów
@@ -204,6 +239,32 @@ public sealed class ScreenCapturer : IScreenSource
             _previous = pixels;
             return pixels;
         }
+    }
+
+    /// <summary>Kursor na obrazie z Desktop Duplication (tam go nie ma): rysowany na małym wycinku przez GDI i wklejany z powrotem.</summary>
+    private static void DrawCursor(byte[] pixels, int width, int height, int stride, double scale, int left, int top)
+    {
+        var cursor = new Win32.CURSORINFO { cbSize = Marshal.SizeOf<Win32.CURSORINFO>() };
+        if (!Win32.GetCursorInfo(ref cursor) || (cursor.flags & Win32.CURSOR_SHOWING) == 0) return;
+        int size = Math.Max(12, (int)(32 * Math.Max(scale, 0.5)));
+        int x = (int)((cursor.ptScreenPos.X - left) * scale), y = (int)((cursor.ptScreenPos.Y - top) * scale);
+        int x0 = Math.Max(0, x), y0 = Math.Max(0, y), x1 = Math.Min(width, x + size), y1 = Math.Min(height, y + size);
+        if (x1 <= x0 || y1 <= y0) return;
+        int pw = x1 - x0, ph = y1 - y0;
+        using var patch = new Drawing.Bitmap(pw, ph, PixelFormat.Format24bppRgb);
+        var rect = new Drawing.Rectangle(0, 0, pw, ph);
+        var data = patch.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+        for (int r = 0; r < ph; r++) Marshal.Copy(pixels, (y0 + r) * stride + x0 * 3, data.Scan0 + r * data.Stride, pw * 3);
+        patch.UnlockBits(data);
+        using (var g = Drawing.Graphics.FromImage(patch))
+        {
+            var hdc = g.GetHdc();
+            try { Win32.DrawIconEx(hdc, x - x0, y - y0, cursor.hCursor, size, size, 0, IntPtr.Zero, Win32.DI_NORMAL); }
+            finally { g.ReleaseHdc(hdc); }
+        }
+        data = patch.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        for (int r = 0; r < ph; r++) Marshal.Copy(data.Scan0 + r * data.Stride, pixels, (y0 + r) * stride + x0 * 3, pw * 3);
+        patch.UnlockBits(data);
     }
 
     /// <summary>Kodowanie JPEG (bez blokady — może się nakładać z kopią następnej klatki).</summary>

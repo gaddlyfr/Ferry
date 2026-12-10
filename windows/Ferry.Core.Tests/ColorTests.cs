@@ -6,6 +6,34 @@ namespace Ferry.Core.Tests;
 public class ColorTests
 {
     [Fact]
+    public unsafe void ScaleBgraAveragesAreasAndCopiesAtFullSize()
+    {
+        // 4×2 BGRA: lewa połowa czarna, prawa biała, kolor (B,G,R) zależny od kolumny.
+        const int sw = 4, sh = 2, sstride = sw * 4 + 8;
+        var src = new byte[sstride * sh];
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < sw; x++)
+            {
+                int i = y * sstride + x * 4;
+                byte v = x < 2 ? (byte)0 : (byte)255;
+                src[i] = v; src[i + 1] = (byte)(x * 10); src[i + 2] = 7; src[i + 3] = 255;
+            }
+        var half = new byte[2 * 3 + 2]; // 2×1, wiersz co 8 B
+        fixed (byte* p = src) ColorConvert.ScaleBgraToBgr24((IntPtr)p, sw, sh, sstride, half, 2, 1, 8);
+        Assert.Equal(new byte[] { 0, 5, 7, 255, 25, 7 }, half[..6]); // średnie 2×2: G = (0+10)/2, (20+30)/2
+        var full = new byte[sw * 3 * sh];
+        fixed (byte* p = src) ColorConvert.ScaleBgraToBgr24((IntPtr)p, sw, sh, sstride, full, sw, sh, sw * 3);
+        Assert.Equal(new byte[] { 0, 0, 7, 0, 10, 7, 255, 20, 7, 255, 30, 7 }, full[..12]);
+        // Duży obraz (kilka pasów, skala niecałkowita): jednolity kolor zostaje dokładnie ten sam.
+        const int bw = 2560, bh = 1440;
+        var big = new byte[bw * 4 * bh];
+        for (int i = 0; i < big.Length; i += 4) { big[i] = 30; big[i + 1] = 120; big[i + 2] = 220; }
+        var scaled = new byte[1920 * 3 * 1080];
+        fixed (byte* p = big) ColorConvert.ScaleBgraToBgr24((IntPtr)p, bw, bh, bw * 4, scaled, 1920, 1080, 1920 * 3);
+        for (int i = 0; i < scaled.Length; i += 3) Assert.True(scaled[i] == 30 && scaled[i + 1] == 120 && scaled[i + 2] == 220);
+    }
+
+    [Fact]
     public void ParallelConversionMatchesSingleThreaded()
     {
         const int w = 1282, h = 724, stride = 1282 * 3 + 2; // nie wielokrotność pasa, wiersze z dopełnieniem

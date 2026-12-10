@@ -10,7 +10,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Ferry\WindowsH264.cs" Link="WindowsH264.cs" />
+    <Compile Include="..\Ferry\DesktopDuplication.cs" Link="DesktopDuplication.cs" />
     <ProjectReference Include="..\Ferry.Core\Ferry.Core.csproj" />
     <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
   </ItemGroup>
 </Project>

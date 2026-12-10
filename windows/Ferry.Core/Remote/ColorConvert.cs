@@ -47,6 +47,56 @@ public static class ColorConvert
         }
     }
 
+    /// <summary>Obraz BGRA32 (np. zmapowana tekstura z Desktop Duplication, wiersze co <paramref name="srcStride"/>) → BGR24
+    /// w rozmiarze docelowym (≤ źródło), z uśrednianiem pikseli z obszaru (jak HALFTONE w GDI). Na kilku rdzeniach.</summary>
+    public static unsafe void ScaleBgraToBgr24(IntPtr src, int srcWidth, int srcHeight, int srcStride, byte[] dst, int width, int height, int dstStride)
+    {
+        // Granice obszarów źródła dla każdej kolumny / wiersza wyniku (co najmniej 1 piksel).
+        var xs = new int[width + 1];
+        var ys = new int[height + 1];
+        for (int x = 0; x <= width; x++) xs[x] = (int)((long)x * srcWidth / width);
+        for (int y = 0; y <= height; y++) ys[y] = (int)((long)y * srcHeight / height);
+        for (int x = 0; x < width; x++) if (xs[x + 1] <= xs[x]) xs[x + 1] = Math.Min(srcWidth, xs[x] + 1);
+        for (int y = 0; y < height; y++) if (ys[y + 1] <= ys[y]) ys[y + 1] = Math.Min(srcHeight, ys[y] + 1);
+        byte* source = (byte*)src;
+        bool same = width == srcWidth && height == srcHeight;
+        Parallel.For(0, (height + Band - 1) / Band, band =>
+        {
+            for (int y = band * Band; y < Math.Min(height, (band + 1) * Band); y++)
+            {
+                fixed (byte* outRow0 = &dst[y * dstStride])
+                {
+                    byte* outRow = outRow0;
+                    if (same)
+                    {
+                        byte* inRow = source + (long)y * srcStride;
+                        for (int x = 0; x < width; x++)
+                        {
+                            outRow[x * 3] = inRow[x * 4];
+                            outRow[x * 3 + 1] = inRow[x * 4 + 1];
+                            outRow[x * 3 + 2] = inRow[x * 4 + 2];
+                        }
+                        continue;
+                    }
+                    int y0 = ys[y], y1 = ys[y + 1];
+                    for (int x = 0; x < width; x++)
+                    {
+                        int x0 = xs[x], x1 = xs[x + 1], b = 0, g = 0, r = 0;
+                        for (int sy = y0; sy < y1; sy++)
+                        {
+                            byte* p = source + (long)sy * srcStride + x0 * 4;
+                            for (int sx = x0; sx < x1; sx++, p += 4) { b += p[0]; g += p[1]; r += p[2]; }
+                        }
+                        int n = (x1 - x0) * (y1 - y0), half = n / 2;
+                        outRow[x * 3] = (byte)((b + half) / n);
+                        outRow[x * 3 + 1] = (byte)((g + half) / n);
+                        outRow[x * 3 + 2] = (byte)((r + half) / n);
+                    }
+                }
+            }
+        });
+    }
+
     private static byte Luma(int r, int g, int b) => (byte)(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
 
     /// <summary>NV12 → BGRA32 na kilku rdzeniach (pasy wierszy).</summary>

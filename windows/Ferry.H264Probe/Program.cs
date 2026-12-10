@@ -161,5 +161,50 @@ Console.WriteLine("ICodecAPI koder: " + string.Join(", ", new (string, Guid, obj
     return r;
 })));
 
+// 6. Kopia ekranu: GDI (StretchBlt) i Desktop Duplication — tylko raport (maszyna CI może nie mieć pulpitu).
+{
+    int sw0 = Gdi.GetSystemMetrics(0), sh0 = Gdi.GetSystemMetrics(1);
+    Console.WriteLine($"Ekran: {sw0}×{sh0}");
+    try
+    {
+        var screen = Gdi.GetDC(IntPtr.Zero);
+        var mem = Gdi.CreateCompatibleDC(screen);
+        var bmp = Gdi.CreateCompatibleBitmap(screen, sw0, sh0);
+        Gdi.SelectObject(mem, bmp);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 30; i++) Gdi.StretchBlt(mem, 0, 0, sw0, sh0, screen, 0, 0, sw0, sh0, 0x00CC0020);
+        Console.WriteLine($"POMIAR kopia GDI: {sw.Elapsed.TotalMilliseconds / 30:F1} ms/klatkę");
+        Gdi.DeleteObject(bmp); Gdi.DeleteDC(mem); Gdi.ReleaseDC(IntPtr.Zero, screen);
+    }
+    catch (Exception e) { Console.WriteLine($"GDI: {e.Message}"); }
+    try
+    {
+        using var dda = new DesktopDuplication(0, 0);
+        Console.WriteLine($"Desktop Duplication: {dda.SourceWidth}×{dda.SourceHeight}");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int fresh = 0;
+        var first = dda.Grab(dda.SourceWidth & ~1, dda.SourceHeight & ~1, 500, out int st, out _);
+        Console.WriteLine($"POMIAR pierwsza klatka DXGI: {sw.Elapsed.TotalMilliseconds:F1} ms, {first.Length} B");
+        int tw = Math.Min(1280, dda.SourceWidth) & ~1, th = (int)Math.Round(dda.SourceHeight * (double)tw / dda.SourceWidth) & ~1;
+        sw.Restart();
+        for (int i = 0; i < 30; i++) { dda.Grab(tw, th, 8, out _, out bool same); if (!same) fresh++; }
+        Console.WriteLine($"POMIAR DXGI {tw}×{th}: {sw.Elapsed.TotalMilliseconds / 30:F1} ms/wywołanie, nowych klatek {fresh}/30");
+    }
+    catch (Exception e) { Console.WriteLine($"Desktop Duplication niedostępne: {e.GetType().Name}: {e.Message}"); }
+}
+
 Console.WriteLine(failures == 0 ? "WSZYSTKO OK" : $"BŁĘDY: {failures}");
 return failures == 0 ? 0 : 1;
+
+static class Gdi
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int w, int h);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] public static extern bool StretchBlt(IntPtr dest, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, int rop);
+}

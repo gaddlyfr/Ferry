@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["windows/Ferry/WindowsH264.cs", "windows/Ferry.H264Probe/**", "windows/Ferry.Core/Remote/**", ".github/workflows/windows-h264.yml"]
+    paths: ["windows/Ferry/WindowsH264.cs", "windows/Ferry/DesktopDuplication.cs", "windows/Ferry.H264Probe/**", "windows/Ferry.Core/Remote/**", ".github/workflows/windows-h264.yml"]
 
 jobs:
   probe:
