@@ -32,6 +32,18 @@ enum ScreenViewerWindow {
         accessory.view = controls
         accessory.layoutAttribute = .trailing
         window.addTitlebarAccessoryViewController(accessory)
+        controls.onSizeChange = { [weak window] width, height in
+            guard let window else { return }
+            let aspect = Double(width) / Double(height)
+            guard abs(aspect - window.contentAspectRatio.width / max(window.contentAspectRatio.height, 1)) > 0.01 else { return }
+            window.contentAspectRatio = NSSize(width: aspect, height: 1)
+            var frame = window.frame
+            let content = window.contentRect(forFrameRect: frame)
+            let newHeight = content.width / aspect
+            frame.origin.y += content.height - newHeight
+            frame.size.height += newHeight - content.height
+            window.setFrame(frame, display: true, animate: true)
+        }
         window.isReleasedWhenClosed = false
         window.center()
         window.makeFirstResponder(view)
@@ -171,9 +183,14 @@ final class ScreenControls: NSStackView {
     private let resolution = NSPopUpButton()
     private let fps = NSPopUpButton()
     private let quality = NSPopUpButton()
+    /// Ekran drugiego komputera (PROTOCOL 7.3) — tylko gdy ma ich kilka.
+    private let display = NSPopUpButton()
     private let meter = NSTextField(labelWithString: "")
     private var frames: [Date] = []
     private var size = ""
+    private var lastSize = (0, 0)
+    /// Nowy rozmiar obrazu (np. inny ekran) — okno dopasowuje proporcje.
+    var onSizeChange: ((Int, Int) -> Void)?
 
     static let widths: [(String, Int)] = [("720p", 1280), ("1080p", 1920), ("1440p", 2560), (String(localized: "Pełna"), 3840)]
     static let rates = [10, 15, 30, 60]
@@ -200,19 +217,31 @@ final class ScreenControls: NSStackView {
             popup.isEnabled = screen.canConfigure
             if !screen.canConfigure { popup.toolTip = String(localized: "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.") }
         }
+        for item in screen.displays {
+            display.addItem(withTitle: item.main ? String(localized: "\(item.name) (główny)") : item.name)
+            display.lastItem?.tag = item.id
+        }
+        display.selectItem(withTag: screen.display)
+        display.controlSize = .small
+        display.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        display.target = self
+        display.action = #selector(changed)
+        display.toolTip = String(localized: "Ekran")
+        display.isHidden = screen.displays.count < 2
         resolution.toolTip = resolution.toolTip ?? String(localized: "Rozdzielczość")
         fps.toolTip = fps.toolTip ?? String(localized: "Klatki na sekundę")
         quality.toolTip = quality.toolTip ?? String(localized: "Jakość obrazu")
         meter.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         meter.textColor = .secondaryLabelColor
-        for view in [meter, resolution, fps, quality] { addArrangedSubview(view) }
+        for view in [meter, display, resolution, fps, quality] { addArrangedSubview(view) }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     var settings: ScreenSettings {
         ScreenSettings(maxWidth: Self.widths[max(resolution.indexOfSelectedItem, 0)].1, fps: Self.rates[max(fps.indexOfSelectedItem, 0)],
-                       quality: Self.qualities[max(quality.indexOfSelectedItem, 0)].1)
+                       quality: Self.qualities[max(quality.indexOfSelectedItem, 0)].1,
+                       display: screen.displays.count > 1 ? max(display.selectedTag(), 0) : 0)
     }
 
     @objc private func changed() {
@@ -228,6 +257,10 @@ final class ScreenControls: NSStackView {
         frames.append(now)
         frames.removeAll { now.timeIntervalSince($0) > 1 }
         size = "\(width)×\(height)"
+        if lastSize != (width, height), width > 0, height > 0 {
+            lastSize = (width, height)
+            onSizeChange?(width, height)
+        }
         meter.stringValue = "\(frames.count) kl./s · \(size) · \(codec == .h264 ? "H.264" : "JPEG")"
     }
 }
