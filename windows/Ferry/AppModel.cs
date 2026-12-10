@@ -837,7 +837,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     private void SetupRemote()
     {
-        Injector = new InputInjector(() => Settings.SwapCommandControl);
+        Injector = new InputInjector(() => Settings.SwapCommandControl, () => Capturer.CurrentBounds);
         SharedMouse.Node = Node;
         SharedMouse.Target = () =>
         {
@@ -860,6 +860,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Settings.ScreenWidth = settings.MaxWidth;
         Settings.ScreenFps = settings.Fps;
         Settings.ScreenQuality = settings.Quality;
+        Settings.ScreenDisplay = settings.Display;
         Settings.Save();
     }
 
@@ -882,7 +883,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         {
             try
             {
-                var settings = new ScreenSettings(Settings.ScreenWidth, Settings.ScreenFps, Settings.ScreenQuality).Clamped;
+                var settings = new ScreenSettings(Settings.ScreenWidth, Settings.ScreenFps, Settings.ScreenQuality, Settings.ScreenDisplay).Clamped;
                 var screen = await Node.OpenScreenAsync(peer, host, port, settings, control,
                     WindowsH264.Available ? ScreenCodec.H264 : ScreenCodec.Jpeg);
                 await _ui.InvokeAsync(() => new ViewerWindow(screen, device.Name, this, settings).Show());

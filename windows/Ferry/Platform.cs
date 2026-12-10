@@ -34,6 +34,7 @@ public sealed class Settings
     public int ScreenWidth { get; set; } = 1920;
     public int ScreenFps { get; set; } = 30;
     public double ScreenQuality { get; set; } = 0.6;
+    public int ScreenDisplay { get; set; }
     /// <summary>Skrót „wyślij zaznaczone pliki” (Ctrl+Alt+F).</summary>
     public bool SendHotkey { get; set; } = true;
     /// <summary>Pozwól sparowanym komputerom widzieć stan tego komputera (bateria, procesor, pamięć, dysk).</summary>

@@ -8,6 +8,8 @@
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource AccentLight}" FontSize="14"
                            VerticalAlignment="Center" Margin="4,0,12,0"/>
+                <ComboBox x:Name="DisplayBox" Width="170" MinHeight="30" Margin="0,0,6,0" ToolTip="Ekran drugiego komputera" SelectionChanged="OnSettingsChanged"
+                          Visibility="Collapsed"/>
                 <ComboBox x:Name="ResolutionBox" Width="96" MinHeight="30" Margin="0,0,6,0" ToolTip="Rozdzielczość" SelectionChanged="OnSettingsChanged"/>
                 <ComboBox x:Name="FpsBox" Width="96" MinHeight="30" Margin="0,0,6,0" ToolTip="Klatki na sekundę" SelectionChanged="OnSettingsChanged"/>
                 <ComboBox x:Name="QualityBox" Width="96" MinHeight="30" Margin="0,0,14,0" ToolTip="Jakość obrazu" SelectionChanged="OnSettingsChanged"/>

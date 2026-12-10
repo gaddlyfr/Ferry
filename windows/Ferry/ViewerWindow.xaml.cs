@@ -29,6 +29,10 @@ public partial class ViewerWindow : Window
         foreach (var (n, _) in Widths) ResolutionBox.Items.Add(n);
         foreach (var r in Rates) FpsBox.Items.Add($"{r} kl./s");
         foreach (var (n, _) in Qualities) QualityBox.Items.Add(n);
+        // Kilka ekranów po drugiej stronie — wybór monitora (PROTOCOL 7.3).
+        foreach (var d in screen.Displays) DisplayBox.Items.Add($"{d.Name} · {d.Width}×{d.Height}");
+        DisplayBox.Visibility = screen.Displays.Count > 1 && screen.CanConfigure ? Visibility.Visible : Visibility.Collapsed;
+        DisplayBox.SelectedIndex = Math.Max(0, screen.Displays.ToList().FindIndex(d => d.Id == screen.Display));
         ResolutionBox.SelectedIndex = Math.Max(0, Array.FindIndex(Widths, w => w.Width >= settings.MaxWidth));
         FpsBox.SelectedIndex = Math.Max(0, Array.FindIndex(Rates, r => r >= settings.Fps));
         QualityBox.SelectedIndex = Math.Max(0, Array.FindIndex(Qualities, q => q.Quality >= settings.Quality - 0.01));
@@ -211,7 +215,8 @@ public partial class ViewerWindow : Window
     private void OnSettingsChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (!_ready || ResolutionBox.SelectedIndex < 0 || FpsBox.SelectedIndex < 0 || QualityBox.SelectedIndex < 0) return;
-        var settings = new ScreenSettings(Widths[ResolutionBox.SelectedIndex].Width, Rates[FpsBox.SelectedIndex], Qualities[QualityBox.SelectedIndex].Quality);
+        var display = DisplayBox.SelectedIndex >= 0 && DisplayBox.SelectedIndex < _screen.Displays.Count ? _screen.Displays[DisplayBox.SelectedIndex].Id : 0;
+        var settings = new ScreenSettings(Widths[ResolutionBox.SelectedIndex].Width, Rates[FpsBox.SelectedIndex], Qualities[QualityBox.SelectedIndex].Quality, display);
         _model.SaveScreenSettings(settings);
         _ = _screen.ConfigureAsync(settings);
         Frame.Focus();

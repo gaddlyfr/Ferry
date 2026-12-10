@@ -93,6 +93,23 @@ public sealed class ScreenCapturer : IScreenSource
     [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr previous);
 
     private Drawing.Bitmap? _bitmap; // ten sam bufor dla kolejnych klatek
+    private Drawing.Rectangle _duplicationBounds;
+
+    /// <summary>Ekrany: główny ma id 0, pozostałe po kolei od lewej (PROTOCOL 7.3).</summary>
+    private static List<Forms.Screen> OrderedScreens() =>
+        Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToList();
+
+    public IReadOnlyList<DisplayInfo> Displays =>
+        OrderedScreens().Select((s, i) => new DisplayInfo(i, s.Primary ? "Główny" : $"Ekran {i + 1}", s.Bounds.Width, s.Bounds.Height, s.Primary)).ToList();
+
+    /// <summary>Obszar ekranu z ostatniej klatki — do przeliczania współrzędnych myszy z podglądu.</summary>
+    public Drawing.Rectangle CurrentBounds { get; private set; } = Forms.Screen.PrimaryScreen!.Bounds;
+
+    private static Drawing.Rectangle BoundsFor(int display)
+    {
+        var screens = OrderedScreens();
+        return (display >= 0 && display < screens.Count ? screens[display] : screens[0]).Bounds;
+    }
     private DesktopDuplication? _duplication;
     private DateTime _duplicationRetryAt;
 
@@ -164,7 +181,15 @@ public sealed class ScreenCapturer : IScreenSource
     /// <summary>Kopia ekranu w docelowym rozmiarze (StretchBlt) do tablicy BGR24; same = identyczna z poprzednią.</summary>
     private byte[] Grab(ScreenSettings settings, out int width, out int height, out int stride, out bool same, bool even = false)
     {
-        var bounds = Forms.Screen.PrimaryScreen!.Bounds;
+        var bounds = BoundsFor(settings.Display);
+        CurrentBounds = bounds;
+        if (_duplication != null && _duplicationBounds != bounds)
+        {
+            // Inny monitor — nowa kopia przez Desktop Duplication na właściwym wyjściu.
+            _duplication.Dispose();
+            _duplication = null;
+            _previous = null;
+        }
         if (DateTime.UtcNow >= _duplicationRetryAt)
         {
             try
@@ -172,6 +197,7 @@ public sealed class ScreenCapturer : IScreenSource
                 if (_duplication == null)
                 {
                     _duplication = new DesktopDuplication(bounds.X, bounds.Y);
+                    _duplicationBounds = bounds;
                     Method = "Desktop Duplication (karta graficzna)";
                     WindowsH264.Log($"Kopia ekranu: {Method}, {_duplication.SourceWidth}×{_duplication.SourceHeight}");
                 }
@@ -297,7 +323,7 @@ public sealed class ScreenCapturer : IScreenSource
 }
 
 /// <summary>Wykonuje zdarzenia z drugiego komputera przez SendInput.</summary>
-public sealed class InputInjector(Func<bool> swapCommandControl) : IInputSink
+public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Rectangle>? viewedScreen = null) : IInputSink
 {
     private readonly object _lock = new();
     private readonly HashSet<int> _buttons = [];
@@ -311,7 +337,8 @@ public sealed class InputInjector(Func<bool> swapCommandControl) : IInputSink
             switch (e.Kind)
             {
                 case InputKind.Move:
-                    var screen = Forms.Screen.PrimaryScreen!.Bounds;
+                    // Współrzędne względem ekranu pokazywanego w podglądzie (PROTOCOL 7.3).
+                    var screen = viewedScreen?.Invoke() ?? Forms.Screen.PrimaryScreen!.Bounds;
                     MoveTo((int)(screen.X + e.X * (screen.Width - 1)), (int)(screen.Y + e.Y * (screen.Height - 1)));
                     break;
                 case InputKind.Relative:
