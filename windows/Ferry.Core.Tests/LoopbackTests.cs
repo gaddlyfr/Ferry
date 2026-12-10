@@ -99,6 +99,33 @@ public sealed class LoopbackTests : IDisposable
     }
 
     [Fact]
+    public async Task IdentifyRecognizesPairedDeviceByAddress()
+    {
+        Assert.Null(await _a.IdentifyAsync("127.0.0.1", _b.Port)); // jeszcze niesparowane
+        await PairAB();
+        var who = await _a.IdentifyAsync("127.0.0.1", _b.Port);
+        Assert.Equal("bbbb", who?.Id);
+        Assert.Null(await _a.IdentifyAsync("127.0.0.1", 1)); // nikt nie słucha
+        // Po „pingu” serwer dalej działa normalnie.
+        await _a.SendClipboardAsync("po pingu", who!, "127.0.0.1", _b.Port);
+        Assert.Contains("po pingu", _hostB.Clips);
+    }
+
+    [Fact]
+    public void ManualAddressSurvivesTouchAndCanBeCleared()
+    {
+        var store = new PeerStore(Path.Combine(_root, "S"));
+        store.Save(new PairedPeer("cccc", "PC", "windows", new byte[32]) { LastHost = "192.168.1.5" });
+        store.SetManual("cccc", "100.64.0.7", 47800);
+        store.Touch("cccc", null, "192.168.1.9", 47801);
+        var again = new PeerStore(Path.Combine(_root, "S")).Get("cccc")!;
+        Assert.Equal(("100.64.0.7", (int?)47800), (again.ManualHost, again.ManualPort));
+        Assert.Equal("192.168.1.9", again.LastHost);
+        store.SetManual("cccc", null, null);
+        Assert.Null(store.Get("cccc")!.ManualHost);
+    }
+
+    [Fact]
     public async Task DeclinedPairingStoresNothing()
     {
         _hostB.AcceptPairing = false;

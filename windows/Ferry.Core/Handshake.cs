@@ -82,13 +82,21 @@ public static class Handshake
     public static byte[] Plain(JsonObject json) => Encoding.UTF8.GetBytes(json.ToJsonString());
 
     /// <summary>Strona łącząca się. <paramref name="pairedKey"/> = null → parowanie.</summary>
-    public static async Task<Session> ClientAsync(FrameChannel channel, LocalIdentity identity, byte[]? pairedKey)
+    public static Task<Session> ClientAsync(FrameChannel channel, LocalIdentity identity, byte[]? pairedKey) =>
+        ClientAsync(channel, identity, pairedKey == null ? PairMode.Pair : PairMode.Paired, _ => pairedKey);
+
+    /// <summary>Połączenie sparowane z urządzeniem, którego jeszcze nie znamy (np. adres wpisany ręcznie):
+    /// klucz wybierany po id z odpowiedzi serwera. Brak klucza → <see cref="FerryError.UnknownDevice"/>.</summary>
+    public static Task<Session> ClientAnyAsync(FrameChannel channel, LocalIdentity identity, Func<string, byte[]?> keyFor) =>
+        ClientAsync(channel, identity, PairMode.Paired, keyFor);
+
+    private static async Task<Session> ClientAsync(FrameChannel channel, LocalIdentity identity, PairMode mode, Func<string, byte[]?> keyFor)
     {
-        var mode = pairedKey == null ? PairMode.Pair : PairMode.Paired;
         using var key = FerryCrypto.NewKey();
         var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps, App = Hello.AppVersion };
         await channel.SendAsync(Plain(hello.ToJson()));
         var reply = Hello.Parse(SecureChannel.ParseJson(await channel.ReceiveAsync()));
+        var pairedKey = mode == PairMode.Pair ? null : keyFor(reply.Id) ?? throw new FerryException(FerryError.UnknownDevice);
         var ecdh = FerryCrypto.SharedSecret(key, reply.Key);
         var keys = FerryCrypto.DeriveKeys(mode, ecdh, hello.Nonce, reply.Nonce, pairedKey);
         var secure = new SecureChannel(channel, keys.ClientToServer, keys.ServerToClient);

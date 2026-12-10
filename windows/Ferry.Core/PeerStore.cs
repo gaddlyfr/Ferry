@@ -9,6 +9,9 @@ public sealed record PairedPeer(string Id, string Name, string Platform, byte[] 
     public string? LastHost { get; init; }
     public int? LastPort { get; init; }
     public DateTime PairedAt { get; init; } = DateTime.UtcNow;
+    /// <summary>Stały adres wpisany ręcznie (np. Tailscale/VPN) — nie nadpisują go rozgłoszenia z sieci lokalnej.</summary>
+    public string? ManualHost { get; init; }
+    public int? ManualPort { get; init; }
 }
 
 /// <summary>Sparowane urządzenia w pliku JSON (Windows: %APPDATA%\Ferry\peers.json). Bezpieczne dla wielu wątków.</summary>
@@ -79,6 +82,17 @@ public sealed class PeerStore
             _peers[id] = updated;
         }
         if (changed) Persist();
+    }
+
+    /// <summary>Ustawia albo czyści (null) stały adres urządzenia.</summary>
+    public void SetManual(string id, string? host, int? port)
+    {
+        lock (_lock)
+        {
+            if (!_peers.TryGetValue(id, out var peer)) return;
+            _peers[id] = peer with { ManualHost = host, ManualPort = host == null ? null : port };
+        }
+        Persist();
     }
 
     public void Remove(string id)

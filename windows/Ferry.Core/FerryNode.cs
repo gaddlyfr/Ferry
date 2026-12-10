@@ -390,6 +390,30 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         }
     }
 
+    /// <summary>Sprawdza, które sparowane urządzenie odpowiada pod adresem (połączenie + auth + bye).
+    /// null = pod adresem nikt nie słucha albo to urządzenie niesparowane. Służy też jako „ping” (np. przez Tailscale).</summary>
+    public async Task<PairedPeer?> IdentifyAsync(string remoteHost, int port, TimeSpan? timeout = null)
+    {
+        FrameChannel channel;
+        try { channel = await FrameChannel.ConnectAsync(remoteHost, port, timeout ?? TimeSpan.FromSeconds(3)); }
+        catch (FerryException) { return null; }
+        using (channel)
+        {
+            try
+            {
+                channel.SetTimeout(timeout ?? TimeSpan.FromSeconds(5));
+                var session = await Handshake.ClientAnyAsync(channel, Identity, Store.KeyFor);
+                try { await session.Channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
+                Store.Touch(session.Peer.Id, session.Peer.Name, remoteHost, port);
+                return Store.Get(session.Peer.Id);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
+
     public Task SendClipboardAsync(string text, PairedPeer peer, string remoteHost, int port) =>
         SendClipboardAsync(ClipboardContent.FromText(text), peer, remoteHost, port);
 
