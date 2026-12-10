@@ -292,6 +292,77 @@ final class InteropTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(decoded, 15, "Wszystkie klatki przeszły przez C# bez uszkodzeń")
     }
 
+    /// Rozszerzenia 1.4 (PROTOCOL 7) w obie strony: stan, schowek na żądanie, ekrany, rozpoznanie po adresie, gość, przeciąganie.
+    @MainActor
+    func testExtensions14BothWays() async throws {
+        let macSource = FakeSource()
+        let macSink = FakeSink()
+        delegate.access = RemoteAccess(view: true, control: true, source: macSource, sink: macSink)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: dotnet)
+        process.arguments = [cli!, "--data", root.appending(path: "win5").path, "--name", "PC (1.4)", "--yes", "--screen-test", "--guest",
+                             "--status", "--clip", "schowek z PC ✅", "serve", "50100", "--no-discovery"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        let output = OutputBuffer()
+        pipe.fileHandleForReading.readabilityHandler = { output.append($0.availableData) }
+        try process.run()
+        processes.append(process)
+        try await waitFor(output, "READY ")
+        let ready = output.text.split(separator: "\n").first { $0.hasPrefix("READY ") }!.split(separator: " ")
+        let winPort = UInt16(ready[1])!
+        let winPeer = try await node.pair(host: "127.0.0.1", port: winPort)
+
+        // Mac → Windows.
+        let status = try await node.status(of: winPeer, host: "127.0.0.1", port: winPort)
+        XCTAssertEqual(status, PeerStatus(battery: 0.5, charging: false, cpu: 0.25, ram: 0.5, diskFree: 100, diskTotal: 1000, uptime: 3600))
+        let clip = try await node.clipboard(of: winPeer, host: "127.0.0.1", port: winPort)
+        XCTAssertEqual(clip, .text("schowek z PC ✅"))
+        let displays = try await node.displays(of: winPeer, host: "127.0.0.1", port: winPort)
+        XCTAssertEqual(displays.map(\.id), [0, 1])
+        XCTAssertEqual(displays.first?.main, true)
+        let found = await node.identify(host: "127.0.0.1", port: winPort)
+        XCTAssertEqual(found?.id, winPeer.id)
+
+        let file = root.appending(path: "od gościa.txt")
+        try Data("gość".utf8).write(to: file)
+        try await node.sendFiles([file], to: .guest(id: winPeer.id, name: "PC", platform: "windows"), host: "127.0.0.1", port: winPort)
+        try await waitFor(output, "TRANSFER IN Finished")
+        XCTAssertEqual(try String(contentsOf: root.appending(path: "win5/dl/od gościa.txt"), encoding: .utf8), "gość")
+
+        let shared = try await node.openShared(with: winPeer, host: "127.0.0.1", port: winPort, edge: .left, position: 0.5)
+        XCTAssertTrue(shared.canDrag)
+        try await shared.sendDrag(batch: "mac-batch-1", names: ["przeciągnięty.txt"])
+        try await waitFor(output, "DRAG mac-batch-1 przeciągnięty.txt")
+        let dragged = root.appending(path: "przeciągnięty.txt")
+        try Data("drag".utf8).write(to: dragged)
+        try await node.sendFiles([dragged], to: winPeer, host: "127.0.0.1", port: winPort, dragBatch: "mac-batch-1")
+        try await waitFor(output, "DRAGGED mac-batch-1 przeciągnięty.txt")
+        shared.close()
+
+        // Windows → Mac.
+        delegate.status = PeerStatus(battery: nil, cpu: 0.1, ram: 0.2, diskFree: 5, diskTotal: 10, uptime: 60)
+        let winStatus = try await run(["status", "127.0.0.1", "\(node.port)", "mac-test"], data: "win5")
+        XCTAssertTrue(winStatus.contains(#""cpu":0.1"#) && !winStatus.contains("battery"), winStatus)
+        delegate.pull = .content(.text("schowek z Maca"))
+        let winClip = try await run(["clip-get", "127.0.0.1", "\(node.port)", "mac-test"], data: "win5")
+        XCTAssertTrue(winClip.contains("CLIPGET text"), winClip)
+        let winDisplays = try await run(["displays", "127.0.0.1", "\(node.port)", "mac-test"], data: "win5")
+        XCTAssertTrue(winDisplays.contains("DISPLAYS 0:1920x1080:main,1:1080x1920:side"), winDisplays)
+
+        node.guestAllowed = { true }
+        let winGuest = try await run(["guest-send", "127.0.0.1", "\(node.port)", "mac-test", file.path], data: "win5")
+        XCTAssertTrue(winGuest.contains("GUEST OK"), winGuest)
+        XCTAssertEqual(try String(contentsOf: root.appending(path: "mac-dl/od gościa.txt"), encoding: .utf8), "gość")
+
+        let winDrag = try await run(["kvm-drag", "127.0.0.1", "\(node.port)", "mac-test", dragged.path], data: "win5")
+        XCTAssertTrue(winDrag.contains("DRAG OK canDrag=True"), winDrag)
+        XCTAssertEqual(macSink.drags.first?.names, ["przeciągnięty.txt"])
+        for _ in 0..<100 where delegate.drags.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(delegate.drags.first?.1.map(\.lastPathComponent), ["przeciągnięty.txt"])
+        if let folder = delegate.drags.first?.1.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
+    }
+
     @MainActor
     func testMacPairsWithWindows() async throws {
         let (winPort, output) = try serve(data: "win2", port: 49700)
