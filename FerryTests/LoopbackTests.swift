@@ -55,11 +55,11 @@ final class TestDelegate: FerryNodeDelegate {
 }
 
 final class LoopbackTests: XCTestCase {
-    private var root: URL!
-    private var a: FerryNode!
-    private var b: FerryNode!
-    private var delegateA: TestDelegate!
-    private var delegateB: TestDelegate!
+    var root: URL!
+    var a: FerryNode!
+    var b: FerryNode!
+    var delegateA: TestDelegate!
+    var delegateB: TestDelegate!
     private static var nextPort: UInt16 = 48800
 
     @MainActor
@@ -84,7 +84,7 @@ final class LoopbackTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func pairAB() async throws -> PairedPeer {
+    func pairAB() async throws -> PairedPeer {
         try await a.pair(host: "127.0.0.1", port: b.port)
     }
 
@@ -214,7 +214,7 @@ final class LoopbackTests: XCTestCase {
         }
     }
 
-    private func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 3) async throws {
+    func waitUntil(_ condition: @escaping () -> Bool, timeout: TimeInterval = 3) async throws {
         let end = Date().addingTimeInterval(timeout)
         while !condition() {
             if Date() > end { XCTFail("Nie doczekano się"); return }

@@ -367,6 +367,18 @@ final class FerryNode: @unchecked Sendable {
         }
     }
 
+    /// Sprawdza, które sparowane urządzenie odpowiada pod adresem (połączenie + `auth` + `bye`, PROTOCOL 7.0).
+    /// nil = nikt nie słucha albo urządzenie niesparowane. Służy też jako „ping” (np. przez Tailscale).
+    func identify(host: String, port: UInt16, timeout: TimeInterval = 3) async -> PairedPeer? {
+        guard let channel = try? await FrameChannel.connect(host: host, port: port, timeout: timeout) else { return nil }
+        defer { channel.close() }
+        channel.setTimeout(timeout + 2)
+        guard let session = try? await Handshake.clientAny(channel, identity: identity, keyFor: { store.key(for: $0) }) else { return nil }
+        try? await session.channel.send(["t": "bye"])
+        store.touch(id: session.peer.id, name: session.peer.name, host: host, port: port)
+        return store.peer(session.peer.id)
+    }
+
     func sendClipboard(_ text: String, to peer: PairedPeer, host: String, port: UInt16) async throws {
         try await sendClipboard(.text(text), to: peer, host: host, port: port)
     }

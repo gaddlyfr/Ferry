@@ -11,6 +11,16 @@ struct PairedPeer: Codable, Identifiable, Hashable, Sendable {
     var lastHost: String?
     var lastPort: UInt16?
     var pairedAt: Date = Date()
+    /// Stały adres wpisany ręcznie (np. Tailscale/VPN) — rozgłoszenia z sieci lokalnej go nie nadpisują.
+    var manualHost: String?
+    var manualPort: UInt16?
+
+    /// Niesparowane urządzenie, do którego wysyłamy jako gość (pusty klucz, PROTOCOL 7.4).
+    static func guest(id: String, name: String, platform: String) -> PairedPeer {
+        PairedPeer(id: id, name: name, platform: platform, key: Data())
+    }
+
+    var isGuest: Bool { key.isEmpty }
 }
 
 /// Sparowane urządzenia w `~/Library/Application Support/Ferry/peers.json` (prawa 0600).
@@ -63,6 +73,17 @@ final class PeerStore: @unchecked Sendable {
         peers[id] = peer
         lock.unlock()
         if changed { persist() }
+    }
+
+    /// Ustawia albo czyści (nil) stały adres urządzenia.
+    func setManual(id: String, host: String?, port: UInt16?) {
+        lock.lock()
+        guard var peer = peers[id] else { lock.unlock(); return }
+        peer.manualHost = host
+        peer.manualPort = host == nil ? nil : port
+        peers[id] = peer
+        lock.unlock()
+        persist()
     }
 
     func remove(_ id: String) {
