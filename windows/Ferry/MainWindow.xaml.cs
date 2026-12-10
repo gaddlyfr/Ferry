@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 
 namespace Ferry;
@@ -30,10 +32,21 @@ public partial class MainWindow : Window
         _model.Refresh();
         Show();
         UpdateLayout();
+        // Okno ma 14 px marginesu na cień — sam margines daje odstęp od krawędzi.
         var area = SystemParameters.WorkArea;
-        Left = area.Right - ActualWidth - 12;
-        Top = area.Bottom - ActualHeight - 12;
+        Left = area.Right - ActualWidth;
+        Top = area.Bottom - ActualHeight;
         Activate();
+        AnimateIn();
+    }
+
+    /// <summary>Krótkie wsunięcie od dołu z pojawieniem (jak wysuwane okna Windows 11).</summary>
+    private void AnimateIn()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var time = TimeSpan.FromMilliseconds(180);
+        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, time) { EasingFunction = ease });
+        Slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(16, 0, time) { EasingFunction = ease });
     }
 
     public void Toggle()
@@ -89,7 +102,7 @@ public partial class MainWindow : Window
     {
         if (DeviceOf(sender) is not { } device || sender is not Button button) return;
         var menu = new ContextMenu();
-        var folder = new MenuItem { Header = "Wyślij folder…" };
+        var folder = new MenuItem { Header = "Wyślij folder…", Icon = "\uE8B7" };
         folder.Click += (_, _) =>
         {
             var dialog = new OpenFolderDialog { Title = $"Wyślij folder do: {device.Name}", Multiselect = true };
@@ -103,15 +116,15 @@ public partial class MainWindow : Window
                 _keepOpen = false;
             }
         };
-        var view = new MenuItem { Header = "Pokaż ekran (tylko podgląd)" };
+        var view = new MenuItem { Header = "Pokaż ekran (tylko podgląd)", Icon = "\uE7B3" };
         view.Click += (_, _) => _model.OpenScreen(device, control: false);
-        var control = new MenuItem { Header = "Pokaż ekran i steruj" };
+        var control = new MenuItem { Header = "Pokaż ekran i steruj", Icon = "\uE7F4" };
         control.Click += (_, _) => _model.OpenScreen(device, control: true);
-        var sync = new MenuItem { Header = _model.SyncPeerId == device.Id ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync" };
+        var sync = new MenuItem { Header = _model.SyncPeerId == device.Id ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync", Icon = "\uE895" };
         sync.Click += (_, _) => _model.SyncPeerId = _model.SyncPeerId == device.Id ? null : device.Id;
-        var shared = new MenuItem { Header = _model.KvmPeerId == device.Id ? "Wyłącz wspólną mysz" : "Wspólna mysz i klawiatura" };
+        var shared = new MenuItem { Header = _model.KvmPeerId == device.Id ? "Wyłącz wspólną mysz" : "Wspólna mysz i klawiatura", Icon = "\uE962" };
         shared.Click += (_, _) => _model.KvmPeerId = _model.KvmPeerId == device.Id ? null : device.Id;
-        var forget = new MenuItem { Header = "Zapomnij to urządzenie" };
+        var forget = new MenuItem { Header = "Zapomnij to urządzenie", Icon = "\uE74D" };
         forget.Click += (_, _) => _model.Forget(device);
         menu.Items.Add(folder);
         menu.Items.Add(view);
@@ -151,8 +164,9 @@ public partial class MainWindow : Window
     private void ResetCard(object sender)
     {
         if (sender is not Border border) return;
-        border.BorderBrush = (System.Windows.Media.Brush)FindResource("Border");
-        border.Background = (System.Windows.Media.Brush)FindResource("Surface");
+        // Wracamy do wartości ze stylu (z podświetleniem po najechaniu).
+        border.ClearValue(Border.BorderBrushProperty);
+        border.ClearValue(Border.BackgroundProperty);
     }
 
     // ------------------------------------------------------------------ adres IP
