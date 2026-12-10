@@ -74,29 +74,75 @@ private final class DropOverlay: NSView {
     }
 }
 
-/// Globalny skrót ⌃⌥F: wysyła pliki zaznaczone w Finderze (Carbon — nie wymaga zgody „Dostępność”).
+/// Globalny skrót (Carbon — nie wymaga zgody „Dostępność”). Jeden wspólny odbiorca zdarzeń rozdziela je po id.
 @MainActor
-final class SendHotKey {
-    static let shared = SendHotKey()
+class GlobalHotKey {
+    private static var handler: EventHandlerRef?
+    private static var registered: [UInt32: GlobalHotKey] = [:]
+
     var action: (() -> Void)?
+    private let id: UInt32
+    private let keyCode: Int
     private var reference: EventHotKeyRef?
-    private var handler: EventHandlerRef?
+
+    init(id: UInt32, keyCode: Int) {
+        self.id = id
+        self.keyCode = keyCode
+    }
 
     func register() {
         guard reference == nil else { return }
-        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            Task { @MainActor in SendHotKey.shared.action?() }
-            return noErr
-        }, 1, &type, nil, &handler)
-        let id = EventHotKeyID(signature: OSType(0x4652_5259), id: 1) // "FRRY"
-        RegisterEventHotKey(UInt32(kVK_ANSI_F), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &reference)
+        Self.installHandler()
+        Self.registered[id] = self
+        let hotKeyID = EventHotKeyID(signature: OSType(0x4652_5259), id: id) // "FRRY"
+        RegisterEventHotKey(UInt32(keyCode), UInt32(controlKey | optionKey), hotKeyID, GetApplicationEventTarget(), 0, &reference)
     }
 
     func unregister() {
         if let reference { UnregisterEventHotKey(reference) }
         reference = nil
+        Self.registered[id] = nil
     }
+
+    private static func installHandler() {
+        guard handler == nil else { return }
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hotKeyID = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                              MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
+            let id = hotKeyID.id
+            Task { @MainActor in GlobalHotKey.registered[id]?.action?() }
+            return noErr
+        }, 1, &type, nil, &handler)
+    }
+}
+
+/// ⌃⌥V: pobiera schowek drugiego komputera i wkleja go (PROTOCOL 7.2).
+@MainActor
+final class PasteHotKey: GlobalHotKey {
+    static let shared = PasteHotKey(id: 2, keyCode: kVK_ANSI_V)
+
+    /// Wkleja (⌘V) po puszczeniu ⌃ i ⌥ — inaczej wyszłoby ⌃⌥⌘V. Wymaga zgody „Dostępność”.
+    static func paste() async {
+        for _ in 0..<100 {
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            if !flags.contains(.maskControl), !flags.contains(.maskAlternate) { break }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let v = CGKeyCode(kVK_ANSI_V)
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: v, keyDown: down)
+            event?.flags = .maskCommand
+            event?.post(tap: .cghidEventTap)
+        }
+    }
+}
+
+/// ⌃⌥F: wysyła pliki zaznaczone w Finderze.
+@MainActor
+final class SendHotKey: GlobalHotKey {
+    static let shared = SendHotKey(id: 1, keyCode: kVK_ANSI_F)
 
     /// Zaznaczenie w Finderze (przy pierwszym użyciu macOS zapyta o zgodę na sterowanie Finderem).
     static func finderSelection() -> [URL] {
