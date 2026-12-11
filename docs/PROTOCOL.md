@@ -162,7 +162,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 
 - Klient = komputer, którego mysz i klawiatura sterują drugim. Gdy kursor klienta wyjedzie za ustawioną krawędź, klient wysyła `{"t":"kvm-start","edge":"left|right|top|bottom","pos":0.4}` — `edge` to krawędź ekranu **serwera**, przez którą kursor wjeżdża; `pos` 0…1 wzdłuż tej krawędzi.
 - Od 1.8.7 opcjonalnie `"display": id` (z `displays`, 7.3) — ekran serwera, przez którego krawędź kursor wjeżdża (układ ekranów z kilkoma monitorami drugiego komputera). Serwer wpuszcza kursor na ten ekran, pozwala chodzić po wszystkich swoich ekranach (poza nimi — przyciśnięty do ekranu, na którym był) i oddaje go (`kvm-leave`) tylko przez tę krawędź tego ekranu, gdy kursor nie trafia na inny ekran. Bez `display` — jak wcześniej (Mac: ekran główny, Windows: cały pulpit). Starsze wersje pole pomijają.
-- Serwer → `ok` albo `error` `disabled` (sterowanie niedozwolone). Ustawia kursor przy tej krawędzi.
+- Serwer → `ok` albo `error` `disabled` (sterowanie niedozwolone) albo — od 1.9.0 — `error` `kvm-busy` (serwer sam steruje teraz klientem albo właśnie przejmuje kursor; obie strony naraz nie sterują sobą nawzajem). Ustawia kursor przy tej krawędzi. Strona sterowana wspólną myszą sama nie wysyła `kvm-start`, dopóki sesja trwa.
 - Klient przechwytuje swoją mysz i klawiaturę i wysyła `input` jak w 6.4, z ruchem względnym `{"t":"input","k":"rel","dx":3,"dy":-1}` (punkty ekranu).
 - Gdy kursor serwera wyjedzie z powrotem przez krawędź wejścia, serwer wysyła `{"t":"kvm-leave","pos":0.6}`. Klient oddaje kursor u siebie (w miejscu `pos` przy swojej krawędzi) i kończy `bye`.
 - Awaryjnie: zerwane połączenie albo skrót ⌃⌥⎋ / Ctrl+Alt+Esc u klienta kończy przechwytywanie.
