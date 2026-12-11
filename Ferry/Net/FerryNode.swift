@@ -67,6 +67,10 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool, reason: String?)
     /// „Pytaj przed zmianą plików w Ferry Sync”: drugi komputer (prowadzący) chce nadpisać albo usunąć plik.
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
+    /// Komputer dołączył do grupy przez ten Mac (albo ten Mac przez niego) — PROTOCOL 9.
+    func node(_ node: FerryNode, joinedGroup group: String, peer: PairedPeer, incoming: Bool)
+    /// Błędny PIN w grupie (od drugiej strony albo jej potwierdzenie się nie zgadza).
+    func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool)
 }
 
 extension FerryNodeDelegate {
@@ -75,6 +79,8 @@ extension FerryNodeDelegate {
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool { true }
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer,
               timeout: TimeInterval) async -> Bool { true }
+    func node(_ node: FerryNode, joinedGroup group: String, peer: PairedPeer, incoming: Bool) {}
+    func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool) {}
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -146,6 +152,11 @@ final class FerryNode: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ferry.node")
     private let lock = NSLock()
     private var pairingInProgress = false
+    /// Grupy tego komputera (PROTOCOL 9); nil = grupy wyłączone (np. testy bez grup).
+    var groups: GroupStore?
+    /// Trwające dołączenia do grup (przychodzące) — najwyżej `maxGroupJoins` naraz.
+    private var groupJoins = 0
+    static let maxGroupJoins = 2
     /// Tryb gościa włączony (PROTOCOL 7.4): niesparowane urządzenia mogą przysłać pliki.
     var guestAllowed: (@Sendable () -> Bool)?
     private static let guestMessages: Set<String> = ["files", "file", "file-end", "bye"]
@@ -298,6 +309,21 @@ final class FerryNode: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Czy wolno teraz przyjąć dołączenie do grupy `id`: nil albo kod błędu (PROTOCOL 9). Rezerwuje miejsce.
+    private func reserveGroupJoin(_ id: String) -> String? {
+        guard let group = groups?.group(id) else { return "no-group" }
+        guard !group.locked else { return "group-locked" }
+        return lock.withLock {
+            guard groupJoins < Self.maxGroupJoins else { return "busy" }
+            groupJoins += 1
+            return nil
+        }
+    }
+
+    private func releaseGroupJoin() {
+        lock.withLock { groupJoins = max(0, groupJoins - 1) }
+    }
+
     private func handleIncoming(_ channel: FrameChannel) async {
         do {
             try await channel.start()
@@ -306,8 +332,11 @@ final class FerryNode: @unchecked Sendable {
             let session = try await Handshake.server(channel, identity: identity, keyFor: { store.key(for: $0) }, canPair: {
                 reservedPairing = beginPairing()
                 return reservedPairing
-            }, canGuest: { guestAllowed?() ?? false })
-            if session.mode == .pair {
+            }, canGuest: { guestAllowed?() ?? false }, canJoinGroup: { reserveGroupJoin($0) })
+            if session.mode == .group {
+                defer { releaseGroupJoin() }
+                _ = try await runGroupJoin(session, groupID: session.peer.group ?? "", pin: nil, host: channel.remoteHost, port: nil)
+            } else if session.mode == .pair {
                 defer { endPairing() }
                 _ = try await runPairing(session, host: channel.remoteHost, port: nil, incoming: true)
             } else if session.mode == .guest {

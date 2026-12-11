@@ -1,6 +1,12 @@
 import Darwin
 import Foundation
 
+/// Grupa ogłaszana w rozgłoszeniu (PROTOCOL 9) — bez PIN-u.
+struct AdvertisedGroup: Equatable, Hashable, Sendable {
+    var id: String
+    var name: String
+}
+
 /// Usłyszane urządzenie.
 struct Beacon: Equatable, Sendable {
     var id: String
@@ -11,21 +17,37 @@ struct Beacon: Equatable, Sendable {
     var seen: Date
     /// Tryb gościa włączony (PROTOCOL 7.4) — można wysłać pliki bez parowania.
     var guest = false
+    /// Grupy, do których należy (PROTOCOL 9; puste u starszych wersji i Windows).
+    var groups: [AdvertisedGroup] = []
+
+    static let maxGroups = 8
 
     /// `{"ferry":1,"id":…,"name":…,"platform":…,"port":…}` (PROTOCOL 1).
     static func parse(_ data: Data, host: String, now: Date = Date()) -> Beacon? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], (json["ferry"] as? Int) == 1,
               let id = json["id"] as? String, !id.isEmpty, id.count <= 64,
               let port = json["port"] as? Int, (1...65535).contains(port) else { return nil }
+        let groups: [AdvertisedGroup] = (json["groups"] as? [Any] ?? []).prefix(maxGroups).compactMap { item in
+            guard let entry = item as? [String: Any], let id = entry["id"] as? String, !id.isEmpty, id.count <= 64 else { return nil }
+            return AdvertisedGroup(id: id.lowercased(), name: FerryGroup.cleanName(entry["name"] as? String ?? "?"))
+        }
         return Beacon(id: id.lowercased(), name: String((json["name"] as? String ?? "?").prefix(64)),
                       platform: (json["platform"] as? String) == "windows" ? "windows" : "mac",
-                      host: host, port: UInt16(port), seen: now, guest: json["guest"] as? Bool ?? false)
+                      host: host, port: UInt16(port), seen: now, guest: json["guest"] as? Bool ?? false, groups: groups)
     }
 
-    /// `guest` — pole tylko, gdy tryb gościa jest włączony (inaczej rozgłoszenie jak w 1.0).
-    static func payload(identity: LocalIdentity, port: UInt16, guest: Bool = false) -> Data {
+    /// `guest` — pole tylko, gdy tryb gościa jest włączony (inaczej rozgłoszenie jak w 1.0); `groups` — tylko, gdy niepuste.
+    static func payload(identity: LocalIdentity, port: UInt16, guest: Bool = false, groups: [AdvertisedGroup] = []) -> Data {
         var json: [String: Any] = ["ferry": 1, "id": identity.id, "name": identity.name, "platform": identity.platform, "port": Int(port)]
         if guest { json["guest"] = true }
+        // Rozgłoszenie mieści się w jednym pakiecie bez dzielenia (≤ 1200 bajtów) — nadmiarowe grupy pomijane.
+        var list = Array(groups.prefix(maxGroups))
+        while !list.isEmpty {
+            json["groups"] = list.map { ["id": $0.id, "name": $0.name] }
+            if let data = try? JSONSerialization.data(withJSONObject: json), data.count <= 1200 { return data }
+            list.removeLast()
+        }
+        json["groups"] = nil
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
     }
 }
@@ -45,6 +67,8 @@ final class Discovery: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ferry.discovery")
     /// Tryb gościa włączony — rozgłaszany, żeby niesparowane urządzenia mogły wysłać pliki.
     var guest: (@Sendable () -> Bool)?
+    /// Grupy tego komputera (PROTOCOL 9).
+    var groups: (@Sendable () -> [AdvertisedGroup])?
 
     init(identity: LocalIdentity, tcpPort: UInt16, udpPort: UInt16 = Discovery.defaultPort, onBeacon: @escaping @Sendable (Beacon) -> Void) {
         self.identity = identity
@@ -99,7 +123,8 @@ final class Discovery: @unchecked Sendable {
 
     private func announce() {
         guard socketFD >= 0 else { return }
-        let payload = Beacon.payload(identity: identity, port: tcpPort, guest: guest?() ?? false)
+        let payload = Beacon.payload(identity: identity, port: tcpPort, guest: guest?() ?? false,
+                                     groups: groups?() ?? [])
         for target in Set(["255.255.255.255"] + Self.broadcastAddresses()) {
             var address = sockaddr_in()
             address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -117,7 +142,7 @@ final class Discovery: @unchecked Sendable {
     }
 
     private func receive() {
-        var buffer = [UInt8](repeating: 0, count: 2048)
+        var buffer = [UInt8](repeating: 0, count: 8192)
         var from = sockaddr_in()
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let count = withUnsafeMutablePointer(to: &from) {

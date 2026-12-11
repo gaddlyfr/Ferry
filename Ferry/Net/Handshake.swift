@@ -28,7 +28,10 @@ enum Caps {
     static let wait = "wait"
     // 1.7.1 (PROTOCOL 8.5): powiadomienie „rozłączyłem Cię / połączyłem z powrotem”.
     static let pause = "pause"
-    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait, pause]
+    // 1.8 (PROTOCOL 9): grupy — dołączanie PIN-em, grupy w rozgłoszeniu.
+    static let group = "group"
+    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait, pause,
+                                   group]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).
@@ -42,6 +45,8 @@ struct Hello: Sendable, Equatable {
     var caps: Set<String> = []
     /// Wersja aplikacji (do diagnozy; opcjonalna).
     var app: String?
+    /// Tylko `mode: "group"` od klienta: id grupy, do której dołącza (PROTOCOL 9).
+    var group: String?
 
     static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
@@ -50,6 +55,7 @@ struct Hello: Sendable, Equatable {
                                    "key": key.base64EncodedString(), "nonce": nonce.base64EncodedString()]
         if !caps.isEmpty { json["caps"] = caps.sorted() }
         if let app { json["app"] = app }
+        if let group { json["group"] = group }
         return json
     }
 
@@ -84,6 +90,7 @@ struct Hello: Sendable, Equatable {
         self.nonce = nonce
         self.caps = Set((json["caps"] as? [Any] ?? []).compactMap { $0 as? String })
         self.app = (json["app"] as? String).map { String($0.prefix(32)) }
+        self.group = (json["group"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0.lowercased() }
     }
 }
 
@@ -97,6 +104,10 @@ struct Session {
     let pairKey: Data?
     /// Rozszerzenia dostępne w tej sesji (obie strony je mają).
     var caps: Set<String> = []
+    /// `mode: "group"`: sid i klucze z `hello` (do uzgodnienia z PIN-em, PROTOCOL 9).
+    var sid = Data()
+    var clientKey = Data()
+    var serverKey = Data()
 
     func has(_ cap: String) -> Bool { caps.contains(cap) }
 }
@@ -129,12 +140,18 @@ enum Handshake {
         try await client(channel, identity: identity, mode: .guest, keyFor: { _ in nil })
     }
 
-    private static func client(_ channel: FrameChannel, identity: LocalIdentity, mode: FerryCrypto.Mode,
+    /// Dołączenie do grupy (PROTOCOL 9): po `hello` trzeba jeszcze uzgodnić PIN (`FerryNode.runGroupJoin`).
+    static func clientGroup(_ channel: FrameChannel, identity: LocalIdentity, group: String) async throws -> Session {
+        try await client(channel, identity: identity, mode: .group, group: group, keyFor: { _ in nil })
+    }
+
+    private static func client(_ channel: FrameChannel, identity: LocalIdentity, mode: FerryCrypto.Mode, group: String? = nil,
                                keyFor: (String) -> Data?) async throws -> Session {
         let privateKey = P256.KeyAgreement.PrivateKey()
-        let hello = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: mode,
+        var hello = Hello(id: identity.id, name: identity.name, platform: identity.platform, mode: mode,
                           key: privateKey.publicKey.x963Representation, nonce: FerryCrypto.randomBytes(32), caps: identity.caps,
                           app: Hello.appVersion)
+        hello.group = group
         try await channel.send(plain(hello.json))
         let replyData = try await channel.receive()
         let reply = try Hello(json: parse(replyData))
@@ -156,17 +173,19 @@ enum Handshake {
             }
         }
         return Session(channel: secure, peer: reply, mode: mode, code: keys.code, pairKey: keys.pairKey,
-                       caps: identity.caps.intersection(reply.caps))
+                       caps: identity.caps.intersection(reply.caps), sid: hello.nonce + reply.nonce,
+                       clientKey: hello.key, serverKey: reply.key)
     }
 
     /// Strona nasłuchująca. `keyFor` zwraca zapisany klucz urządzenia; `canPair` — czy wolno teraz parować;
-    /// `canGuest` — czy tryb gościa jest włączony (PROTOCOL 7.4).
+    /// `canGuest` — czy tryb gościa jest włączony (PROTOCOL 7.4); `canJoinGroup` — nil albo kod błędu (PROTOCOL 9).
     static func server(
         _ channel: FrameChannel,
         identity: LocalIdentity,
         keyFor: (String) -> Data?,
         canPair: () -> Bool,
-        canGuest: () -> Bool = { false }
+        canGuest: () -> Bool = { false },
+        canJoinGroup: (String) -> String? = { _ in "no-group" }
     ) async throws -> Session {
         let request: Hello
         do {
@@ -188,6 +207,11 @@ enum Handshake {
                 try? await channel.send(plain(["t": "error", "code": "guest-off"]))
                 throw FerryError.remote(code: "guest-off", message: nil)
             }
+        } else if request.mode == .group {
+            if let refusal = canJoinGroup(request.group ?? "") {
+                try? await channel.send(plain(["t": "error", "code": refusal]))
+                throw FerryError.remote(code: refusal, message: nil)
+            }
         } else if !canPair() {
             try? await channel.send(plain(["t": "error", "code": "busy"]))
             throw FerryError.remote(code: "busy", message: nil)
@@ -206,6 +230,7 @@ enum Handshake {
             try await secure.send(["t": "auth"])
         }
         return Session(channel: secure, peer: request, mode: request.mode, code: keys.code, pairKey: keys.pairKey,
-                       caps: identity.caps.intersection(request.caps))
+                       caps: identity.caps.intersection(request.caps), sid: request.nonce + reply.nonce,
+                       clientKey: request.key, serverKey: reply.key)
     }
 }

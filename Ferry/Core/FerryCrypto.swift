@@ -8,6 +8,8 @@ enum FerryCrypto {
         case paired
         /// Gość bez parowania: tylko wysyła pliki, gdy odbiorca ma włączony tryb gościa (PROTOCOL 7.4).
         case guest
+        /// Dołączenie do grupy PIN-em (PROTOCOL 9) — klucze jak przy parowaniu, potem uzgodnienie z PIN-em.
+        case group
     }
 
     /// Klucze sesji wyprowadzone z ECDH.
@@ -131,6 +133,9 @@ enum FerryError: LocalizedError, Equatable {
         case "declined": String(localized: "Drugi komputer nie przyjął plików (odrzucone albo brak odpowiedzi).")
         case "guest-off": String(localized: "Drugi komputer nie przyjmuje teraz plików od gości (tryb gościa wyłączony).")
         case "not-paired": String(localized: "Ta funkcja wymaga sparowania.")
+        case "pin": String(localized: "Zły PIN grupy.")
+        case "no-group": String(localized: "Ten komputer nie należy już do tej grupy.")
+        case "group-locked": String(localized: "Grupa na drugim komputerze jest zablokowana po zbyt wielu błędnych PIN-ach — tam kliknij „Odblokuj”.")
         default: String(localized: "Błąd drugiego komputera: \(code)")
         }
     }

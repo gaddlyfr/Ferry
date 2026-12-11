@@ -55,6 +55,13 @@ final class TestDelegate: FerryNodeDelegate {
 
     func node(_ node: FerryNode, didPair peer: PairedPeer) { paired.append(peer) }
 
+    var groupJoins: [(group: String, peer: String, incoming: Bool)] = []
+    var groupFailures: [(group: String, locked: Bool)] = []
+    func node(_ node: FerryNode, joinedGroup group: String, peer: PairedPeer, incoming: Bool) {
+        groupJoins.append((group, peer.id, incoming))
+    }
+    func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool) { groupFailures.append((group, locked)) }
+
     var images: [Data] = []
 
     func node(_ node: FerryNode, receivedClipboard content: ClipboardContent, from peer: PairedPeer) -> Bool {
