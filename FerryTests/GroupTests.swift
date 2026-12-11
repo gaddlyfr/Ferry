@@ -182,4 +182,25 @@ final class GroupTests: XCTestCase {
         XCTAssertEqual(a.store.peer("b5")?.key, b.store.peer("a5")?.key)
         XCTAssertEqual(a.store.peer("b5")?.groupIDs, [groupID])
     }
+
+    @MainActor
+    func testLeaveTellsMember() async throws {
+        let da = TestDelegate(), db = TestDelegate()
+        let a = try node("a6", delegate: da, group: "482915")
+        let b = try node("b6", delegate: db)
+        let join = try await b.joinGroup(groupID, pin: "482915", host: "127.0.0.1", port: a.port)
+        try await b.notifyGroupLeave(groupID, to: join.peer, host: "127.0.0.1", port: a.port)
+        XCTAssertEqual(da.leftGroups.first?.peer, "b6")
+        XCTAssertEqual(da.leftGroups.first?.group, groupID)
+    }
+
+    func testAutoJoinRules() {
+        let now = Date()
+        XCTAssertTrue(FerryModel.shouldAutoJoin(me: "a", them: "b", attempt: nil, now: now))
+        XCTAssertFalse(FerryModel.shouldAutoJoin(me: "b", them: "a", attempt: nil, now: now), "Zaczyna tylko mniejsze id")
+        XCTAssertFalse(FerryModel.shouldAutoJoin(me: "a", them: "b", attempt: (now.addingTimeInterval(-10), 1), now: now))
+        XCTAssertTrue(FerryModel.shouldAutoJoin(me: "a", them: "b", attempt: (now.addingTimeInterval(-61), 1), now: now))
+        XCTAssertFalse(FerryModel.shouldAutoJoin(me: "a", them: "b", attempt: (now.addingTimeInterval(-600), FerryModel.groupAttemptLimit),
+                                                 now: now), "Po kilku nieudanych — koniec")
+    }
 }

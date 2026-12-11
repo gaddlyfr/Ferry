@@ -157,6 +157,13 @@ final class FerryModel {
     let history: TransferHistory
     /// Kolejka „wyślij, gdy się pojawi”.
     let queue: SendQueue
+    /// Grupy połączeń (PROTOCOL 9).
+    let groupStore: GroupStore
+    var groups: [FerryGroup] = []
+    /// Trwające dołączanie z okna (id grupy).
+    var joiningGroup: String?
+    /// Ostatnia próba automatycznego sparowania z członkiem grupy i liczba nieudanych (id komputera).
+    @ObservationIgnored var groupAttempts: [String: (at: Date, failures: Int)] = [:]
     /// Zmienia się przy zmianie kolejki (odświeża wiersze urządzeń).
     private(set) var queueVersion = 0
     private var queueHold: [String: Date] = [:]
@@ -322,8 +329,11 @@ final class FerryModel {
         store = PeerStore(directory: support)
         history = TransferHistory(directory: support)
         queue = SendQueue(directory: support)
+        groupStore = GroupStore(directory: support)
         downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         node = FerryNode(identity: identity, store: store, downloads: downloads)
+        node.groups = groupStore
+        groups = groupStore.all
         updates = UpdateChecker(repository: "Ferry")
         paired = store.all
         welcomeDone = defaults.object(forKey: "welcomeDone") as? Bool ?? !paired.isEmpty
@@ -361,6 +371,7 @@ final class FerryModel {
         }
         let gate = guestGate
         discovery.guest = { gate.active }
+        discovery.groups = { [groupStore] in groupStore.all.map { AdvertisedGroup(id: $0.id, name: $0.name) } }
         node.guestAllowed = { gate.active }
         discovery.start()
         self.discovery = discovery
@@ -563,6 +574,7 @@ final class FerryModel {
             store.touch(id: beacon.id, name: beacon.name, host: beacon.host, port: beacon.port)
             if !wasOnline { flushQueues() }
         }
+        if !beacon.groups.isEmpty, !groups.isEmpty { reconcileGroups(with: beacon) }
     }
 
     private func prune() {
@@ -572,6 +584,7 @@ final class FerryModel {
         node.ensureListening()
         probeUnheard()
         autoResumeTick()
+        reconcileGroups()
         flushQueues()
         pollStatus()
     }
@@ -690,6 +703,11 @@ final class FerryModel {
     }
 
     var localAddresses: [String] { Discovery.localAddresses() }
+
+    /// Rozgłoszenie od razu (np. po zmianie grup).
+    func announce() { discovery?.announceNow() }
+
+    func refreshPaired() { paired = store.all }
 
     // MARK: Parowanie
 
@@ -1366,7 +1384,7 @@ final class FerryModel {
         approvalWaiters.removeValue(forKey: id)?.resume(returning: accept)
     }
 
-    private func notify(title: String, body: String, reveal: [URL] = []) {
+    func notify(title: String, body: String, reveal: [URL] = []) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -1439,6 +1457,18 @@ extension FerryModel: FerryNodeDelegate {
         pairingContinuation = nil
         pairingPrompt = nil
         PairingWindow.close()
+    }
+
+    func node(_ node: FerryNode, joinedGroup group: String, peer: PairedPeer, incoming: Bool) {
+        groupJoined(group, peer: peer, incoming: incoming)
+    }
+
+    func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool) {
+        groupFailed(group, locked: locked)
+    }
+
+    func node(_ node: FerryNode, peer peerID: String, leftGroup group: String) {
+        peerLeftGroup(peerID, group: group)
     }
 
     func node(_ node: FerryNode, didPair peer: PairedPeer) {
