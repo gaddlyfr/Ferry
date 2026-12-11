@@ -26,4 +26,14 @@ final class UpdateInstallerTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: target.appending(path: "v"), encoding: .utf8), "nowa")
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "App.app.old").path), "Bez Kosza: stara obok")
     }
+
+    func testMoveToApplicationsOnlyOutsideApplications() {
+        let home = URL(fileURLWithPath: "/Users/test")
+        XCTAssertFalse(MoveToApplications.needsMove(URL(fileURLWithPath: "/Applications/Ferry.app"), home: home))
+        XCTAssertFalse(MoveToApplications.needsMove(URL(fileURLWithPath: "/Users/test/Applications/Ferry.app"), home: home))
+        XCTAssertTrue(MoveToApplications.needsMove(URL(fileURLWithPath: "/Users/test/Downloads/Ferry.app"), home: home))
+        XCTAssertTrue(MoveToApplications.needsMove(URL(fileURLWithPath: "/private/var/folders/x/T/AppTranslocation/AB/d/Ferry.app"), home: home))
+        XCTAssertFalse(MoveToApplications.needsMove(URL(fileURLWithPath: "/Users/test/Library/Developer/Xcode/DerivedData/F/Build/Products/Debug/Ferry.app"), home: home))
+        XCTAssertEqual(MoveToApplications.originalLocation(of: URL(fileURLWithPath: "/Users/test/Downloads/Ferry.app"))?.path, "/Users/test/Downloads/Ferry.app")
+    }
 }

@@ -112,12 +112,17 @@ enum UpdateInstaller {
     static func installTarget(for bundle: URL, fileManager: FileManager = .default) -> URL {
         let readOnly = (try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false
         guard readOnly || bundle.path.contains("/AppTranslocation/") else { return bundle }
+        return applicationsTarget(named: bundle.lastPathComponent, fileManager: fileManager)
+    }
+
+    /// `/Applications/<nazwa>` (albo `~/Applications`, gdy do /Applications nie można pisać).
+    static func applicationsTarget(named name: String, fileManager: FileManager = .default) -> URL {
         var directory = URL(fileURLWithPath: "/Applications", isDirectory: true)
         if !fileManager.isWritableFile(atPath: directory.path) {
             directory = fileManager.homeDirectoryForCurrentUser.appending(path: "Applications", directoryHint: .isDirectory)
             try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        return directory.appending(path: bundle.lastPathComponent)
+        return directory.appending(path: name)
     }
 
     /// Stara wersja trafia do Kosza (można ją przywrócić), nowa na jej miejsce. Wolumin bez Kosza (dysk zewnętrzny,

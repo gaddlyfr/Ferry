@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             ], intentIdentifiers: []),
         ])
         guard !FerryModel.isRunningTests else { return }
+        MoveToApplications.offerIfNeeded()
         MenuBarDrop.install { [weak self] urls in self?.send(urls) }
         SendHotKey.shared.action = { [weak self] in
             let urls = SendHotKey.finderSelection()
