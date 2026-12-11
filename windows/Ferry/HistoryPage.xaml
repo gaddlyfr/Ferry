@@ -1,11 +1,9 @@
-<Window x:Class="Ferry.HistoryWindow"
+<UserControl x:Class="Ferry.HistoryPage"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Historia przesyłania" Width="560" Height="620" MinWidth="420" MinHeight="320"
-        WindowStartupLocation="CenterScreen" Style="{StaticResource FerryWindow}">
-    <Window.Resources>
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Show"/>
-    </Window.Resources>
+    </UserControl.Resources>
     <DockPanel Margin="24,20,24,16">
         <Grid DockPanel.Dock="Top" Margin="0,0,0,16">
             <Grid.ColumnDefinitions>
@@ -76,4 +74,4 @@
             </ScrollViewer>
         </Grid>
     </DockPanel>
-</Window>
+</UserControl>

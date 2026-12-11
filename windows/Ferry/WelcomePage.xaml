@@ -1,0 +1,80 @@
+<UserControl x:Class="Ferry.WelcomePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Ferry">
+    <UserControl.Resources>
+        <!-- Numer kroku w kółku. -->
+        <Style x:Key="Step" TargetType="ContentControl">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Border Width="28" Height="28" CornerRadius="14" Background="{StaticResource Accent}" Margin="0,0,12,0">
+                                <TextBlock Text="{TemplateBinding Tag}" Foreground="White" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource DisplayFont}" FontSize="16" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,12,24,24" MaxWidth="720">
+            <StackPanel HorizontalAlignment="Center" Margin="0,8,0,26">
+                <Border Width="72" Height="72" CornerRadius="18" Background="{StaticResource AccentSofter}"
+                        BorderBrush="{StaticResource AccentSoft}" BorderThickness="1" HorizontalAlignment="Center">
+                    <Image Source="Assets/ferry.png" Width="48" Height="48" RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Border>
+                <TextBlock Text="Witaj w Ferry" FontFamily="{StaticResource DisplayFont}" FontSize="28" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" Margin="0,14,0,0"/>
+                <TextBlock Text="Pliki, schowek, ekran i wspólna mysz między Twoimi komputerami — bezpośrednio w sieci, szyfrowane, bez chmury."
+                           Style="{StaticResource Hint}" TextAlignment="Center" MaxWidth="520"/>
+            </StackPanel>
+
+            <ContentControl Style="{StaticResource Step}" Tag="1" Content="Sparuj drugi komputer"/>
+            <TextBlock Text="Uruchom Ferry na drugim komputerze (Mac albo Windows) w tej samej sieci i kliknij „Sparuj”. Na obu ekranach pojawi się ten sam kod."
+                       Style="{StaticResource Hint}" Margin="40,-4,0,12"/>
+            <local:DeviceList Margin="40,0,0,22"/>
+
+            <ContentControl Style="{StaticResource Step}" Tag="2" Content="Zapora Windows"/>
+            <Border Style="{StaticResource Card}" Margin="40,0,0,22">
+                <StackPanel>
+                    <TextBlock Text="Przy pierwszym uruchomieniu Zapora Windows pyta o dostęp — zaznacz „Sieci prywatne” i kliknij „Zezwalaj”. Sieć Wi-Fi musi być ustawiona jako prywatna (Ustawienia → Sieć i Internet → Wi-Fi → Właściwości)."
+                               TextWrapping="Wrap" FontSize="13"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Style="{StaticResource PlainButton}" Padding="12,6" Margin="0,0,8,0" Click="OnFirewall">
+                            <TextBlock><Run FontFamily="{StaticResource Icons}" Text="&#xE83D;" BaselineAlignment="Center"/>  Zapora Windows</TextBlock>
+                        </Button>
+                        <Button Style="{StaticResource PlainButton}" Padding="12,6" Click="OnNetwork">
+                            <TextBlock><Run FontFamily="{StaticResource Icons}" Text="&#xE701;" BaselineAlignment="Center"/>  Ustawienia sieci</TextBlock>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock x:Name="Addresses" Style="{StaticResource Hint}" Foreground="{StaticResource TextFaint}"/>
+                </StackPanel>
+            </Border>
+
+            <ContentControl Style="{StaticResource Step}" Tag="3" Content="Ferry Sync (opcjonalnie)"/>
+            <Border Style="{StaticResource Card}" Margin="40,0,0,26">
+                <StackPanel>
+                    <TextBlock Text="Wspólny folder z wybranym komputerem — to, co do niego wrzucisz, pojawi się na drugim. Każdy komputer ma swój folder w Ferry Sync."
+                               TextWrapping="Wrap" FontSize="13"/>
+                    <ItemsControl x:Name="SyncRows" Margin="0,8,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" Margin="0,6,0,0">
+                                    <TextBlock><Run Text="Synchronizuj z: "/><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="SyncHint" Text="Najpierw sparuj komputer." Style="{StaticResource Hint}"/>
+                </StackPanel>
+            </Border>
+
+            <Button Style="{StaticResource AccentButton}" Content="Gotowe" Padding="28,9" HorizontalAlignment="Center" Click="OnDone"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

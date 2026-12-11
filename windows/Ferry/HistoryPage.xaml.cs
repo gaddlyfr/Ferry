@@ -4,17 +4,16 @@ using System.Windows.Controls;
 namespace Ferry;
 
 /// <summary>Historia przesyłania: ostatnie 200 wysłanych i odebranych paczek.</summary>
-public partial class HistoryWindow : Window
+public partial class HistoryPage : UserControl
 {
     private readonly AppModel _model;
 
-    public HistoryWindow(AppModel model)
+    public HistoryPage(AppModel model)
     {
         _model = model;
         InitializeComponent();
-        WindowTheme.Apply(this);
         model.TransferLog.Changed += Reload;
-        Closed += (_, _) => model.TransferLog.Changed -= Reload;
+        Unloaded += (_, _) => model.TransferLog.Changed -= Reload;
         Reload();
     }
 

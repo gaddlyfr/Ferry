@@ -3,16 +3,15 @@ using System.Windows.Controls;
 
 namespace Ferry;
 
-public partial class SettingsWindow : Window
+public partial class SettingsPage : UserControl
 {
     private readonly AppModel _model;
 
-    public SettingsWindow(AppModel model)
+    public SettingsPage(AppModel model)
     {
         _model = model;
         DataContext = model;
         InitializeComponent();
-        WindowTheme.Apply(this);
         NameBox.Text = model.Settings.DeviceName;
         var addresses = string.Join(", ", model.LocalAddresses);
         Addresses.Text = addresses.Length > 0 ? $"Adres w sieci: {addresses}" : "";
@@ -23,13 +22,13 @@ public partial class SettingsWindow : Window
         AutoInstallBox.IsChecked = model.Settings.AutoInstallUpdates;
         ShowUpdateStatus();
         RefreshPaired();
-        SyncFolderText.Text = $"Folder: {model.SyncFolder.Root}";
+        SyncFolderText.Text = $"Folder: {model.SyncRoot}";
         H264Status.Text = $"Wideo H.264 (płynny podgląd): {WindowsH264.Status}. Kopia ekranu: {ScreenCapturer.Method}. Wersja Ferry {Updates.CurrentLabel}.";
         foreach (ComboBoxItem item in EdgeCombo.Items)
             if ((string)item.Tag == model.KvmEdge) EdgeCombo.SelectedItem = item;
         _loaded = true;
         model.Store.Changed += OnStoreChanged;
-        Closed += (_, _) => model.Store.Changed -= OnStoreChanged;
+        Unloaded += (_, _) => model.Store.Changed -= OnStoreChanged;
     }
 
     private void OnStoreChanged() => Dispatcher.BeginInvoke(RefreshPaired);
@@ -43,7 +42,6 @@ public partial class SettingsWindow : Window
         NoPaired.Visibility = paired.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var wasLoaded = _loaded;
         _loaded = false;
-        Fill(SyncCombo, paired, _model.SyncPeerId);
         Fill(KvmCombo, paired, _model.KvmPeerId);
         _loaded = wasLoaded;
     }
@@ -57,9 +55,21 @@ public partial class SettingsWindow : Window
         combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == selected) ?? combo.Items[0];
     }
 
-    private void OnSyncChanged(object sender, SelectionChangedEventArgs e)
+    private static DeviceVM? DeviceOf(object sender) => (sender as FrameworkElement)?.DataContext as DeviceVM;
+
+    private void OnConnect(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.Connect(d); }
+    private void OnDisconnect(object sender, RoutedEventArgs e) { if (DeviceOf(sender) is { } d) _model.Disconnect(d); }
+
+    private void OnAutoConnect(object sender, RoutedEventArgs e)
     {
-        if (_loaded && SyncCombo.SelectedItem is ComboBoxItem item) _model.SyncPeerId = (string?)item.Tag;
+        if (DeviceOf(sender) is { } d && sender is CheckBox box) _model.SetAutoConnect(d, box.IsChecked == true);
+    }
+
+    /// <summary>Ekran powitalny w głównym oknie.</summary>
+    private void OnShowWelcome(object sender, RoutedEventArgs e)
+    {
+        _model.WelcomeDone = false;
+        (Window.GetWindow(this) as AppWindow)?.ShowWelcome();
     }
 
     private void OnKvmChanged(object sender, SelectionChangedEventArgs e)
@@ -81,7 +91,7 @@ public partial class SettingsWindow : Window
     {
         var device = _model.Devices.FirstOrDefault(d => d.Id == _model.KvmPeerId) ?? _model.Devices.FirstOrDefault(d => d.Paired);
         if (device == null) return;
-        var window = new LayoutWindow(_model, device) { Owner = this };
+        var window = new LayoutWindow(_model, device) { Owner = Window.GetWindow(this) };
         window.ShowDialog();
         LayoutText.Text = _model.KvmLayoutText;
         _loaded = false;
@@ -118,7 +128,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Nie udało się zmienić menu „Wyślij do”: {ex.Message}", "Ferry");
+            MessageBox.Show(Window.GetWindow(this), $"Nie udało się zmienić menu „Wyślij do”: {ex.Message}", "Ferry");
             SendToBox.IsChecked = SendTo.IsInstalled;
         }
     }

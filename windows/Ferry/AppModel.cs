@@ -70,7 +70,7 @@ public sealed class DeviceVM(string id) : Observable
 
     private bool _acceptsGuests;
     /// <summary>Niesparowane urządzenie z włączonym trybem gościa — można mu wysłać pliki bez parowania.</summary>
-    public bool AcceptsGuests { get => _acceptsGuests; set => Set(ref _acceptsGuests, value); }
+    public bool AcceptsGuests { get => _acceptsGuests; set { if (Set(ref _acceptsGuests, value)) Raise(nameof(Status)); } }
 
     private string _statusLine = "";
     /// <summary>Stan drugiego komputera: „82% · CPU 12% · RAM 61% · 120 GB wolne · 3 h”.</summary>
@@ -79,7 +79,25 @@ public sealed class DeviceVM(string id) : Observable
     private bool _lowBattery;
     public bool LowBattery { get => _lowBattery; set => Set(ref _lowBattery, value); }
 
-    public string Status => !_paired ? "W pobliżu · niesparowane"
+    private bool _nearby, _disconnected, _pausedByPeer, _peerQuit, _autoConnect = true;
+    /// <summary>Widać go w sieci (rozgłoszenia albo po adresie) — niezależnie od rozłączenia.</summary>
+    public bool Nearby { get => _nearby; set { if (Set(ref _nearby, value)) Raise(nameof(Status)); } }
+    /// <summary>Rozłączony (sparowany, ale nic z nim nie wymieniamy) — wtedy <see cref="Online"/> jest false.</summary>
+    public bool Disconnected { get => _disconnected; set { if (Set(ref _disconnected, value)) Raise(nameof(Status), nameof(CanConnect), nameof(CanDisconnect)); } }
+    /// <summary>Druga strona rozłączyła ten komputer.</summary>
+    public bool PausedByPeer { get => _pausedByPeer; set { if (Set(ref _pausedByPeer, value)) Raise(nameof(Status)); } }
+    /// <summary>…bo zamknęła Ferry (wróci samo, gdy go uruchomi, jeśli obie strony łączą się automatycznie).</summary>
+    public bool PeerQuit { get => _peerQuit; set { if (Set(ref _peerQuit, value)) Raise(nameof(Status)); } }
+    public bool AutoConnect { get => _autoConnect; set => Set(ref _autoConnect, value); }
+    public bool CanConnect => _paired && _disconnected;
+    public bool CanDisconnect => _paired && !_disconnected;
+
+    public string Status =>
+        _disconnected && _peerQuit ? "Ferry wyłączony na drugim komputerze"
+        : _disconnected && _pausedByPeer ? "Rozłączony przez drugi komputer"
+        : _disconnected ? (_nearby ? "Rozłączony · w sieci" : "Rozłączony")
+        : !_paired && _acceptsGuests ? "W pobliżu · przyjmuje pliki od gości"
+        : !_paired ? "W pobliżu · niesparowane"
         : _online && _unreachable ? $"W sieci, ale nie można się połączyć — {_advice}"
         : _online ? (_host != null ? $"{(_direct ? "Po adresie" : "W sieci")} · {_host}" : "W sieci")
         : "Poza siecią";
@@ -141,6 +159,7 @@ public sealed class TransferVM(Guid id, string peerName, bool incoming) : Observ
     public string Glyph => Incoming ? "" : ""; // pobieranie / wysyłanie
     public List<string> Paths { get; set; } = [];
     public string? PeerId { get; set; }
+    public string? GroupId { get; set; }
     public DateTime Date { get; } = DateTime.Now;
 
     public string Title => $"{(Incoming ? "Od" : "Do")}: {peerName} · {PluralFiles(_files)}";
@@ -173,7 +192,7 @@ public sealed class TransferVM(Guid id, string peerName, bool incoming) : Observ
 }
 
 /// <summary>Stan aplikacji: sieć, urządzenia, przesyłanie, schowek. Zdarzenia sieci trafiają na wątek interfejsu.</summary>
-public sealed class AppModel : Observable, IFerryHost, IDisposable
+public sealed partial class AppModel : Observable, IFerryHost, IDisposable
 {
     public static readonly TimeSpan OnlineWindow = TimeSpan.FromSeconds(15);
 
@@ -204,6 +223,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     {
         Settings = Settings.Load();
         Store = new PeerStore(Settings.Folder);
+        LoadDisconnected();
         Downloads = Path.Combine(KnownFolders.DownloadsFolder, "Ferry");
         var name = Settings.DeviceName.Length > 64 ? Settings.DeviceName[..64] : Settings.DeviceName;
         // H.264 tylko, gdy Media Foundation umie kodować i dekodować (inaczej podgląd w JPEG).
@@ -217,7 +237,16 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         };
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _tick.Tick += (_, _) => { Node.EnsureListening(); ProbeUnheard(); Refresh(); PollStatus(); Raise(nameof(GuestActive), nameof(GuestInactive), nameof(GuestStatus)); };
+        _tick.Tick += (_, _) =>
+        {
+            Node.EnsureListening();
+            ProbeUnheard();
+            Refresh();
+            AutoResumeTick();
+            GroupsTick();
+            PollStatus();
+            Raise(nameof(GuestActive), nameof(GuestInactive), nameof(GuestStatus));
+        };
         // Po wybudzeniu i zmianie sieci: nasłuch sprawdzony od razu, rozgłoszenie i sprawdzenie niesłyszanych komputerów.
         Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
         {
@@ -225,13 +254,15 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         };
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _ui.BeginInvoke(RecoverConnectivity);
         Trash.Mover = RecycleBin.Move;
-        SyncFolder = new SyncFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ferry Sync"));
+        SyncRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ferry Sync");
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _syncTimer.Tick += (_, _) => SyncTick();
     }
 
     public void Start()
     {
+        SetupGroups();
+        MigrateLegacySync();
         try
         {
             Node.Start();
@@ -245,6 +276,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         {
             _discovery = new Discovery(Node.Identity, Node.Port, b => _ui.BeginInvoke(() => Heard(b)));
             _discovery.Guest = () => GuestActive;
+            _discovery.Groups = AdvertisedGroups;
             _discovery.Start();
         }
         catch (Exception)
@@ -339,7 +371,13 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             vm.Name = beacon?.Name ?? peer.Name;
             vm.Platform = peer.Platform;
             vm.Paired = true;
-            vm.Online = heard || reached.Host != null;
+            vm.Nearby = heard || reached.Host != null;
+            vm.Disconnected = _disconnected.Contains(peer.Id);
+            vm.PausedByPeer = _remotePaused.Contains(peer.Id);
+            vm.PeerQuit = _peerQuit.Contains(peer.Id);
+            vm.AutoConnect = !Settings.AutoConnectOff.Contains(peer.Id);
+            // Rozłączony: nic z nim nie wymieniamy (schowek, Sync, stan, wspólna mysz; pliki do kolejki).
+            vm.Online = vm.Nearby && !vm.Disconnected;
             vm.Direct = !heard && reached.Host != null;
             vm.Unreachable = vm.Online && Node.Addresses.IsUnreachable(peer.Id);
             vm.Advice = vm.Unreachable ? ConnectAdvice.For(Node.Addresses.FailureReason(peer.Id) ?? ConnectFailure.Other) : "";
@@ -354,6 +392,8 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             vm.Name = beacon.Name;
             vm.Platform = beacon.Platform;
             vm.Paired = false;
+            vm.Nearby = true;
+            vm.Disconnected = false;
             vm.Online = true;
             vm.Host = beacon.Host;
             vm.Port = beacon.Port;
@@ -481,7 +521,10 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         var now = DateTime.UtcNow;
         foreach (var device in Devices.Where(d => d.Paired))
         {
-            if (!device.Online)
+            // Rozłączony przez drugą stronę, ale w sieci: dalej pytamy (co 20 s), żeby zauważyć ponowne połączenie.
+            bool probePaused;
+            lock (_connLock) probePaused = _remotePaused.Contains(device.Id) && device.Nearby;
+            if (!device.Online && !probePaused)
             {
                 device.StatusLine = "";
                 continue;
@@ -494,12 +537,16 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             _ = Task.Run(async () =>
             {
                 PeerStatus? status = null;
-                bool unsupported = false;
-                try { status = await Node.GetStatusAsync(peer, host, port); }
-                catch (FerryException e) when (e.Code is "unsupported" or "disabled") { unsupported = e.Code == "unsupported"; }
+                bool unsupported = false, paused = false, answered = false;
+                try { status = await Node.GetStatusAsync(peer, host, port); answered = true; }
+                catch (FerryException e) when (e.Code == "paused") { paused = true; }
+                catch (FerryException e) when (e.Error == FerryError.Remote) { unsupported = e.Code == "unsupported"; answered = !unsupported; }
                 catch (Exception) { }
                 await _ui.InvokeAsync(() =>
                 {
+                    if (paused) { NotePausedByPeer(device.Id); return; }
+                    // Odpowiedział (także „disabled”) — więc nas nie rozłączył.
+                    if (answered) NoteAnswered(device.Id);
                     if (unsupported) _statusUnsupported.Add(device.Id);
                     device.StatusLine = status != null ? SystemStatus.Describe(status) : "";
                     device.LowBattery = status is { Battery: < 0.15, Charging: false };
@@ -561,8 +608,21 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         Refresh();
     }
 
+    /// <summary>„Zapomnij” sprząta: Sync (z bazą), wspólna mysz, kolejka, stany rozłączenia, trwające rozmowy.</summary>
     public void Forget(DeviceVM device)
     {
+        SetSync(device, false);
+        if (Settings.KvmPeerId == device.Id) KvmPeerId = null;
+        Queue.Clear(device.Id);
+        lock (_connLock)
+        {
+            _disconnected.Remove(device.Id);
+            _remotePaused.Remove(device.Id);
+            _peerQuit.Remove(device.Id);
+        }
+        if (Settings.AutoConnectOff.Remove(device.Id)) Settings.Save();
+        Node.DropSessions(device.Id);
+        foreach (var viewer in _viewers.Where(v => v.PeerId == device.Id).ToList()) viewer.Window.Close();
         Node.Addresses.Forget(device.Id);
         Store.Remove(device.Id);
         Refresh();
@@ -576,7 +636,10 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         return peer == null || device.Host == null ? null : (peer, device.Host, device.Port ?? FerryNode.DefaultPort);
     }
 
-    public void SendFiles(IEnumerable<string> paths, DeviceVM device)
+    public void SendFiles(IEnumerable<string> paths, DeviceVM device) => SendFiles(paths, device, null);
+
+    /// <param name="group">Wysyłka do grupy (PROTOCOL 9.6) — znacznik w historii po obu stronach.</param>
+    public void SendFiles(IEnumerable<string> paths, DeviceVM device, string? group)
     {
         var list = paths.ToList();
         if (list.Count == 0) return;
@@ -604,10 +667,15 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         device.Error = "";
         _ = Task.Run(async () =>
         {
-            try { await Node.SendFilesAsync(list, peer, host, port); }
+            try { await Node.SendFilesAsync(list, peer, host, port, group: group); }
             catch (FerryException e) when (e.Error is FerryError.Unreachable or FerryError.Timeout or FerryError.ConnectionClosed)
             {
                 await _ui.InvokeAsync(() => { _queueHold[device.Id] = DateTime.UtcNow.AddMinutes(1); Enqueue(device, list); });
+            }
+            catch (FerryException e) when (IsPaused(e))
+            {
+                // Druga strona nas rozłączyła — rozłączamy się też tutaj, pliki czekają na „Połącz”.
+                await _ui.InvokeAsync(() => { NotePausedByPeer(device.Id); Enqueue(device, list); });
             }
             catch (Exception e) { await _ui.InvokeAsync(() => device.Error = Describe(e, device.Id)); }
         });
@@ -698,6 +766,10 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             {
                 await Node.SendClipboardAsync(content, peer, host, port);
             }
+            catch (FerryException e) when (IsPaused(e))
+            {
+                await _ui.InvokeAsync(() => NotePausedByPeer(device.Id));
+            }
             catch (FerryException e) when (!manual && e.Code is "disabled" or "unsupported")
             {
                 // Wyłączony wspólny schowek albo starsza wersja bez obrazków — przy automatycznym wysyłaniu to nie błąd.
@@ -775,6 +847,11 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         {
             return $"{device.Name} nie pozwala pobierać schowka (ustawienia Ferry).";
         }
+        catch (FerryException e) when (IsPaused(e))
+        {
+            NotePausedByPeer(device.Id);
+            return e.Message;
+        }
         catch (Exception e)
         {
             return e.Message;
@@ -832,7 +909,6 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public bool AcceptsFiles => Settings.ReceiveFiles;
 
-    public SyncFolder? SyncFolderFor(PairedPeer peer) => Settings.SyncPeerId == peer.Id ? SyncFolder : null;
 
     // ------------------------------------------------------------------ ekran i sterowanie
 
@@ -938,9 +1014,6 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         catch (Exception) { return null; }
     }
 
-    /// <summary>Wiersz „Ferry Sync · PC” w okienku.</summary>
-    public string SyncTitle => SyncPeerId is { } id ? $"Ferry Sync · {Devices.FirstOrDefault(d => d.Id == id)?.Name ?? "?"}" : "";
-    public bool HasSync => SyncPeerId != null;
 
     public bool SendHotkeyEnabled
     {
@@ -948,8 +1021,15 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         set { Settings.SendHotkey = value; Settings.Save(); HotkeyChanged?.Invoke(value); Raise(nameof(SendHotkeyEnabled)); }
     }
 
-    public RemoteAccess? RemoteAccessFor(PairedPeer peer) =>
-        new(Settings.AllowScreenView, Settings.AllowControl, Capturer, Injector);
+    /// <summary>Grupy: nadawanie ekranu grupie pozwala członkom oglądać, „pozwól sterować” — oglądać i sterować (PROTOCOL 9.8).</summary>
+    public RemoteAccess? RemoteAccessFor(PairedPeer peer)
+    {
+        HashSet<string> streaming;
+        List<string> control;
+        lock (_streamingGroups) { streaming = [.. _streamingGroups]; control = [.. Settings.GroupControlIds]; }
+        var group = GroupAccess(Store.Get(peer.Id)?.GroupIds ?? [], streaming, control);
+        return new(Settings.AllowScreenView || group.View, Settings.AllowControl || group.Control, Capturer, Injector);
+    }
 
     public void RemoteSession(PairedPeer peer, RemoteKind kind, bool active) => _ui.BeginInvoke(() =>
     {
@@ -1016,7 +1096,16 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
                 var settings = new ScreenSettings(Settings.ScreenWidth, Settings.ScreenFps, Settings.ScreenQuality, Settings.ScreenDisplay).Clamped;
                 var screen = await Node.OpenScreenAsync(peer, host, port, settings, control,
                     WindowsH264.Available ? ScreenCodec.H264 : ScreenCodec.Jpeg);
-                await _ui.InvokeAsync(() => new ViewerWindow(screen, device.Name, this, settings).Show());
+                await _ui.InvokeAsync(() =>
+                {
+                    var window = new ViewerWindow(screen, device.Name, this, settings);
+                    TrackViewer(device.Id, window);
+                    window.Show();
+                });
+            }
+            catch (FerryException e) when (IsPaused(e))
+            {
+                await _ui.InvokeAsync(() => { NotePausedByPeer(device.Id); device.Error = e.Message; });
             }
             catch (FerryException e) when (e.Code == "disabled")
             {
@@ -1029,103 +1118,6 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         });
     }
 
-    public void SyncPoked(PairedPeer peer) => _ui.BeginInvoke(() =>
-    {
-        if (Settings.SyncPeerId != peer.Id) return;
-        _syncRequested = true;
-        SyncNow();
-    });
-
-    // ------------------------------------------------------------------ folder synchronizowany
-
-    public SyncFolder SyncFolder { get; }
-    private readonly DispatcherTimer _syncTimer;
-    private string? _syncSignature;
-    private DateTime _lastSyncRound = DateTime.MinValue;
-    private bool _syncRequested, _syncing;
-    private string _syncStatus = "";
-
-    public string SyncStatus { get => _syncStatus; private set => Set(ref _syncStatus, value); }
-
-    public string? SyncPeerId
-    {
-        get => Settings.SyncPeerId;
-        set
-        {
-            Settings.SyncPeerId = value;
-            Settings.Save();
-            _syncSignature = null;
-            SyncStatus = value == null ? "" : "Czekam na drugi komputer…";
-            if (value != null) Directory.CreateDirectory(SyncFolder.Root);
-            Raise(nameof(SyncPeerId), nameof(SyncTitle), nameof(HasSync));
-        }
-    }
-
-    /// <summary>Prowadzi strona z mniejszym id (PROTOCOL 6.3).</summary>
-    public bool IsSyncLeader(string peerId) => string.CompareOrdinal(Node.Identity.Id, peerId) < 0;
-
-    private string BasePath(string peerId) => Path.Combine(Settings.Folder, $"sync-{peerId}.json");
-
-    private void SyncTick()
-    {
-        if (SyncPeerId is not { } peerId || _syncing) return;
-        var device = Devices.FirstOrDefault(d => d.Id == peerId);
-        if (device is not { Online: true }) return;
-        var signature = SyncFolder.Signature();
-        bool first = _syncSignature == null, changed = !first && signature != _syncSignature;
-        _syncSignature = signature;
-        if (IsSyncLeader(peerId))
-        {
-            if (first || changed || _syncRequested || DateTime.UtcNow - _lastSyncRound > TimeSpan.FromSeconds(30)) SyncNow();
-        }
-        else if (changed && Address(device) is { } address)
-        {
-            _ = Task.Run(() => Node.PokeSyncAsync(address.Item1, address.Item2, address.Item3).ContinueWith(_ => { }));
-        }
-    }
-
-    public void SyncNow()
-    {
-        if (SyncPeerId is not { } peerId || _syncing) return;
-        var device = Devices.FirstOrDefault(d => d.Id == peerId);
-        if (device == null || Address(device) is not { } address) return;
-        var (peer, host, port) = address;
-        if (!IsSyncLeader(peerId))
-        {
-            _ = Task.Run(() => Node.PokeSyncAsync(peer, host, port).ContinueWith(_ => { }));
-            return;
-        }
-        _syncing = true;
-        _syncRequested = false;
-        _lastSyncRound = DateTime.UtcNow;
-        var basePath = BasePath(peerId);
-        _ = Task.Run(async () =>
-        {
-            string status;
-            try
-            {
-                var @base = File.Exists(basePath)
-                    ? System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(basePath)) ?? new()
-                    : new Dictionary<string, string>();
-                var (newBase, report) = await Node.SyncRoundAsync(peer, host, port, SyncFolder, @base);
-                File.WriteAllText(basePath, System.Text.Json.JsonSerializer.Serialize(newBase));
-                status = report.IsEmpty ? $"Zsynchronizowano · {DateTime.Now:HH:mm}"
-                    : $"Zsynchronizowano · {DateTime.Now:HH:mm} · ↓{report.Pulled} ↑{report.Pushed}" +
-                      (report.Deleted > 0 ? $" · usunięto {report.Deleted}" : "") + (report.Conflicts > 0 ? $" · konflikty {report.Conflicts}" : "");
-            }
-            catch (FerryException e) when (e.Code == "disabled") { status = "Na drugim komputerze wybierz ten komputer do synchronizacji."; }
-            catch (FerryException e) when (e.Code == "unsupported") { status = "Drugi komputer ma starszą wersję Ferry — zaktualizuj go."; }
-            catch (Exception e) { status = e.Message; }
-            await _ui.InvokeAsync(() =>
-            {
-                SyncStatus = status;
-                _syncSignature = SyncFolder.Signature();
-                _syncing = false;
-            });
-        });
-    }
-
-    public void OpenSyncFolder() => KnownFolders.Open(SyncFolder.Root);
 
     public void Transfer(TransferUpdate update) => _ui.BeginInvoke(() =>
     {
@@ -1143,6 +1135,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
                 vm.Files = update.Files;
                 vm.Total = update.Bytes;
                 vm.PeerId = update.PeerId;
+                vm.GroupId = update.GroupId;
                 if (update.Paths != null) vm.Paths = update.Paths.ToList();
                 break;
             case TransferPhase.Progress:
@@ -1168,7 +1161,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         }
         if (update.Phase is TransferPhase.Finished or TransferPhase.Failed)
             TransferLog.Add(new HistoryEntry(vm.Id, DateTime.UtcNow, vm.PeerId ?? update.PeerId, update.PeerName, vm.Incoming, vm.Files, vm.Total,
-                vm.Paths, vm.Finished, vm.Failed ? vm.Error : null, (DateTime.Now - vm.Date).TotalSeconds));
+                vm.Paths, vm.Finished, vm.Failed ? vm.Error : null, (DateTime.Now - vm.Date).TotalSeconds) { GroupId = update.GroupId ?? vm.GroupId });
     });
 
     // ------------------------------------------------------------------ historia przesyłania

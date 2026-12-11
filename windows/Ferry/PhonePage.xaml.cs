@@ -18,17 +18,16 @@ public sealed record PhoneItem(string Id, string Path, string Name, long Size)
 }
 
 /// <summary>Telefon bez aplikacji: kod QR z adresem strony, pliki do pobrania i odebrane z telefonu.</summary>
-public partial class PhoneWindow : Window
+public partial class PhonePage : UserControl
 {
     private readonly AppModel _model;
     private readonly PhoneServer _server;
     private readonly ObservableCollection<PhoneItem> _shared = [], _received = [];
 
-    public PhoneWindow(AppModel model)
+    public PhonePage(AppModel model)
     {
         _model = model;
         InitializeComponent();
-        WindowTheme.Apply(this);
         _server = new PhoneServer(model.Downloads, deviceName: model.DeviceName);
         _server.Received += (path, size) => Dispatcher.BeginInvoke(() =>
         {
@@ -38,12 +37,29 @@ public partial class PhoneWindow : Window
         });
         SharedList.ItemsSource = _shared;
         ReceivedList.ItemsSource = _received;
-        foreach (var address in Addresses()) AddressBox.Items.Add(address);
-        AddressBox.Visibility = AddressBox.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        AddressBox.SelectedIndex = 0;
-        if (AddressBox.Items.Count == 0) UrlText.Text = "Brak połączenia z siecią — podłącz komputer do Wi-Fi albo kabla.";
-        Closed += (_, _) => _server.Dispose();
+        FillAddresses();
+        // Serwer działa, póki strona jest otwarta; kod QR odświeża się przy zmianie sieci (nowy adres po zmianie Wi-Fi).
+        Unloaded += (_, _) => { _server.Dispose(); NetworkChange.NetworkAddressChanged -= OnNetworkChanged; };
+        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         UpdateEmpty();
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(FillAddresses);
+
+    private void FillAddresses()
+    {
+        var current = AddressBox.SelectedItem as string;
+        var fresh = Addresses();
+        if (fresh.SequenceEqual(AddressBox.Items.Cast<string>())) return;
+        AddressBox.Items.Clear();
+        foreach (var address in fresh) AddressBox.Items.Add(address);
+        AddressBox.Visibility = AddressBox.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        AddressBox.SelectedIndex = current != null && fresh.Contains(current) ? fresh.IndexOf(current) : 0;
+        if (AddressBox.Items.Count == 0)
+        {
+            UrlText.Text = "Brak połączenia z siecią — podłącz komputer do Wi-Fi albo kabla.";
+            Qr.Source = null;
+        }
     }
 
     /// <summary>Adresy IPv4 do kodu: najpierw karty z bramą (Wi-Fi, Ethernet), bez wirtualnych (Hyper-V, WSL, VPN) — na końcu Tailscale.</summary>
@@ -106,7 +122,7 @@ public partial class PhoneWindow : Window
     private void OnAddFiles(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Multiselect = true, Title = "Pliki do pobrania na telefon" };
-        if (dialog.ShowDialog(this) == true) Share(dialog.FileNames);
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) Share(dialog.FileNames);
     }
 
     private void OnUnshare(object sender, RoutedEventArgs e)

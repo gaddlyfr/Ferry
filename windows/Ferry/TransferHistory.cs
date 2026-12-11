@@ -8,6 +8,8 @@ namespace Ferry;
 public sealed record HistoryEntry(Guid Id, DateTime Date, string? PeerId, string PeerName, bool Incoming, int Files, long Bytes,
     List<string> Paths, bool Ok, string? Error, double Seconds)
 {
+    /// <summary>Przesyłka w grupie (PROTOCOL 9.6) — w oknie „Sieć” przy kulce grupy.</summary>
+    public string? GroupId { get; init; }
     [JsonIgnore] public string Glyph => Incoming ? "" : "";
     [JsonIgnore] public string Title => $"{(Incoming ? "Od" : "Do")}: {PeerName} · {TransferVM.PluralFiles(Files)}";
     [JsonIgnore] public string Names

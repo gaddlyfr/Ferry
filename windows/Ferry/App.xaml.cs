@@ -11,13 +11,16 @@ namespace Ferry;
 
 public partial class App : Application
 {
-    private const string MutexName = "Ferry.SingleInstance.v1";
-    private const string PipeName = "Ferry.Pipe.v1";
+    // Osobny folder danych (FERRY_DATA) = osobna kopia programu.
+    private static readonly string InstanceSuffix = Environment.GetEnvironmentVariable("FERRY_DATA") is { Length: > 0 } d
+        ? "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(d).ToLowerInvariant())))[..12] : "";
+    private static readonly string MutexName = "Ferry.SingleInstance.v1" + InstanceSuffix;
+    private static readonly string PipeName = "Ferry.Pipe.v1" + InstanceSuffix;
 
     private Mutex? _mutex;
     private AppModel? _model;
     private MainWindow? _window;
-    private SettingsWindow? _settings;
+    private AppWindow? _appWindow;
     private Forms.NotifyIcon? _tray;
     private readonly Dictionary<string, PairingWindow> _pairing = new();
     private string? _balloonPath;
@@ -70,7 +73,8 @@ public partial class App : Application
         _model.PairingFinished += id => { if (_pairing.Remove(id, out var w)) w.Close(); };
         _model.Notify += (title, body, path) => Balloon(title, body, path);
         _window = new MainWindow(_model);
-        _window.SettingsRequested += OpenSettings;
+        _window.WindowRequested += ShowAppWindow;
+        _model.ApprovalRequested += _ => OnApproval();
         _window.QuitRequested += Quit;
         CreateTray();
         _model.Start();
@@ -126,9 +130,39 @@ public partial class App : Application
         if (sendPaths.Count > 0) HandleSend(sendPaths);
         else if (!e.Args.Contains("--autostart") && !updated)
         {
-            Balloon("Ferry działa w tle", "Kliknij ikonę w zasobniku, żeby wysłać pliki albo sparować komputer.", null);
-            _window.ShowNearTray();
+            // Ręczne uruchomienie: główne okno (ustawienie, domyślnie wł.); start z Windows — tylko zasobnik.
+            if (_model.OpenWindowOnLaunch || _model.ShowsWelcome) ShowAppWindow(null);
+            else
+            {
+                Balloon("Ferry działa w tle", "Kliknij ikonę w zasobniku, żeby wysłać pliki albo sparować komputer.", null);
+                _window.ShowNearTray();
+            }
         }
+    }
+
+    // ------------------------------------------------------------------ główne okno
+
+    /// <summary>Główne okno na wybranej sekcji (null = ostatnio wybrana). Jedno naraz; po zamknięciu strona jest usuwana.</summary>
+    private void ShowAppWindow(string? section)
+    {
+        if (_model == null) return;
+        _window?.Hide();
+        if (_appWindow is not { IsLoaded: true })
+        {
+            _appWindow = new AppWindow(_model);
+            _appWindow.Closed += (_, _) => _appWindow = null;
+            _appWindow.Show();
+        }
+        if (section != null) _appWindow.Select(section);
+        _appWindow.Bring();
+    }
+
+    /// <summary>Prośba „Akceptuj / Odrzuć”: dymek bywa niewidoczny (Skupienie), więc pokazujemy też pasek — w oknie, jeśli jest otwarte,
+    /// inaczej nad zasobnikiem.</summary>
+    private void OnApproval()
+    {
+        if (_appWindow is { IsLoaded: true }) _appWindow.Bring();
+        else _window?.ShowNearTray();
     }
 
     private static List<string> SendArgs(string[] args)
@@ -169,7 +203,7 @@ public partial class App : Application
                     Dispatcher.BeginInvoke(() =>
                     {
                         if (command == "send" && paths.Count > 0) HandleSend(paths);
-                        else _window?.ShowNearTray();
+                        else ShowAppWindow(null);
                     });
                 }
                 catch (Exception)
@@ -228,10 +262,10 @@ public partial class App : Application
             Visible = true,
         };
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Otwórz Ferry", null, (_, _) => _window?.ShowNearTray());
+        menu.Items.Add("Otwórz okno Ferry", null, (_, _) => ShowAppWindow(null));
         menu.Items.Add("Folder Ferry", null, (_, _) => _model?.OpenDownloads());
-        menu.Items.Add("Telefon (kod QR)…", null, (_, _) => _window?.OpenPhone());
-        menu.Items.Add("Ustawienia…", null, (_, _) => OpenSettings());
+        menu.Items.Add("Telefon (kod QR)…", null, (_, _) => ShowAppWindow("phone"));
+        menu.Items.Add("Ustawienia…", null, (_, _) => ShowAppWindow("settings"));
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Zakończ", null, (_, _) => Quit());
         WindowTheme.Apply(menu);
@@ -252,26 +286,24 @@ public partial class App : Application
         _tray.ShowBalloonTip(4000, title, body.Length > 0 ? body : " ", Forms.ToolTipIcon.None);
     }
 
-    private void OpenSettings()
-    {
-        if (_model == null) return;
-        _window?.Hide();
-        if (_settings is { IsLoaded: true })
-        {
-            _settings.Activate();
-            return;
-        }
-        _settings = new SettingsWindow(_model);
-        _settings.Show();
-        _settings.Activate();
-    }
+    private bool _quitting;
 
-    private void Quit()
+    /// <summary>Zamykanie: połączone komputery dostają „pause / quit” (najwyżej 1,5 s) i od razu pokazują „Ferry wyłączony
+    /// na drugim komputerze”; po ponownym uruchomieniu wracamy przez „resume / auto”. Dotyczy też restartu po aktualizacji.</summary>
+    private async void Quit()
     {
+        if (_quitting) return;
+        _quitting = true;
         _hotkey?.Dispose();
         if (_tray != null) _tray.Visible = false;
         _tray?.Dispose();
-        _model?.Dispose();
+        _appWindow?.Close();
+        _window?.Hide();
+        if (_model != null)
+        {
+            try { await _model.AnnounceQuitAsync(); } catch (Exception) { }
+            _model.Dispose();
+        }
         Shutdown();
     }
 
