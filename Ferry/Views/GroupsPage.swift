@@ -106,6 +106,9 @@ private struct GroupCard: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if model.allowScreenView || model.allowControl {
+                    globalAccessWarning
+                }
             }
             .toggleStyle(.switch)
             HStack(spacing: Theme.Spacing.s) {
@@ -129,6 +132,33 @@ private struct GroupCard: View {
         } message: {
             Text("Komputery sparowane tylko przez tę grupę zostaną zapomniane (po obu stronach). Sparowane kodem zostają.")
         }
+    }
+
+    /// Ogólna zgoda z Ustawień i tak pozwala każdemu sparowanemu komputerowi oglądać/sterować — przełączniki grupy tylko dokładają.
+    private var globalAccessWarning: some View {
+        HStack(alignment: .center, spacing: Theme.Spacing.s) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.Colors.warning)
+            Group {
+                if model.allowControl {
+                    Text("Ustawienia pozwalają każdemu sparowanemu komputerowi oglądać ten ekran i sterować tym Makiem — także bez tych przełączników.")
+                } else {
+                    Text("Ustawienia pozwalają każdemu sparowanemu komputerowi oglądać ten ekran — także bez tych przełączników.")
+                }
+            }
+                .font(.caption)
+                .foregroundStyle(Theme.Colors.warning)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Wyłącz") {
+                model.allowScreenView = false
+                model.allowControl = false
+            }
+            .help(Text("Wyłącza „Pozwól sparowanym komputerom oglądać ten ekran” i „Pozwól sterować myszą i klawiaturą” w Ustawieniach"))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Theme.Colors.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.top, 6)
     }
 
     private func pickAndSend() {

@@ -3481,6 +3481,26 @@
         }
       }
     },
+    "Ustawienia pozwalają każdemu sparowanemu komputerowi oglądać ten ekran i sterować tym Makiem — także bez tych przełączników.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings let every paired computer view this screen and control this Mac — even without these switches."
+          }
+        }
+      }
+    },
+    "Ustawienia pozwalają każdemu sparowanemu komputerowi oglądać ten ekran — także bez tych przełączników.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings let every paired computer view this screen — even without these switches."
+          }
+        }
+      }
+    },
     "Ustaw…": {
       "localizations": {
         "en": {
@@ -3983,6 +4003,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Turn off shared mouse"
+          }
+        }
+      }
+    },
+    "Wyłącza „Pozwól sparowanym komputerom oglądać ten ekran” i „Pozwól sterować myszą i klawiaturą” w Ustawieniach": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turns off “Allow paired computers to view this screen” and “Allow control with mouse and keyboard” in Settings"
           }
         }
       }
