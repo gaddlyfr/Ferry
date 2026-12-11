@@ -99,10 +99,14 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
         h264.requestKeyframe()
     }
 
+    /// Czekanie na pierwszą klatkę świeżo uruchomionego strumienia. ScreenCaptureKit po dłuższej przerwie startuje
+    /// wolno — 3 s nie wystarczały (pierwsze sterowanie z PC kończyło się zerwaniem). PC czeka na odpowiedź 15 s.
+    static let firstFrameWait: TimeInterval = 8
+
     func capture(_ settings: ScreenSettings, codec: ScreenCodec) async throws -> ScreenFrame {
         guard codec == .h264 else { return try await captureJPEG(settings) }
         try await ensureStream(settings)
-        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? 3 : max(2 / Double(settings.fps), 0.05))
+        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? Self.firstFrameWait : max(2 / Double(settings.fps), 0.05))
         while Date() < deadline {
             lock.lock()
             let fresh = sequence > delivered || keyRequested
@@ -128,7 +132,7 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
     private func captureJPEG(_ settings: ScreenSettings) async throws -> ScreenFrame {
         try await ensureStream(settings)
         // Czekamy na nową klatkę (najwyżej dwa okresy); brak = obraz się nie zmienił → powtórka bez kodowania.
-        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? 3 : max(2 / Double(settings.fps), 0.05))
+        let deadline = Date().addingTimeInterval(latestBuffer() == nil ? Self.firstFrameWait : max(2 / Double(settings.fps), 0.05))
         while Date() < deadline {
             lock.lock()
             let fresh = sequence > delivered

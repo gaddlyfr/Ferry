@@ -42,7 +42,19 @@ extension FerryNode {
         let codec: ScreenCodec = json["codec"] as? String == "h264" && session.has(Caps.h264) && source.supportsH264 ? .h264 : .jpeg
         if codec == .h264 { source.requestKeyframe() }
         let start = settings.value
-        let first = try await source.capture(start, codec: codec)
+        let first: ScreenFrame
+        do {
+            first = try await source.capture(start, codec: codec)
+        } catch {
+            // Wcześniej błąd pierwszej klatki zamykał połączenie bez słowa („Połączenie zostało przerwane” na PC),
+            // a uruchomione przechwytywanie zostawało włączone — dlatego druga próba się udawała.
+            source.stop()
+            Self.log.error("Podgląd ekranu: brak pierwszej klatki — \(error.localizedDescription, privacy: .public)")
+            var message = String(localized: "Mac nie uruchomił przechwytywania ekranu. Spróbuj jeszcze raz.")
+            if case let FerryError.remote(_, detail?) = error { message = detail }
+            try await channel.send(["t": "error", "code": "io", "message": message])
+            return
+        }
         try await channel.send(["t": "ok", "control": control, "w": first.width, "h": first.height, "codec": codec.rawValue])
         await MainActor.run { delegate?.node(self, remoteSession: peer, kind: .screen, active: true) }
         defer {
