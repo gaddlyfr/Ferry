@@ -163,15 +163,29 @@ struct DisplayInfo: Equatable, Sendable, Identifiable {
     var width: Int
     var height: Int
     var main: Bool
+    /// Położenie i rozmiar w układzie pulpitu (jednostki systemu: Mac — punkty, Windows — piksele; PROTOCOL 7.3).
+    /// Razem pokazują, jak stoją monitory — do układu wspólnej myszy. nil = starsza wersja bez tego pola.
+    var frame: Box? = nil
 
-    var json: [String: Any] { ["id": id, "name": name, "w": width, "h": height, "main": main] }
+    var json: [String: Any] {
+        var json: [String: Any] = ["id": id, "name": name, "w": width, "h": height, "main": main]
+        if let frame { json["frame"] = [frame.x, frame.y, frame.w, frame.h] }
+        return json
+    }
+
+    private static func parseFrame(_ value: Any?) -> Box? {
+        guard let numbers = value as? [NSNumber], numbers.count == 4 else { return nil }
+        let v = numbers.map(\.intValue)
+        guard v[2] > 0, v[3] > 0, v.allSatisfy({ abs($0) <= 1_000_000 }) else { return nil }
+        return Box(v[0], v[1], v[2], v[3])
+    }
 
     static func parseList(_ json: [String: Any]) -> [DisplayInfo] {
         (json["list"] as? [[String: Any]] ?? []).compactMap { item in
             guard let id = (item["id"] as? NSNumber)?.intValue, (0...15).contains(id) else { return nil }
             return DisplayInfo(id: id, name: String((item["name"] as? String ?? String(localized: "Ekran \(id + 1)")).prefix(64)),
                                width: max(0, (item["w"] as? NSNumber)?.intValue ?? 0), height: max(0, (item["h"] as? NSNumber)?.intValue ?? 0),
-                               main: item["main"] as? Bool ?? false)
+                               main: item["main"] as? Bool ?? false, frame: parseFrame(item["frame"]))
         }
     }
 }
@@ -200,8 +214,9 @@ extension ScreenSource {
 /// Wykonuje zdarzenia z drugiego komputera (na Macu: CGEvent).
 protocol InputSink: AnyObject, Sendable {
     func apply(_ event: InputEvent, from peer: PairedPeer)
-    /// Wspólna mysz: kursor wjeżdża przez `edge` w miejscu `position` (0…1). `onLeave` — wyjechał z powrotem (pozycja 0…1).
-    func beginShared(edge: ScreenEdge, position: Double, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void)
+    /// Wspólna mysz: kursor wjeżdża przez `edge` ekranu `display` (id z `displays`; nil = jak przed 1.8.7: główny / cały pulpit)
+    /// w miejscu `position` (0…1). `onLeave` — wyjechał z powrotem przez tę samą krawędź (pozycja 0…1).
+    func beginShared(edge: ScreenEdge, position: Double, display: Int?, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void)
     func endShared()
     /// Wspólna mysz: kursor wjechał z przeciąganymi plikami (PROTOCOL 7.5) — przycisk jest wciśnięty, pliki w drodze.
     func drag(batch: String, names: [String])

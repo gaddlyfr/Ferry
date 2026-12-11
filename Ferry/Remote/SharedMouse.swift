@@ -111,7 +111,8 @@ final class SharedMouseController {
             defer { connecting = false }
             do {
                 let session = try await node.openShared(with: target.peer, host: target.host, port: target.port,
-                                                        edge: target.layout.edge.opposite, position: position)
+                                                        edge: target.layout.edge.opposite, position: position,
+                                                        display: target.layout.display)
                 capture(session, peerName: target.peer.name)
                 if !files.isEmpty { sendDragged(files, session: session, target: target) }
             } catch {

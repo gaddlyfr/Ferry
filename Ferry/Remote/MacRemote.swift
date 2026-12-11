@@ -52,7 +52,7 @@ enum MacDisplays {
             let bounds = CGDisplayBounds(id)
             let name = names[id].flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Ekran \(index + 1)")
             return Entry(info: DisplayInfo(id: index, name: String(name.prefix(64)), width: mode?.pixelWidth ?? Int(bounds.width),
-                                           height: mode?.pixelHeight ?? Int(bounds.height), main: id == main),
+                                           height: mode?.pixelHeight ?? Int(bounds.height), main: id == main, frame: Box(bounds)),
                          displayID: id, bounds: bounds)
         }
     }
@@ -328,6 +328,9 @@ final class InputInjector: InputSink, @unchecked Sendable {
     }()
     private var lastClick: (date: Date, button: Int, location: CGPoint, count: Int)?
     private var shared: (edge: ScreenEdge, onLeave: @Sendable (Double) -> Void)?
+    /// Wspólna mysz: ekran wjazdu (tylko przez jego krawędź `edge` kursor wraca) i wszystkie ekrany, po których chodzi.
+    private var sharedEntry = CGRect.zero
+    private var sharedDisplays: [CGRect] = []
     // Przeciąganie plików przez krawędź (PROTOCOL 7.5).
     private var dragBatch: String?
     private var dragHeld = false
@@ -489,11 +492,16 @@ final class InputInjector: InputSink, @unchecked Sendable {
 
     // MARK: Wspólna mysz (ten Mac jest sterowany)
 
-    func beginShared(edge: ScreenEdge, position: Double, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void) {
+    func beginShared(edge: ScreenEdge, position: Double, display: Int?, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void) {
+        // Z numerem ekranu: wjazd na ten ekran, ruch po wszystkich (PROTOCOL 6.5). Bez — jak wcześniej, tylko ekran główny.
+        let entries = MacDisplays.list()
+        let entry = display.flatMap { id in entries.first { $0.info.id == id } }
         lock.lock()
         defer { lock.unlock() }
         shared = (edge, onLeave)
-        let bounds = screen
+        let bounds = entry?.bounds ?? screen
+        sharedEntry = bounds
+        sharedDisplays = entry != nil ? entries.map(\.bounds) : [bounds]
         let p = min(max(position, 0), 1)
         let point: CGPoint = switch edge {
         case .left: CGPoint(x: bounds.minX + 2, y: bounds.minY + p * bounds.height)
@@ -518,24 +526,21 @@ final class InputInjector: InputSink, @unchecked Sendable {
 
     /// Ruch względny; przekroczenie krawędzi wejścia = powrót kursora na drugi komputer.
     private func relative(dx: Double, dy: Double) {
-        let bounds = screen
         let current = location
         let target = CGPoint(x: current.x + dx, y: current.y + dy)
-        if let (edge, onLeave) = shared {
-            let left: Double? = switch edge {
-            case .left where target.x < bounds.minX: (target.y - bounds.minY) / bounds.height
-            case .right where target.x >= bounds.maxX: (target.y - bounds.minY) / bounds.height
-            case .top where target.y < bounds.minY: (target.x - bounds.minX) / bounds.width
-            case .bottom where target.y >= bounds.maxY: (target.x - bounds.minX) / bounds.width
-            default: nil
-            }
-            if let left {
-                shared = nil
-                onLeave(min(max(left, 0), 1))
-                return
-            }
+        guard let (edge, onLeave) = shared else {
+            let bounds = screen
+            moveTo(CGPoint(x: min(max(target.x, bounds.minX), bounds.maxX - 1), y: min(max(target.y, bounds.minY), bounds.maxY - 1)))
+            return
         }
-        moveTo(CGPoint(x: min(max(target.x, bounds.minX), bounds.maxX - 1), y: min(max(target.y, bounds.minY), bounds.maxY - 1)))
+        let displays = sharedDisplays.isEmpty ? [screen] : sharedDisplays
+        // Powrót: kursor przekracza krawędź wjazdu (w jej zasięgu) i nie trafia na inny ekran tego Maca.
+        if let left = SharedGeometry.leave(edge: edge, entry: sharedEntry, displays: displays, target: target) {
+            shared = nil
+            onLeave(left)
+            return
+        }
+        moveTo(SharedGeometry.clamp(target, current: current, displays: displays))
     }
 }
 
@@ -596,5 +601,33 @@ extension CGEvent {
     func postInjected() {
         setIntegerValueField(.eventSourceUserData, value: SharedMouseController.marker)
         post(tap: .cghidEventTap)
+    }
+}
+
+/// Geometria wspólnej myszy po stronie sterowanej (kilka ekranów) — testowana w `KvmLayoutTests`; 1:1 z `SharedGeometry` w C#.
+enum SharedGeometry {
+    /// Kursor w `target` wyjechał przez krawędź `edge` ekranu wjazdu → pozycja 0…1 wzdłuż tej krawędzi; nil = zostaje.
+    static func leave(edge: ScreenEdge, entry: CGRect, displays: [CGRect], target: CGPoint) -> Double? {
+        guard !displays.contains(where: { $0.contains(target) }) else { return nil }
+        let p: Double? = switch edge {
+        case .left where target.x < entry.minX && target.y >= entry.minY && target.y < entry.maxY: (target.y - entry.minY) / entry.height
+        case .right where target.x >= entry.maxX && target.y >= entry.minY && target.y < entry.maxY: (target.y - entry.minY) / entry.height
+        case .top where target.y < entry.minY && target.x >= entry.minX && target.x < entry.maxX: (target.x - entry.minX) / entry.width
+        case .bottom where target.y >= entry.maxY && target.x >= entry.minX && target.x < entry.maxX: (target.x - entry.minX) / entry.width
+        default: nil
+        }
+        return p.map { min(max($0, 0), 1) }
+    }
+
+    /// Punkt na którymś ekranie: `target`, jeśli na nim jest; inaczej przyciśnięty do ekranu, na którym był kursor.
+    static func clamp(_ target: CGPoint, current: CGPoint, displays: [CGRect]) -> CGPoint {
+        if displays.contains(where: { $0.contains(target) }) { return target }
+        let home = displays.first { $0.contains(current) } ?? displays.min { distance($0, current) < distance($1, current) } ?? .zero
+        return CGPoint(x: min(max(target.x, home.minX), home.maxX - 1), y: min(max(target.y, home.minY), home.maxY - 1))
+    }
+
+    private static func distance(_ rect: CGRect, _ point: CGPoint) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX), dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return dx * dx + dy * dy
     }
 }

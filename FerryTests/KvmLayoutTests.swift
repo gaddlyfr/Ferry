@@ -54,4 +54,61 @@ final class KvmLayoutTests: XCTestCase {
         let decoded = try JSONDecoder().decode(KvmLayout.self, from: JSONEncoder().encode(layout))
         XCTAssertEqual(decoded, layout)
     }
+
+    // MARK: Kilka ekranów drugiego komputera (1.8.7)
+
+    /// PC z dwoma monitorami obok siebie (1920×1080 każdy), Mac 1440×900 — grupa przykleja się lewym monitorem PC do prawej krawędzi Maca.
+    func testGroupSnapsWithItsNearestMonitorAndKeepsShape() throws {
+        let mac = [Box(0, 0, 1440, 900)]
+        let pc = [DisplayInfo(id: 0, name: "Główny", width: 1920, height: 1080, main: true, frame: Box(0, 0, 1920, 1080)),
+                  DisplayInfo(id: 1, name: "Ekran 2", width: 1920, height: 1080, main: false, frame: Box(1920, 0, 1920, 1080))]
+        let group = try XCTUnwrap(KvmLayout.group(of: pc, mainHeight: 900, anchor: nil, x: 1500, y: 0))
+        XCTAssertEqual(group.map(\.box), [Box(1500, 0, 1600, 900), Box(3100, 0, 1600, 900)], "Skala: wysokość głównego = 900")
+        let snapped = try XCTUnwrap(KvmLayout.snapGroup(mac, group))
+        XCTAssertEqual(snapped.layout.edge, .right)
+        XCTAssertEqual(snapped.layout.display, 0)
+        XCTAssertEqual(snapped.layout.remote, Box(1440, 0, 1600, 900))
+        XCTAssertEqual(snapped.dx, -60)
+        // Ten sam układ z drugim monitorem PC po lewej stronie Maca: przylega ekran 1 (jego prawa krawędź).
+        let left = try XCTUnwrap(KvmLayout.group(of: pc, mainHeight: 900, anchor: 1, x: -1700, y: 50))
+        let snappedLeft = try XCTUnwrap(KvmLayout.snapGroup(mac, left))
+        XCTAssertEqual(snappedLeft.layout.edge, .left)
+        XCTAssertEqual(snappedLeft.layout.display, 1)
+        XCTAssertEqual(snappedLeft.layout.remote.right, 0)
+    }
+
+    /// Żaden monitor grupy nie może nachodzić na monitory tego komputera.
+    func testGroupNeverOverlapsLocalMonitors() throws {
+        let monitors = [Box(0, 0, 1440, 900), Box(1440, 0, 1920, 1080)]
+        let group: [(id: Int?, box: Box)] = [(0, Box(1000, 950, 1600, 900)), (1, Box(2600, 950, 1600, 900))]
+        let snapped = try XCTUnwrap(KvmLayout.snapGroup(monitors, group))
+        let moved = group.map { Box($0.box.x + snapped.dx, $0.box.y + snapped.dy, $0.box.w, $0.box.h) }
+        XCTAssertFalse(moved.contains { r in monitors.contains { $0.overlaps(r) } })
+        XCTAssertTrue(moved.contains(snapped.layout.remote))
+    }
+
+    /// Starsza wersja bez położeń ekranów → nil (edytor pokazuje jeden prostokąt jak dawniej).
+    func testGroupNeedsFrames() {
+        XCTAssertNil(KvmLayout.group(of: [DisplayInfo(id: 0, name: "A", width: 1920, height: 1080, main: true)], mainHeight: 900, anchor: nil, x: 0, y: 0))
+    }
+
+    func testDisplayFrameRoundTripAndOldLayoutDecodes() throws {
+        let info = DisplayInfo(id: 1, name: "Ekran 2", width: 3840, height: 2160, main: false, frame: Box(-1920, -200, 1920, 1080))
+        XCTAssertEqual(DisplayInfo.parseList(["list": [info.json]]), [info])
+        XCTAssertNil(DisplayInfo.parseList(["list": [["id": 0, "name": "A", "w": 1, "h": 1, "main": true, "frame": [0, 0, 0, 5]]]]).first?.frame)
+        let old = #"{"monitor":{"x":0,"y":0,"w":1440,"h":900},"edge":"right","remote":{"x":1440,"y":0,"w":1600,"h":900}}"#
+        XCTAssertNil(try JSONDecoder().decode(KvmLayout.self, from: Data(old.utf8)).display)
+    }
+
+    /// Strona sterowana z dwoma ekranami (lewy = wjazd): ruch na drugi ekran nie oddaje kursora, krawędź wjazdu — oddaje.
+    func testSharedGeometryWithTwoDisplays() {
+        let entry = CGRect(x: 0, y: 0, width: 1920, height: 1080), second = CGRect(x: 1920, y: 200, width: 1280, height: 720)
+        let displays = [entry, second]
+        XCTAssertNil(SharedGeometry.leave(edge: .right, entry: entry, displays: displays, target: CGPoint(x: 2000, y: 500)), "Na drugim ekranie")
+        XCTAssertEqual(SharedGeometry.leave(edge: .left, entry: entry, displays: displays, target: CGPoint(x: -1, y: 270)) ?? 0, 0.25, accuracy: 0.001)
+        XCTAssertNil(SharedGeometry.leave(edge: .left, entry: entry, displays: displays, target: CGPoint(x: 500, y: 500)))
+        // Martwy róg (prawy górny, nad drugim ekranem) — kursor zostaje na ekranie, na którym był.
+        XCTAssertEqual(SharedGeometry.clamp(CGPoint(x: 1950, y: 100), current: CGPoint(x: 1910, y: 100), displays: displays), CGPoint(x: 1919, y: 100))
+        XCTAssertEqual(SharedGeometry.clamp(CGPoint(x: 1950, y: 300), current: CGPoint(x: 1910, y: 300), displays: displays), CGPoint(x: 1950, y: 300))
+    }
 }

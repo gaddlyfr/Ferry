@@ -159,7 +159,8 @@ extension FerryNode {
         }
         try await channel.send(["t": "ok"])
         await MainActor.run { delegate?.node(self, remoteSession: peer, kind: .shared, active: true) }
-        sink.beginShared(edge: edge, position: (json["pos"] as? NSNumber)?.doubleValue ?? 0.5, from: peer) { position in
+        let display = (json["display"] as? NSNumber).map(\.intValue).flatMap { (0...15).contains($0) ? $0 : nil }
+        sink.beginShared(edge: edge, position: (json["pos"] as? NSNumber)?.doubleValue ?? 0.5, display: display, from: peer) { position in
             Task { try? await channel.send(["t": "kvm-leave", "pos": position]) }
         }
         defer {
@@ -232,14 +233,17 @@ extension FerryNode {
     }
 
     /// Wspólna mysz: kursor wjeżdża na ekran drugiego komputera.
-    func openShared(with peer: PairedPeer, host: String, port: UInt16, edge: ScreenEdge, position: Double) async throws -> SharedInput {
+    func openShared(with peer: PairedPeer, host: String, port: UInt16, edge: ScreenEdge, position: Double,
+                    display: Int? = nil) async throws -> SharedInput {
         let session = try await openSession(to: peer, host: host, port: port)
         guard session.has(Caps.kvm) else {
             session.channel.close()
             throw FerryError.remote(code: "unsupported", message: nil)
         }
         session.channel.channel.setTimeout(10)
-        try await session.channel.send(["t": "kvm-start", "edge": edge.rawValue, "pos": position])
+        var start: [String: Any] = ["t": "kvm-start", "edge": edge.rawValue, "pos": position]
+        if let display { start["display"] = display } // ekran drugiej strony, przez którego krawędź wjeżdża kursor
+        try await session.channel.send(start)
         do {
             _ = try await session.channel.expect("ok")
         } catch {

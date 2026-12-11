@@ -30,6 +30,9 @@ struct KvmLayout: Equatable, Sendable, Codable {
     var monitor: Box
     var edge: ScreenEdge
     var remote: Box
+    /// Ekran drugiego komputera (id z `displays`), którego krawędź styka się z `monitor` — `remote` to jego prostokąt.
+    /// nil = drugi komputer jako jeden prostokąt (starsza wersja albo nieznane ekrany).
+    var display: Int? = nil
 
     /// Najmniejszy wspólny odcinek krawędzi, żeby dało się przez niego przejechać.
     static let minOverlap = 40
@@ -112,5 +115,54 @@ struct KvmLayout: Equatable, Sendable, Codable {
             }
         }
         return best
+    }
+
+    /// Monitory drugiego komputera (id + prostokąt w tych samych współrzędnych co `monitors`) przesuwane razem.
+    /// Wybiera najbliższe położenie, w którym któryś z nich przylega do wolnej krawędzi któregoś monitora, a żaden
+    /// nie nachodzi na monitory. Zwraca układ (z `display` = przylegający ekran) i przesunięcie całej grupy.
+    static func snapGroup(_ monitors: [Box], _ group: [(id: Int?, box: Box)]) -> (layout: KvmLayout, dx: Int, dy: Int)? {
+        var best: (layout: KvmLayout, dx: Int, dy: Int)?
+        var bestDistance = Double.greatestFiniteMagnitude
+        for (id, box) in group {
+            for m in monitors {
+                for edge in [ScreenEdge.left, .right, .top, .bottom] {
+                    var candidate = box
+                    if edge == .left || edge == .right {
+                        let lo = m.y - box.h + minOverlap, hi = m.bottom - minOverlap
+                        guard lo <= hi else { continue }
+                        candidate.x = edge == .right ? m.right : m.x - box.w
+                        candidate.y = min(max(box.y, lo), hi)
+                    } else {
+                        let lo = m.x - box.w + minOverlap, hi = m.right - minOverlap
+                        guard lo <= hi else { continue }
+                        candidate.y = edge == .bottom ? m.bottom : m.y - box.h
+                        candidate.x = min(max(box.x, lo), hi)
+                    }
+                    let dx = candidate.x - box.x, dy = candidate.y - box.y
+                    let moved = group.map { Box($0.box.x + dx, $0.box.y + dy, $0.box.w, $0.box.h) }
+                    if moved.contains(where: { r in monitors.contains { $0.overlaps(r) } }) { continue }
+                    let distance = Double(dx * dx + dy * dy)
+                    if distance < bestDistance {
+                        bestDistance = distance
+                        best = (KvmLayout(monitor: m, edge: edge, remote: candidate, display: id), dx, dy)
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    /// Monitory drugiego komputera w skali tego (wysokość głównego ekranu drugiego = `mainHeight`), ustawione tak,
+    /// że ekran `anchor` zaczyna się w punkcie (`x`, `y`). Bez położeń (starsza wersja) — nil.
+    static func group(of displays: [DisplayInfo], mainHeight: Int, anchor: Int?, x: Int, y: Int) -> [(id: Int?, box: Box)]? {
+        let framed = displays.compactMap { d in d.frame.map { (d.id, d.main, $0) } }
+        guard !framed.isEmpty, framed.count == displays.count,
+              let main = framed.first(where: { $0.1 }) ?? framed.first, main.2.h > 0 else { return nil }
+        let scale = Double(mainHeight) / Double(main.2.h)
+        let origin = framed.first(where: { $0.0 == anchor })?.2 ?? main.2
+        return framed.map { id, _, f in
+            (id, Box(x + Int((Double(f.x - origin.x) * scale).rounded()), y + Int((Double(f.y - origin.y) * scale).rounded()),
+                     max(1, Int((Double(f.w) * scale).rounded())), max(1, Int((Double(f.h) * scale).rounded()))))
+        }
     }
 }

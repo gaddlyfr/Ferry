@@ -77,9 +77,11 @@ final class FakeSink: InputSink, @unchecked Sendable {
         leave?(0.25)
     }
 
-    func beginShared(edge: ScreenEdge, position: Double, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void) {
+    private(set) var sharedDisplay: Int?
+    func beginShared(edge: ScreenEdge, position: Double, display: Int?, from peer: PairedPeer, onLeave: @escaping @Sendable (Double) -> Void) {
         lock.lock()
         shared = (edge, position)
+        sharedDisplay = display
         self.onLeave = onLeave
         lock.unlock()
     }
@@ -319,6 +321,17 @@ final class RemoteTests: XCTestCase {
         shared.close()
         for _ in 0..<100 where !sink.ended { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(sink.ended, "Koniec sesji puszcza klawisze i przyciski")
+    }
+
+    /// Numer ekranu z układu trafia do strony sterowanej (PROTOCOL 6.5, 1.8.7); bez niego — nil (starsze wersje).
+    @MainActor
+    func testSharedMouseCarriesDisplay() async throws {
+        let peerB = try await makeNodes()
+        let shared = try await a.openShared(with: peerB, host: "127.0.0.1", port: b.port, edge: .right, position: 0.5, display: 1)
+        for _ in 0..<100 where sink.shared == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(sink.shared?.edge, .right)
+        XCTAssertEqual(sink.sharedDisplay, 1)
+        shared.close()
     }
 
     @MainActor
