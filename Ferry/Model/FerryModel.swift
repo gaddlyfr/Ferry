@@ -1031,12 +1031,11 @@ final class FerryModel {
         return isMain ? String(localized: "\(side) od monitora głównego") : String(localized: "\(side) od monitora bocznego")
     }
 
-    /// Ekran główny drugiego komputera (szerokość, wysokość) — do edytora układu; nil = nie wiadomo.
-    func remoteMainDisplay(of device: DeviceItem) async -> (w: Int, h: Int)? {
+    /// Ekrany drugiego komputera (od 1.8.7 z położeniem) — do edytora układu; nil = nie wiadomo.
+    func remoteDisplays(of device: DeviceItem) async -> [DisplayInfo]? {
         guard let (peer, host, port) = address(of: device),
-              let list = try? await node.displays(of: peer, host: host, port: port),
-              let main = list.first(where: \.main), main.width > 0, main.height > 0 else { return nil }
-        return (main.width, main.height)
+              let list = try? await node.displays(of: peer, host: host, port: port), !list.isEmpty else { return nil }
+        return list
     }
 
     /// Włącza nasłuch krawędzi, gdy wybrano komputer (wymaga zgody „Dostępność”).

@@ -29,7 +29,15 @@ struct LayoutView: View {
 
     @State private var monitors = FerryModel.monitorBoxes
     @State private var layout: KvmLayout?
+    /// Monitory drugiego komputera w tych samych współrzędnych co `monitors` (przesuwane razem). Starsza wersja — jeden prostokąt.
+    @State private var screens: [RemoteScreen] = []
     @State private var dragOffset: CGSize = .zero
+
+    struct RemoteScreen: Equatable {
+        var id: Int?
+        var box: Box
+        var main: Bool
+    }
 
     private let board = CGSize(width: 670, height: 360)
     private var mainBox: Box { Box(CGDisplayBounds(CGMainDisplayID())) }
@@ -78,10 +86,26 @@ struct LayoutView: View {
         let main = mainBox
         let start = model.hasCustomKvmLayout ? model.currentKvmLayout : place(w: main.h * 16 / 10, h: main.h, edge: model.currentKvmLayout.edge)
         layout = start
-        // Prawdziwe proporcje ekranu drugiego komputera (jeśli je zna).
-        if let remote = await model.remoteMainDisplay(of: device), var current = layout {
-            current.remote.w = Int((Double(current.remote.h) * Double(remote.w) / Double(remote.h)).rounded())
-            if let resized = KvmLayout.snap(monitors, current.remote) { layout = resized }
+        screens = [RemoteScreen(id: start.display, box: start.remote, main: true)]
+        guard let displays = await model.remoteDisplays(of: device), let remoteMain = displays.first(where: \.main) ?? displays.first else { return }
+        // Wszystkie monitory drugiego komputera w prawdziwym ułożeniu (od 1.8.7); skala: jego główny = wysokość naszego głównego.
+        let anchor = start.display.flatMap { id in displays.first { $0.id == id } }
+        let mainHeight = if let anchor, let af = anchor.frame, let mf = remoteMain.frame, af.h > 0 {
+            Int((Double(start.remote.h) * Double(mf.h) / Double(af.h)).rounded())
+        } else { main.h }
+        if let group = KvmLayout.group(of: displays, mainHeight: mainHeight, anchor: anchor?.id, x: start.remote.x, y: start.remote.y),
+           let snapped = KvmLayout.snapGroup(monitors, group) {
+            layout = snapped.layout
+            screens = zip(group, displays).map { item, info in
+                RemoteScreen(id: item.id, box: Box(item.box.x + snapped.dx, item.box.y + snapped.dy, item.box.w, item.box.h), main: info.main)
+            }
+        } else if remoteMain.width > 0, remoteMain.height > 0, var current = layout {
+            // Starsza wersja bez położeń: jeden prostokąt w proporcjach głównego ekranu.
+            current.remote.w = Int((Double(current.remote.h) * Double(remoteMain.width) / Double(remoteMain.height)).rounded())
+            if let resized = KvmLayout.snap(monitors, current.remote) {
+                layout = resized
+                screens = [RemoteScreen(id: nil, box: resized.remote, main: true)]
+            }
         }
     }
 
@@ -100,7 +124,7 @@ struct LayoutView: View {
 
     /// Skala i przesunięcie: wszystko (z zapasem na przeciąganie) mieści się na planszy.
     private func transform(_ layout: KvmLayout) -> (scale: CGFloat, dx: CGFloat, dy: CGFloat) {
-        let all = monitors + [layout.remote]
+        let all = monitors + [layout.remote] + screens.map(\.box)
         let left = all.map(\.x).min()!, top = all.map(\.y).min()!, right = all.map(\.right).max()!, bottom = all.map(\.bottom).max()!
         let margin = CGFloat(max(layout.remote.w, layout.remote.h)) * 0.35
         let scale = min(board.width / (CGFloat(right - left) + 2 * margin), board.height / (CGFloat(bottom - top) + 2 * margin))
@@ -132,30 +156,44 @@ struct LayoutView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.Colors.border))
                 .offset(x: r.minX, y: r.minY)
             }
-            let r = rect(layout.remote, t)
-            VStack(spacing: 4) {
-                Image(systemName: device.symbol).font(.title2).foregroundStyle(Theme.accentGradient)
-                Text(device.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.center)
+            ForEach(Array(screens.enumerated()), id: \.offset) { _, screen in
+                let r = rect(screen.box, t)
+                let touching = screen.box == layout.remote
+                VStack(spacing: 4) {
+                    if screen.main {
+                        Image(systemName: device.symbol).font(.title2).foregroundStyle(Theme.accentGradient)
+                        Text(device.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.center)
+                    }
+                    if screens.count > 1 {
+                        Text(screen.main ? String(localized: "Główny") : String(localized: "Ekran \((screen.id ?? 0) + 1)"))
+                            .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                }
+                .padding(6)
+                .frame(width: r.width, height: r.height)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Colors.accent.opacity(touching ? 0.26 : 0.14)))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.Colors.accent.opacity(touching ? 1 : 0.6), lineWidth: 1.5))
+                .offset(x: r.minX + dragOffset.width, y: r.minY + dragOffset.height)
+                .gesture(DragGesture()
+                    .onChanged { dragOffset = $0.translation }
+                    .onEnded { value in
+                        // Cała grupa z powrotem na współrzędne pulpitu i przyklejenie do najbliższej wolnej krawędzi.
+                        let dx = Int((value.translation.width / t.scale).rounded()), dy = Int((value.translation.height / t.scale).rounded())
+                        dragOffset = .zero
+                        let moved = screens.map { (id: $0.id, box: Box($0.box.x + dx, $0.box.y + dy, $0.box.w, $0.box.h)) }
+                        if let snapped = KvmLayout.snapGroup(monitors, moved) {
+                            self.layout = snapped.layout
+                            screens = zip(moved, screens).map { item, old in
+                                RemoteScreen(id: item.id, box: Box(item.box.x + snapped.dx, item.box.y + snapped.dy, item.box.w, item.box.h), main: old.main)
+                            }
+                        }
+                    })
+                .onHover { inside in if inside { NSCursor.openHand.push() } else { NSCursor.pop() } }
             }
-            .padding(6)
-            .frame(width: r.width, height: r.height)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Colors.accent.opacity(0.22)))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.Colors.accent, lineWidth: 1.5))
-            .offset(x: r.minX + dragOffset.width, y: r.minY + dragOffset.height)
-            .gesture(DragGesture()
-                .onChanged { dragOffset = $0.translation }
-                .onEnded { value in
-                    // Z powrotem na współrzędne pulpitu i przyklejenie do najbliższej wolnej krawędzi.
-                    var dropped = layout.remote
-                    dropped.x += Int((value.translation.width / t.scale).rounded())
-                    dropped.y += Int((value.translation.height / t.scale).rounded())
-                    dragOffset = .zero
-                    if let snapped = KvmLayout.snap(monitors, dropped) { self.layout = snapped }
-                })
-            .onHover { inside in if inside { NSCursor.openHand.push() } else { NSCursor.pop() } }
             segmentLine(layout, t)
         }
         .animation(Theme.spring, value: layout)
+        .animation(Theme.spring, value: screens)
     }
 
     /// Wspólny odcinek krawędzi — tędy przejdzie kursor.
