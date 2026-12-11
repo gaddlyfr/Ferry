@@ -1090,12 +1090,32 @@
         }
       }
     },
+    "Grupa": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group"
+          }
+        }
+      }
+    },
     "Grupa na drugim komputerze jest zablokowana po zbyt wielu błędnych PIN-ach — tam kliknij „Odblokuj”.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The group on the other computer is locked after too many wrong PINs — click “Unlock” there."
+          }
+        }
+      }
+    },
+    "Grupa · %lld w grupie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group · %lld in group"
           }
         }
       }
@@ -2352,6 +2372,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show in Finder after receiving"
+          }
+        }
+      }
+    },
+    "Pokaż w Grupach": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Groups"
           }
         }
       }
@@ -4255,6 +4285,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "online"
+          }
+        }
+      }
+    },
+    "zablokowana": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "locked"
           }
         }
       }

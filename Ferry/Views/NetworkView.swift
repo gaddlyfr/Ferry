@@ -10,6 +10,7 @@ enum GraphPalette {
     static let meKey = "me"
     static let other = 0x8E8E93
     static let folder = 0x5BC0EB
+    static let group = 0xC4B5FD
     static let packet = 0xFFF1C4
     static let devices = [0x3A8DFF, 0xB061FF, 0xFF8A2A, 0x4FE08A, 0xFF5FA2, 0x3FE0E0, 0xFFC94A, 0xA3E635]
 
@@ -57,6 +58,7 @@ enum GraphPalette {
         switch node.kind {
         case .me: return graph.customColors[meKey] ?? me
         case .folder: return folder
+        case .group: return group
         case .device, .received: return base
         case .sent: return lighter(base, 0.4)
         case .syncFile: return lighter(base, 0.18)
@@ -84,14 +86,20 @@ struct NetworkView: View {
     @State private var selectedID: String?
     @AppStorage("graphShowSync") private var showSync = true
     @AppStorage("graphShowHistory") private var showHistory = true
+    @AppStorage("graphShowGroups") private var showGroups = true
     @AppStorage("graphSpin") private var spinning = true
     @AppStorage("graphDeviceColors") private var colorsJSON = "{}"
     @AppStorage("graphColorSlots") private var slotsJSON = "{}"
 
     private var graph: NetworkGraph {
         let _ = model.historyVersion
+        let groups = model.groups.map { group in
+            NetworkGraph.GroupInfo(id: group.id, name: group.name,
+                                   memberIDs: model.members(of: group).filter { !$0.isMe }.map(\.id), locked: group.locked)
+        }
         return NetworkGraph.build(meName: model.deviceName, devices: model.devices, syncFolders: syncFolders, history: model.history.all,
-                                  showSync: showSync, showHistory: showHistory, customColors: GraphPalette.decode(colorsJSON),
+                                  groups: groups, showSync: showSync, showHistory: showHistory, showGroups: showGroups,
+                                  customColors: GraphPalette.decode(colorsJSON),
                                   colorSlots: GraphPalette.decode(slotsJSON))
     }
 
@@ -159,6 +167,7 @@ struct NetworkView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Wspólny folder", isOn: $showSync)
                     Toggle("Historia przesyłek", isOn: $showHistory)
+                    Toggle("Grupy", isOn: $showGroups)
                     Toggle("Obrót", isOn: $spinning)
                 }
                 .toggleStyle(.switch)
@@ -215,6 +224,7 @@ struct NetworkView: View {
                 .help(Text("Szczegóły i kolor komputera"))
             }
             LegendRow(hex: GraphPalette.folder) { Text("Wspólny folder") }
+            if graph.groupCount > 0 { LegendRow(hex: GraphPalette.group) { Text("Grupa") } }
             LegendRow(hex: GraphPalette.packet) { Text("Przesyłanie w toku") }
             LegendRow(hex: GraphPalette.offlineGray) { Text("Poza siecią (ostatnio znane pliki)") }
             Text("Pliki mają kolor swojego komputera: odebrane — pełny, wysłane — jaśniejszy.")
@@ -300,6 +310,9 @@ private struct NodeDetail: View {
         case .folder: return String(localized: "Podfolder wspólnego folderu")
         case .syncFile: return String(localized: "We wspólnym folderze z: \(name)")
         case .received: return String(localized: "Odebrany od: \(name)")
+        case let .group(locked):
+            let count = String(localized: "Grupa · \(node.itemCount) w grupie")
+            return locked ? count + " · " + String(localized: "zablokowana") : count
         case .sent: return String(localized: "Wysłany do: \(name)")
         }
     }
@@ -339,6 +352,13 @@ private struct NodeDetail: View {
         case .me:
             colorChooser
             Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
+        case .group:
+            VStack(alignment: .leading, spacing: 6) {
+                if let group = model.group(String(node.id.dropFirst("group:".count))) {
+                    Button("Wyślij pliki do grupy…", systemImage: "paperplane") { chooseForGroup(group) }
+                }
+                Button("Pokaż w Grupach", systemImage: "person.3") { MainNavigation.shared.section = .groups }
+            }
         }
     }
 
@@ -366,6 +386,15 @@ private struct NodeDetail: View {
                 Button("Przywróć domyślny") { setColor(nil) }.buttonStyle(.link).font(.caption)
             }
         }
+    }
+
+    private func chooseForGroup(_ group: FerryGroup) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = String(localized: "Wyślij")
+        if panel.runModal() == .OK, !panel.urls.isEmpty { model.sendFiles(panel.urls, toGroup: group) }
     }
 
     private func choose(for device: DeviceItem) {
@@ -504,6 +533,7 @@ final class GraphScene: NSObject {
         case let .folder(top): top ? 3.2 : 1.5 + min(1.5, log10(Double(max(item.itemCount, 1))) * 0.8)
         case .syncFile: 0.75 + min(0.65, log10(Double(max(item.size, 1))) / 10)
         case .received, .sent: 0.95
+        case .group: 3.6
         }
     }
 
@@ -515,6 +545,7 @@ final class GraphScene: NSObject {
         case .me: 1.6
         case .device: 1.25
         case .folder: 1.15
+        case .group: 1.2
         default: 1.05
         }
         let glow = offline ? 0.55 : liveGlow
@@ -524,7 +555,7 @@ final class GraphScene: NSObject {
         let corona: CGFloat = item.kind == .me ? 3.0 : item.isFile ? 2.2 : 2.4
         node.addChildNode(halo(hex: hex, radius: radius(item) * corona, alpha: alpha))
         switch item.kind {
-        case .me, .device, .folder(top: true):
+        case .me, .device, .folder(top: true), .group:
             node.addChildNode(label(item.label, above: radius(item)))
         default:
             break
