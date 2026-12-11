@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 import Network
 
 /// Zmiana stanu przesyłania (do paska postępu i historii).
@@ -130,6 +131,8 @@ final class FerryNode: @unchecked Sendable {
     let store: PeerStore
     /// Znane adresy sparowanych komputerów (odzyskiwanie łączności, PROTOCOL 1 / 7.0).
     let addresses = PeerAddresses()
+    /// Dziennik sieci (Konsola → com.local.ferry): etapy i przyczyny awarii; adresy prywatne, bez treści i nazw plików.
+    static let log = Logger(subsystem: "com.local.ferry", category: "net")
     let downloads: URL
     @MainActor weak var delegate: FerryNodeDelegate?
 
@@ -255,6 +258,7 @@ final class FerryNode: @unchecked Sendable {
             return true
         }
         guard proceed else { return }
+        Self.log.notice("Nasłuch na porcie \(self.port, privacy: .public) nie działa — ponowne uruchomienie (próba \(attempt + 1, privacy: .public))")
         DispatchQueue.global().asyncAfter(deadline: .now() + (attempt == 0 ? 0.5 : 5)) { [weak self] in
             guard let self else { return }
             old.stateUpdateHandler = nil
@@ -588,10 +592,15 @@ final class FerryNode: @unchecked Sendable {
                 throw FerryError.remote(code: code, message: message)
             } catch {
                 if case FerryError.unknownDevice = error { unknownSeen = true }
-                addresses.noteFailure(peer.id, host: address.host, port: address.port)
+                let reason = ConnectDiagnostics.take(host: address.host, port: address.port)
+                addresses.noteFailure(peer.id, host: address.host, port: address.port, reason: reason)
+                Self.log.info("""
+                    Połączenie z \(peer.id.prefix(4), privacy: .public) pod \(address.host, privacy: .private):\(address.port, privacy: .public)                     nieudane — etap: \(reason == nil ? "uzgadnianie" : "nawiązanie", privacy: .public),                     przyczyna: \(reason?.rawValue ?? String(describing: error), privacy: .public)
+                    """)
                 firstError = firstError ?? error
             }
         }
+        Self.log.notice("Połączenie z \(peer.id.prefix(4), privacy: .public): żaden z \(candidates.count, privacy: .public) adresów nie zadziałał")
         addresses.noteAllFailed(peer.id)
         // Pod którymś adresem odpowiedziało Ferry, które nas nie zna → to sprawa parowania, nie sieci.
         throw unknownSeen ? FerryError.unknownDevice : (firstError ?? FerryError.unreachable)

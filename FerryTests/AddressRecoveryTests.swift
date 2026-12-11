@@ -36,6 +36,24 @@ final class AddressRecoveryTests: XCTestCase {
         XCTAssertFalse(book.isUnreachable("pc", now: now.addingTimeInterval(3)), "Udane połączenie kasuje stan")
     }
 
+    func testConnectFailureClassified() async throws {
+        // Nikt nie słucha na porcie: odmowa (Ferry zamknięty / zapora), a nie ogólny błąd.
+        let port: UInt16 = 1  // port systemowy, zawsze zamknięty dla zwykłego użytkownika
+        do {
+            _ = try await FrameChannel.connect(host: "127.0.0.1", port: port, timeout: 3)
+            XCTFail("Nie powinno się połączyć")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .unreachable)
+        }
+        XCTAssertEqual(ConnectDiagnostics.take(host: "127.0.0.1", port: port), .refused)
+        XCTAssertTrue(ConnectFailure.refused.advice.contains("zapora"))
+        let book = PeerAddresses()
+        book.noteFailure("pc", host: "127.0.0.1", port: port, reason: .timeout)
+        XCTAssertEqual(book.failureReason("pc"), .timeout)
+        book.note("pc", host: "127.0.0.1", port: 47800, source: .success)
+        XCTAssertNil(book.failureReason("pc"), "Udane połączenie kasuje przyczynę")
+    }
+
     // MARK: Prawdziwe węzły
 
     private var root: URL!

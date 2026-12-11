@@ -45,8 +45,29 @@ final class FrameChannel: @unchecked Sendable {
             tcp.noDelay = true
         }
         let channel = FrameChannel(connection: NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters))
-        try await channel.start(timeout: timeout)
+        do {
+            try await channel.start(timeout: timeout)
+        } catch {
+            ConnectDiagnostics.record(host: host, port: port, channel.failure ?? .other)
+            throw error
+        }
         return channel
+    }
+
+    /// Przyczyna nieudanego nawiązania połączenia (ustalana w `start`).
+    nonisolated(unsafe) private(set) var failure: ConnectFailure?
+
+    private func classify(_ error: NWError?) -> ConnectFailure {
+        if case .unsatisfied = connection.currentPath?.status, connection.currentPath?.unsatisfiedReason == .localNetworkDenied {
+            return .localNetworkDenied
+        }
+        guard case let .posix(code)? = error else { return .other }
+        switch code {
+        case .ECONNREFUSED: return .refused
+        case .ETIMEDOUT: return .timeout
+        case .EHOSTUNREACH, .ENETUNREACH, .ENETDOWN, .EHOSTDOWN, .EADDRNOTAVAIL: return .noRoute
+        default: return .other
+        }
     }
 
     /// Uruchamia połączenie i czeka na stan `.ready`.
@@ -57,10 +78,14 @@ final class FrameChannel: @unchecked Sendable {
                 switch state {
                 case .ready:
                     once.resume(())
-                case .failed, .cancelled:
+                case let .failed(error):
+                    self?.failure = self?.classify(error)
                     once.fail(FerryError.unreachable)
-                case .waiting:
+                case .cancelled:
+                    once.fail(FerryError.unreachable)
+                case let .waiting(error):
                     // Brak trasy albo odmowa — nie czekamy w nieskończoność.
+                    self?.failure = self?.classify(error)
                     self?.connection.cancel()
                     once.fail(FerryError.unreachable)
                 default:
@@ -69,7 +94,10 @@ final class FrameChannel: @unchecked Sendable {
             }
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
-                if once.fail(FerryError.unreachable) { self?.connection.cancel() }
+                if once.fail(FerryError.unreachable) {
+                    self?.failure = .timeout
+                    self?.connection.cancel()
+                }
             }
         }
     }
@@ -152,3 +180,18 @@ final class Once<T>: @unchecked Sendable {
         return current
     }
 }
+
+/// Przyczyny ostatnich nieudanych połączeń pod danym adresem (odczytywane przez `FerryNode.openSession`).
+enum ConnectDiagnostics {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var failures: [String: ConnectFailure] = [:]
+
+    static func record(host: String, port: UInt16, _ failure: ConnectFailure) {
+        lock.withLock { failures["\(host):\(port)"] = failure }
+    }
+
+    static func take(host: String, port: UInt16) -> ConnectFailure? {
+        lock.withLock { failures.removeValue(forKey: "\(host):\(port)") }
+    }
+}
+

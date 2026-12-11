@@ -1,5 +1,28 @@
 import Foundation
 
+/// Dlaczego nie udało się nawiązać połączenia (do komunikatu, co sprawdzić).
+enum ConnectFailure: String, Sendable {
+    /// Komputer odpowiada, ale odrzuca połączenie (Ferry zamknięty albo zapora).
+    case refused
+    /// Brak odpowiedzi (izolacja klientów w Wi-Fi, zapora, inna sieć).
+    case timeout
+    /// Brak trasy (inna podsieć, rozłączony VPN).
+    case noRoute
+    /// macOS blokuje Ferry dostęp do sieci lokalnej (Prywatność → Sieć lokalna).
+    case localNetworkDenied
+    case other
+
+    var advice: String {
+        switch self {
+        case .refused: String(localized: "Komputer odrzuca połączenie — Ferry jest tam zamknięty albo blokuje go zapora (na Windows: Zapora Windows → zezwól Ferry).")
+        case .timeout: String(localized: "Brak odpowiedzi — sieć może izolować urządzenia (Wi-Fi dla gości, sieć szkolna), blokuje zapora albo komputery są w różnych sieciach. Spróbuj „Połącz po adresie IP” albo Tailscale.")
+        case .noRoute: String(localized: "Brak trasy do komputera — jest w innej sieci albo VPN (np. Tailscale) jest rozłączony.")
+        case .localNetworkDenied: String(localized: "macOS blokuje Ferry dostęp do sieci lokalnej — włącz Ferry w Ustawieniach systemowych → Prywatność i ochrona → Sieć lokalna.")
+        case .other: String(localized: "Nie można połączyć się z urządzeniem. Sprawdź, czy oba komputery są w tej samej sieci.")
+        }
+    }
+}
+
 /// Znane adresy sparowanych komputerów ze wszystkich źródeł — do odzyskania łączności po zmianie IP, przy kilku
 /// interfejsach albo gdy rozgłoszenia nie docierają. Każdy adres jest potwierdzany uzgadnianiem z kluczem parowania
 /// (w `FerryNode.openSession`), więc obce urządzenie pod starym adresem nie zostanie użyte.
@@ -39,6 +62,7 @@ final class PeerAddresses: @unchecked Sendable {
     /// Ostatnie udane połączenie i ostatnia sytuacja „żaden adres nie działa”.
     private var lastSuccess: [String: Date] = [:]
     private var lastAllFailed: [String: Date] = [:]
+    private var lastReason: [String: ConnectFailure] = [:]
 
     func note(_ peerID: String, host: String, port: UInt16, source: Source, at date: Date = Date()) {
         guard !host.isEmpty else { return }
@@ -52,13 +76,15 @@ final class PeerAddresses: @unchecked Sendable {
                 entry.source = .success
                 lastSuccess[peerID] = date
                 lastAllFailed[peerID] = nil
+                lastReason[peerID] = nil
             }
             entries[peerID, default: [:]][address] = entry
         }
     }
 
-    func noteFailure(_ peerID: String, host: String, port: UInt16, at date: Date = Date()) {
+    func noteFailure(_ peerID: String, host: String, port: UInt16, reason: ConnectFailure? = nil, at date: Date = Date()) {
         lock.withLock {
+            if let reason { lastReason[peerID] = reason }
             let address = Address(host: host, port: port)
             guard var entry = entries[peerID]?[address] else {
                 entries[peerID, default: [:]][address] = Entry(source: .last, seen: .distantPast, failedAt: date)
@@ -84,8 +110,14 @@ final class PeerAddresses: @unchecked Sendable {
         }
     }
 
+    /// Przyczyna ostatniej nieudanej próby (do porady w statusie i komunikacie błędu).
+    func failureReason(_ peerID: String) -> ConnectFailure? {
+        lock.withLock { lastReason[peerID] }
+    }
+
     func forget(_ peerID: String) {
         lock.withLock {
+            lastReason[peerID] = nil
             entries[peerID] = nil
             lastSuccess[peerID] = nil
             lastAllFailed[peerID] = nil
