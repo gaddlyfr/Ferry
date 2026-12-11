@@ -372,6 +372,10 @@ private struct NodeDetail: View {
             Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
         case .group:
             VStack(alignment: .leading, spacing: 6) {
+                ForEach(model.streamers(in: String(node.id.dropFirst("group:".count)))) { device in
+                    Button("Oglądaj: \(device.name)", systemImage: "play.rectangle") { model.watchStream(of: device) }
+                        .buttonStyle(.borderedProminent)
+                }
                 if let group = model.group(String(node.id.dropFirst("group:".count))) {
                     Button("Wyślij pliki do grupy…", systemImage: "paperplane") { chooseForGroup(group) }
                 }

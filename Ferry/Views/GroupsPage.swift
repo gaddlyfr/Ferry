@@ -55,6 +55,17 @@ private struct GroupCard: View {
                     Button("Odblokuj") { model.unlockGroup(group) }
                 }
             }
+            ForEach(model.streamers(in: group.id)) { device in
+                HStack {
+                    Label("\(device.name) nadaje ekran", systemImage: "dot.radiowaves.left.and.right")
+                        .foregroundStyle(Theme.Colors.accentLight)
+                    Spacer()
+                    Button("Oglądaj", systemImage: "play.rectangle") { model.watchStream(of: device) }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(Theme.Spacing.s)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.Colors.accent.opacity(0.12)))
+            }
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(members) { member in
                     HStack(spacing: Theme.Spacing.s) {
@@ -69,6 +80,14 @@ private struct GroupCard: View {
                         if member.pending {
                             Text("łączenie…").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                         } else if !member.isMe {
+                            if member.online, let device = model.devices.first(where: { $0.id == member.id && $0.paired }) {
+                                Button { model.openScreen(of: device, control: false) } label: { Image(systemName: "display") }
+                                    .buttonStyle(.borderless)
+                                    .help(Text("Podgląd ekranu"))
+                                Button { model.openScreen(of: device, control: true) } label: { Image(systemName: "cursorarrow.motionlines") }
+                                    .buttonStyle(.borderless)
+                                    .help(Text("Steruj"))
+                            }
                             Circle().fill(member.online ? Color.green : Theme.Colors.textSecondary).frame(width: 6, height: 6)
                             Text(member.online ? "w sieci" : "poza siecią").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                         }
@@ -76,6 +95,19 @@ private struct GroupCard: View {
                 }
             }
             GroupSyncRow(group: group)
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(isOn: Binding(get: { model.isStreaming(to: group.id) }, set: { model.setStreaming($0, to: group) })) {
+                    Text("Nadawaj mój ekran grupie")
+                }
+                Toggle(isOn: Binding(get: { model.allowsGroupControl(group.id) }, set: { model.setGroupControl($0, for: group) })) {
+                    Text("Pozwól członkom grupy oglądać i sterować tym Makiem")
+                }
+                Text("Nadawanie: członkowie dostają „Oglądaj” i widzą Twój ekran (bez sterowania), do wyłączenia albo zamknięcia Ferry. Każde oglądanie i sterowanie widać w powiadomieniu.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .toggleStyle(.switch)
             HStack(spacing: Theme.Spacing.s) {
                 Text("PIN:").font(.callout).foregroundStyle(Theme.Colors.textSecondary)
                 Text(verbatim: showPIN ? group.pin : String(repeating: "•", count: group.pin.count))

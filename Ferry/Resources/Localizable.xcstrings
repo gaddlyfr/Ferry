@@ -71,12 +71,42 @@
         }
       }
     },
+    "%@ chce zmienić pliki w folderze grupy „%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ wants to change files in the group folder “%2$@”"
+          }
+        }
+      }
+    },
     "%@ i %lld więcej": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ and %2$lld more"
+          }
+        }
+      }
+    },
+    "%@ ma starszą wersję Ferry — zaktualizuj go.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ has an older version of Ferry — update it."
+          }
+        }
+      }
+    },
+    "%@ nadaje ekran": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is streaming their screen"
           }
         }
       }
@@ -247,6 +277,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: low battery"
+          }
+        }
+      }
+    },
+    "%@: włącz tam wspólny folder tej grupy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: turn on this group’s shared folder there."
           }
         }
       }
@@ -978,6 +1018,26 @@
         }
       }
     },
+    "Ferry Sync/%@ · ostatnio %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry Sync/%1$@ · last %2$@"
+          }
+        }
+      }
+    },
+    "Ferry Sync/%@ — ten sam u każdego członka, który go włączy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry Sync/%@ — the same for every member who turns it on."
+          }
+        }
+      }
+    },
     "Ferry działa teraz z folderu Pobrane (albo z obrazu dysku). Stamtąd nie zaktualizuje się sam, a macOS może gubić zgody. Po przeniesieniu Ferry uruchomi się ponownie z Aplikacji.": {
       "localizations": {
         "en": {
@@ -1136,6 +1196,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Group “%@” locked"
+          }
+        }
+      }
+    },
+    "Grupa „%@” — kliknij „Oglądaj” w Ferry (Grupy albo Sieć).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group “%@” — click “Watch” in Ferry (Groups or Network)."
           }
         }
       }
@@ -1511,6 +1581,26 @@
         }
       }
     },
+    "Nadawaj mój ekran grupie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stream my screen to the group"
+          }
+        }
+      }
+    },
+    "Nadawanie: członkowie dostają „Oglądaj” i widzą Twój ekran (bez sterowania), do wyłączenia albo zamknięcia Ferry. Każde oglądanie i sterowanie widać w powiadomieniu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming: members get “Watch” and can see your screen (no control) until you turn it off or quit Ferry. Every viewer and controller shows up in a notification."
+          }
+        }
+      }
+    },
     "Nagrywanie ekranu (do podglądu)": {
       "localizations": {
         "en": {
@@ -1822,6 +1912,16 @@
         }
       }
     },
+    "Odebrany w grupie „%@” od: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received in group “%1$@” from: %2$@"
+          }
+        }
+      }
+    },
     "Odrzuć": {
       "localizations": {
         "en": {
@@ -1838,6 +1938,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deselect"
+          }
+        }
+      }
+    },
+    "Oglądaj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch"
+          }
+        }
+      }
+    },
+    "Oglądaj: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch: %@"
           }
         }
       }
@@ -2286,6 +2406,16 @@
         }
       }
     },
+    "Podfolder wspólnego folderu grupy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subfolder of the group’s shared folder"
+          }
+        }
+      }
+    },
     "Podgląd ekranu": {
       "localizations": {
         "en": {
@@ -2452,6 +2582,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Offline (last known files)"
+          }
+        }
+      }
+    },
+    "Pozwól członkom grupy oglądać i sterować tym Makiem": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let group members view and control this Mac"
           }
         }
       }
@@ -3523,6 +3663,16 @@
         }
       }
     },
+    "We wspólnym folderze grupy „%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In the shared folder of group “%@”"
+          }
+        }
+      }
+    },
     "We wspólnym folderze z: %@": {
       "localizations": {
         "en": {
@@ -3600,6 +3750,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shared folder"
+          }
+        }
+      }
+    },
+    "Wspólny folder grupy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group shared folder"
+          }
+        }
+      }
+    },
+    "Wspólny folder grupy „%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared folder of group “%@”"
           }
         }
       }
@@ -3752,6 +3922,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sent %1$@ · received %2$@"
+          }
+        }
+      }
+    },
+    "Wysłany do grupy „%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to group “%@”"
           }
         }
       }
