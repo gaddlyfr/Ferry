@@ -140,7 +140,7 @@ extension FerryNode {
     func notifyGroupStream(_ groupID: String, on: Bool, to peer: PairedPeer, host: String, port: UInt16) async throws {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
-        guard session.has(Caps.group) else { return }
+        guard session.has(Caps.groupScreen) else { return }
         session.channel.channel.setTimeout(10)
         try await session.channel.send(["t": "group-stream", "group": groupID, "on": on])
         _ = try await session.channel.expect("ok")

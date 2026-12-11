@@ -298,14 +298,17 @@ jest zapominany.
 Wysyłka „do grupy” to zwykłe `files` do każdego członka w sieci, z dodatkowym `"group":"<id>"` (tylko przy funkcji `group`).
 Odbiorca, który należy do tej grupy, oznacza przesyłkę w historii; pole niczego więcej nie zmienia (starsze wersje je pomijają).
 
-### 9.7 Wspólny folder grupy (pole `group` w wiadomościach `sync-*`)
+### 9.7 Wspólny folder grupy (funkcja `group-sync`, pole `group` w wiadomościach `sync-*`)
+
+Tylko gdy obie strony mają funkcję `group-sync` (1.8.0 miał samo `group` i pominąłby pole, synchronizując folder grupy
+z folderem pary). Bez niej pytający pomija tego członka (`unsupported`), a odpowiadający nie czyta pola `group`.
 
 Folder `Ferry Sync/<nazwa grupy>` u każdego członka, który go włączy. Synchronizacja parami jak w 6.3 (prowadzi mniejsze `id`,
 osobna baza dla każdej pary), ale każda wiadomość `sync-list` / `sync-get` / `sync-put` / `sync-delete` / `sync-poke` ma pole
 `"group":"<id>"` — wtedy odpowiadający używa folderu grupy zamiast folderu tego komputera. Odpowiada `disabled`, gdy folderu
 grupy nie włączył albo pytający nie jest członkiem (9.3). Zmiana u jednego członka dochodzi do pozostałych przez kolejne pary.
 
-### 9.8 Ekran w grupie (`group-stream`)
+### 9.8 Ekran w grupie (funkcja `group-screen`, `group-stream`)
 
 - Nadawanie: `{"t":"group-stream","group":"<id>","on":true|false}` → `ok`. Nadający wysyła je członkom w sieci (także tym,
   którzy pojawią się później) i pozwala im oglądać swój ekran (6.4) bez ogólnej zgody w ustawieniach, do wyłączenia.

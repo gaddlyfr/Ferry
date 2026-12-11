@@ -22,7 +22,7 @@ extension FerryNode {
         guard type.hasPrefix("sync-") else { return false }
         let channel = session.channel
         // Folder grupy (PROTOCOL 9.7), gdy wiadomość ma pole „group”; inaczej folder tego komputera.
-        let group = (json["group"] as? String)?.lowercased()
+        let group = session.has(Caps.groupSync) ? (json["group"] as? String)?.lowercased() : nil
         guard session.has(Caps.sync),
               let folder = await MainActor.run(body: {
                   group.map { delegate?.node(self, groupSyncFolder: $0, for: peer) } ?? delegate?.node(self, syncFolderFor: peer)
@@ -173,7 +173,7 @@ extension FerryNode {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
         let channel = session.channel
-        guard session.has(Caps.sync), group == nil || session.has(Caps.group) else {
+        guard session.has(Caps.sync), group == nil || session.has(Caps.groupSync) else {
             throw FerryError.remote(code: "unsupported", message: nil)
         }
         let scope: [String: Any] = group.map { ["group": $0] } ?? [:]
@@ -245,7 +245,7 @@ extension FerryNode {
     func pokeSync(_ peer: PairedPeer, host: String, port: UInt16, group: String? = nil) async throws {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
-        guard session.has(Caps.sync), group == nil || session.has(Caps.group) else { return }
+        guard session.has(Caps.sync), group == nil || session.has(Caps.groupSync) else { return }
         var message: [String: Any] = ["t": "sync-poke"]
         if let group { message["group"] = group }
         try await session.channel.send(message)

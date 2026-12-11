@@ -30,8 +30,12 @@ enum Caps {
     static let pause = "pause"
     // 1.8 (PROTOCOL 9): grupy — dołączanie PIN-em, grupy w rozgłoszeniu.
     static let group = "group"
+    // 1.8.1 (PROTOCOL 9.7, 9.8): wspólny folder grupy (pole „group” w sync-*) i nadawanie ekranu grupie. Osobne funkcje:
+    // 1.8.0 pominąłby pole „group” i zsynchronizował folder grupy z folderem pary.
+    static let groupSync = "group-sync"
+    static let groupScreen = "group-screen"
     static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait, pause,
-                                   group]
+                                   group, groupSync, groupScreen]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).
