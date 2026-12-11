@@ -213,7 +213,13 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         };
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _tick.Tick += (_, _) => { ProbeUnheard(); Refresh(); PollStatus(); Raise(nameof(GuestActive), nameof(GuestInactive), nameof(GuestStatus)); };
+        _tick.Tick += (_, _) => { Node.EnsureListening(); ProbeUnheard(); Refresh(); PollStatus(); Raise(nameof(GuestActive), nameof(GuestInactive), nameof(GuestStatus)); };
+        // Po wybudzeniu i zmianie sieci: nasłuch sprawdzony od razu, rozgłoszenie i sprawdzenie niesłyszanych komputerów.
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+        {
+            if (e.Mode == Microsoft.Win32.PowerModes.Resume) _ui.BeginInvoke(RecoverConnectivity);
+        };
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _ui.BeginInvoke(RecoverConnectivity);
         Trash.Mover = RecycleBin.Move;
         SyncFolder = new SyncFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ferry Sync"));
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -420,6 +426,14 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     }
 
     public void AnnounceNow() => _discovery?.AnnounceNow();
+
+    private void RecoverConnectivity()
+    {
+        Node.EnsureListening();
+        _lastProbe = DateTime.MinValue;
+        _discovery?.AnnounceNow();
+        ProbeUnheard();
+    }
 
     // ------------------------------------------------------------------ tryb gościa (pliki od niesparowanych, 10 min)
 
