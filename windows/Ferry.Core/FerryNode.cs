@@ -138,6 +138,9 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                 else
                 {
                     Store.Touch(session.Peer.Id, session.Peer.Name, channel.RemoteHost, null);
+                    // Adres, z którego ten komputer się łączy, też jest kandydatem (port — ten, na którym zwykle słucha).
+                    if (channel.RemoteHost is { } remote)
+                        Addresses.Note(session.Peer.Id, remote, Store.Get(session.Peer.Id)?.LastPort ?? DefaultPort, PeerAddresses.Source.Incoming);
                     await ServeAsync(session);
                 }
             }
@@ -400,9 +403,52 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
 
     // ------------------------------------------------------------------ klient (sparowany)
 
+    /// <summary>Znane adresy sparowanych komputerów (odzyskiwanie łączności po zmianie IP).</summary>
+    public PeerAddresses Addresses { get; } = new();
+
+    /// <summary>Połączenie z odzyskiwaniem adresu: gdy pod wskazanym adresem nie da się połączyć, próbujemy innych znanych
+    /// (rozgłoszenia z kilku interfejsów, udane i przychodzące połączenia, ręczny, ostatni). Ponawiamy tylko nieudane
+    /// nawiązanie połączenia (nic jeszcze nie zostało wysłane), a uzgadnianie z kluczem parowania potwierdza, że to
+    /// właściwy komputer.</summary>
     private async Task<Session> OpenSessionAsync(PairedPeer peer, string remoteHost, int port)
     {
-        var channel = await FrameChannel.ConnectAsync(remoteHost, port);
+        if (peer.Key.Length == 0) return await ConnectSessionAsync(peer, remoteHost, port, TimeSpan.FromSeconds(5));
+        var stored = Store.Get(peer.Id);
+        var candidates = Addresses.Candidates(peer.Id, new PeerAddresses.Address(remoteHost, port),
+            stored?.ManualHost is { } mh ? new PeerAddresses.Address(mh, stored.ManualPort ?? DefaultPort) : null,
+            stored?.LastHost is { } lh ? new PeerAddresses.Address(lh, stored.LastPort ?? DefaultPort) : null);
+        Exception? first = null;
+        var unknownSeen = false;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var address = candidates[i];
+            try
+            {
+                var session = await ConnectSessionAsync(peer, address.Host, address.Port, TimeSpan.FromSeconds(i == 0 ? 5 : 3));
+                Addresses.Note(peer.Id, address.Host, address.Port, PeerAddresses.Source.Success);
+                return session;
+            }
+            catch (FerryException e) when (e.Error == FerryError.Remote && e.Code != "unknown-device")
+            {
+                // Właściwy komputer odpowiedział sensownym błędem — inne adresy nic nie zmienią.
+                throw;
+            }
+            catch (Exception e)
+            {
+                if (e is FerryException { Error: FerryError.UnknownDevice }) unknownSeen = true;
+                Addresses.NoteFailure(peer.Id, address.Host, address.Port);
+                first ??= e;
+            }
+        }
+        Addresses.NoteAllFailed(peer.Id);
+        // Pod którymś adresem odpowiedziało Ferry, które nas nie zna → to sprawa parowania, nie sieci.
+        if (unknownSeen) throw new FerryException(FerryError.UnknownDevice);
+        throw first ?? new FerryException(FerryError.Unreachable);
+    }
+
+    private async Task<Session> ConnectSessionAsync(PairedPeer peer, string remoteHost, int port, TimeSpan timeout)
+    {
+        var channel = await FrameChannel.ConnectAsync(remoteHost, port, timeout);
         channel.SetTimeout(TimeSpan.FromSeconds(10));
         try
         {
@@ -439,6 +485,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                 var session = await Handshake.ClientAnyAsync(channel, Identity, Store.KeyFor);
                 try { await session.Channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
                 Store.Touch(session.Peer.Id, session.Peer.Name, remoteHost, port);
+                Addresses.Note(session.Peer.Id, remoteHost, port, PeerAddresses.Source.Success);
                 return Store.Get(session.Peer.Id);
             }
             catch (Exception)
