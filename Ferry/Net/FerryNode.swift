@@ -573,7 +573,14 @@ final class FerryNode: @unchecked Sendable {
         var unknownSeen = false
         for (index, address) in candidates.enumerated() {
             do {
-                let session = try await connectSession(to: peer, host: address.host, port: address.port, timeout: index == 0 ? 5 : 3)
+                let session: Session
+                do {
+                    session = try await connectSession(to: peer, host: address.host, port: address.port, timeout: index == 0 ? 5 : 3)
+                } catch FerryError.unknownDevice where index == 0 {
+                    // Tuż po sparowaniu druga strona mogła jeszcze nie zapisać klucza — jedno ponowienie po chwili.
+                    try await Task.sleep(nanoseconds: 300_000_000)
+                    session = try await connectSession(to: peer, host: address.host, port: address.port, timeout: 5)
+                }
                 addresses.note(peer.id, host: address.host, port: address.port, source: .success)
                 return session
             } catch let FerryError.remote(code, message) where code != "unknown-device" {
