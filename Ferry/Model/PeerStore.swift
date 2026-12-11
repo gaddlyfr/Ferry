@@ -14,6 +14,12 @@ struct PairedPeer: Codable, Identifiable, Hashable, Sendable {
     /// Stały adres wpisany ręcznie (np. Tailscale/VPN) — rozgłoszenia z sieci lokalnej go nie nadpisują.
     var manualHost: String?
     var manualPort: UInt16?
+    /// Grupy, w których ten komputer jest razem z nami (PROTOCOL 9). nil = żadnej (zapis sprzed 1.8).
+    var groups: [String]?
+    /// Sparowany przez dołączenie do grupy (nie przez kod) — przy wyjściu ze wszystkich jego grup zapominany.
+    var viaGroup: Bool?
+
+    var groupIDs: [String] { groups ?? [] }
 
     /// Niesparowane urządzenie, do którego wysyłamy jako gość (pusty klucz, PROTOCOL 7.4).
     static func guest(id: String, name: String, platform: String) -> PairedPeer {
@@ -81,6 +87,18 @@ final class PeerStore: @unchecked Sendable {
         guard var peer = peers[id] else { lock.unlock(); return }
         peer.manualHost = host
         peer.manualPort = host == nil ? nil : port
+        peers[id] = peer
+        lock.unlock()
+        persist()
+    }
+
+    /// Dopisuje albo usuwa grupę u sparowanego komputera.
+    func setGroup(_ group: String, member: Bool, for id: String) {
+        lock.lock()
+        guard var peer = peers[id], peer.groupIDs.contains(group) != member else { lock.unlock(); return }
+        var list = peer.groupIDs
+        if member { list.append(group) } else { list.removeAll { $0 == group } }
+        peer.groups = list.isEmpty ? nil : list.sorted()
         peers[id] = peer
         lock.unlock()
         persist()
