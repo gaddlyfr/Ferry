@@ -128,6 +128,8 @@ final class FerryNode: @unchecked Sendable {
 
     let identity: LocalIdentity
     let store: PeerStore
+    /// Znane adresy sparowanych komputerów (odzyskiwanie łączności, PROTOCOL 1 / 7.0).
+    let addresses = PeerAddresses()
     let downloads: URL
     @MainActor weak var delegate: FerryNodeDelegate?
 
@@ -243,6 +245,10 @@ final class FerryNode: @unchecked Sendable {
             } else {
                 store.touch(id: session.peer.id, name: session.peer.name, host: channel.remoteHost, port: nil)
                 let peerID = session.peer.id
+                // Adres, z którego ten komputer się łączy, też jest kandydatem (port — ten, na którym zwykle słucha).
+                if let remote = channel.remoteHost {
+                    addresses.note(peerID, host: remote, port: store.peer(peerID)?.lastPort ?? Self.defaultPort, source: .incoming)
+                }
                 let allowed = await MainActor.run { self.delegate?.node(self, allowsSessionFrom: peerID) ?? true }
                 guard allowed else {
                     // Rozłączony: przechodzi tylko „pause”/„resume” (druga strona łączy z powrotem), reszta dostaje błąd.
@@ -488,8 +494,40 @@ final class FerryNode: @unchecked Sendable {
 
     // MARK: Klient (sparowany)
 
+    /// Połączenie z odzyskiwaniem adresu: gdy pod wskazanym adresem nie da się połączyć, próbujemy innych znanych
+    /// (rozgłoszenia z kilku interfejsów, udane i przychodzące połączenia, ręczny, ostatni). Ponawiamy tylko nieudane
+    /// nawiązanie połączenia (nic jeszcze nie zostało wysłane), a uzgadnianie z kluczem parowania potwierdza, że to
+    /// właściwy komputer.
     func openSession(to peer: PairedPeer, host: String, port: UInt16) async throws -> Session {
-        let channel = try await FrameChannel.connect(host: host, port: port)
+        if peer.isGuest { return try await connectSession(to: peer, host: host, port: port, timeout: 5) }
+        let stored = store.peer(peer.id)
+        let candidates = addresses.candidates(
+            for: peer.id, preferred: .init(host: host, port: port),
+            manual: stored?.manualHost.map { .init(host: $0, port: stored?.manualPort ?? Self.defaultPort) },
+            last: stored?.lastHost.map { .init(host: $0, port: stored?.lastPort ?? Self.defaultPort) })
+        var firstError: Error?
+        var unknownSeen = false
+        for (index, address) in candidates.enumerated() {
+            do {
+                let session = try await connectSession(to: peer, host: address.host, port: address.port, timeout: index == 0 ? 5 : 3)
+                addresses.note(peer.id, host: address.host, port: address.port, source: .success)
+                return session
+            } catch let FerryError.remote(code, message) where code != "unknown-device" {
+                // Właściwy komputer odpowiedział sensownym błędem — inne adresy nic nie zmienią.
+                throw FerryError.remote(code: code, message: message)
+            } catch {
+                if case FerryError.unknownDevice = error { unknownSeen = true }
+                addresses.noteFailure(peer.id, host: address.host, port: address.port)
+                firstError = firstError ?? error
+            }
+        }
+        addresses.noteAllFailed(peer.id)
+        // Pod którymś adresem odpowiedziało Ferry, które nas nie zna → to sprawa parowania, nie sieci.
+        throw unknownSeen ? FerryError.unknownDevice : (firstError ?? FerryError.unreachable)
+    }
+
+    private func connectSession(to peer: PairedPeer, host: String, port: UInt16, timeout: TimeInterval) async throws -> Session {
+        let channel = try await FrameChannel.connect(host: host, port: port, timeout: timeout)
         channel.setTimeout(10)
         do {
             // Pusty klucz = wysyłka jako gość (PROTOCOL 7.4) — bez parowania.
@@ -516,6 +554,7 @@ final class FerryNode: @unchecked Sendable {
         guard let session = try? await Handshake.clientAny(channel, identity: identity, keyFor: { store.key(for: $0) }) else { return nil }
         try? await session.channel.send(["t": "bye"])
         store.touch(id: session.peer.id, name: session.peer.name, host: host, port: port)
+        addresses.note(session.peer.id, host: host, port: port, source: .success)
         return store.peer(session.peer.id)
     }
 
