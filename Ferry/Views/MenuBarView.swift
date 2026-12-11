@@ -114,17 +114,12 @@ struct DeviceRow: View {
                     }
                 }
                 Spacer()
-                if device.paired, device.disconnected || device.pausedByPeer {
-                    if device.disconnected {
-                        Button("Połącz") { model.connect(device) }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .help(Text("Wznów wymianę plików, schowka i synchronizację z tym komputerem"))
-                    }
+                if device.paired, device.disconnected {
+                    Button("Połącz") { model.connect(device) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .help(Text("Połącz z powrotem po obu stronach: pliki, schowek i synchronizacja"))
                     Menu {
-                        if device.pausedByPeer, !device.disconnected {
-                            Button("Rozłącz też z tej strony", systemImage: "pause.circle") { model.disconnect(device) }
-                        }
                         connectionItems
                         Divider()
                         Button("Zapomnij to urządzenie", role: .destructive) { model.forget(device) }
@@ -227,8 +222,8 @@ struct DeviceRow: View {
     }
 
     private var status: String {
+        if device.disconnected, device.pausedByPeer { return String(localized: "Rozłączony przez drugi komputer") }
         if device.disconnected { return device.nearby ? String(localized: "Rozłączony · w sieci") : String(localized: "Rozłączony") }
-        if device.pausedByPeer { return String(localized: "Rozłączony przez drugi komputer") }
         if !device.paired, device.acceptsGuests { return String(localized: "W pobliżu · przyjmuje pliki od gości") }
         if !device.paired { return String(localized: "W pobliżu · niesparowane") }
         if device.online, device.direct { return device.host.map { String(localized: "Po adresie · \($0)") } ?? String(localized: "W sieci") }

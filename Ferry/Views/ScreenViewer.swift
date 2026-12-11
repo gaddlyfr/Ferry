@@ -7,6 +7,12 @@ import SwiftUI
 @MainActor
 enum ScreenViewerWindow {
     private static var windows: [NSWindow] = []
+    private static var peers: [ObjectIdentifier: String] = [:]
+
+    /// Rozłączenie z komputerem zamyka jego podglądy.
+    static func close(peerID: String) {
+        for window in windows where peers[ObjectIdentifier(window)] == peerID { window.close() }
+    }
 
     /// Ostatnio wybrane ustawienia podglądu (zapamiętywane).
     static var savedSettings: ScreenSettings {
@@ -18,7 +24,7 @@ enum ScreenViewerWindow {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "screenSettings") }
     }
 
-    static func show(_ screen: RemoteScreen, title: String) {
+    static func show(_ screen: RemoteScreen, title: String, peerID: String? = nil) {
         let view = ScreenView(screen: screen)
         let controls = ScreenControls(screen: screen)
         let aspect = screen.height > 0 ? Double(screen.width) / Double(screen.height) : 16 / 9
@@ -48,9 +54,11 @@ enum ScreenViewerWindow {
         window.center()
         window.makeFirstResponder(view)
         windows.append(window)
+        if let peerID { peers[ObjectIdentifier(window)] = peerID }
         let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
             MainActor.assumeIsolated {
                 screen.close()
+                peers[ObjectIdentifier(window)] = nil
                 windows.removeAll { $0 === window }
             }
         }

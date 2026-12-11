@@ -438,16 +438,29 @@ final class FerryModel {
     private(set) var remotePausedIDs: Set<String> = []
 
     func disconnect(_ device: DeviceItem) {
-        disconnectedIDs.insert(device.id)
-        deviceErrors[device.id] = nil
-        peerStatus[device.id] = nil
         tellPeer(device, paused: true)
+        applyDisconnect(device.id)
     }
 
+    /// „Połącz” po którejkolwiek stronie łączy obie (druga dostaje „resume”).
     func connect(_ device: DeviceItem) {
         disconnectedIDs.remove(device.id)
+        remotePausedIDs.remove(device.id)
         tellPeer(device, paused: false)
         refreshNow()
+    }
+
+    /// Rozłączenie tutaj: nic nie wymieniamy, trwające rozmowy (podgląd, sterowanie, wspólna mysz) są przerywane.
+    private func applyDisconnect(_ peerID: String) {
+        disconnectedIDs.insert(peerID)
+        deviceErrors[peerID] = nil
+        peerStatus[peerID] = nil
+        node.dropSessions(of: peerID)
+        ScreenViewerWindow.close(peerID: peerID)
+        if sharedPeerID == peerID, sharedActive != nil {
+            sharedMouse.stop()
+            updateSharedMouse()
+        }
     }
 
     /// Druga strona od razu wie, że jest rozłączona (i nie próbuje synchronizować ani wysyłać).
@@ -456,10 +469,11 @@ final class FerryModel {
         Task { try? await node.notifyPause(paused, to: peer, host: host, port: port) }
     }
 
-    /// Odmowa `paused` przy czymkolwiek = druga strona nas rozłączyła.
+    /// Druga strona nas rozłączyła (powiadomienie albo odmowa `paused`) — rozłączamy się też tutaj; obie strony mają „Połącz”.
     func notePausedByPeer(_ peerID: String) {
-        guard remotePausedIDs.insert(peerID).inserted else { return }
-        peerStatus[peerID] = nil
+        remotePausedIDs.insert(peerID)
+        guard !disconnectedIDs.contains(peerID) else { return }
+        applyDisconnect(peerID)
     }
 
     func autoConnects(_ device: DeviceItem) -> Bool { !autoConnectOff.contains(device.id) }
@@ -897,7 +911,7 @@ final class FerryModel {
             do {
                 let screen = try await node.openScreen(of: peer, host: host, port: port, settings: ScreenViewerWindow.savedSettings,
                                                        control: control)
-                ScreenViewerWindow.show(screen, title: device.name)
+                ScreenViewerWindow.show(screen, title: device.name, peerID: device.id)
             } catch FerryError.remote(code: "disabled", _) {
                 deviceErrors[device.id] = String(localized: "Na drugim komputerze włącz „Pozwól oglądać ekran” w ustawieniach Ferry.")
             } catch {
@@ -1239,7 +1253,14 @@ extension FerryModel: FerryNodeDelegate {
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { !disconnectedIDs.contains(peerID) }
 
     func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) {
-        if pausedUs { notePausedByPeer(peerID) } else { remotePausedIDs.remove(peerID) }
+        if pausedUs {
+            notePausedByPeer(peerID)
+        } else {
+            // Druga strona kliknęła „Połącz” — łączymy się też tutaj.
+            remotePausedIDs.remove(peerID)
+            disconnectedIDs.remove(peerID)
+            refreshNow()
+        }
     }
 
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {

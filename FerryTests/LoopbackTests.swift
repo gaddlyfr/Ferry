@@ -279,6 +279,11 @@ final class LoopbackTests: XCTestCase {
         XCTAssertEqual(delegateB.pausedBy["aaaa"], true)
         try await a.notifyPause(false, to: peerB, host: "127.0.0.1", port: b.port)
         XCTAssertEqual(delegateB.pausedBy["aaaa"], false)
+        // „Połącz” musi dotrzeć także wtedy, gdy druga strona jest rozłączona (odrzuca wszystko inne).
+        delegateB.blocked = ["aaaa"]
+        try await a.notifyPause(true, to: peerB, host: "127.0.0.1", port: b.port)
+        try await a.notifyPause(false, to: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(delegateB.pausedBy["aaaa"], false)
     }
 
     @MainActor

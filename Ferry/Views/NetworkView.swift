@@ -286,8 +286,8 @@ private struct NodeDetail: View {
             if platform.isEmpty { return String(localized: "Znany z historii przesyłek (nie jest już sparowany)") }
             let system = platform == "windows" ? "Windows" : platform == "mac" ? "Mac" : platform
             if !paired { return String(localized: "\(system) · niesparowany") }
-            if device?.disconnected == true { return String(localized: "\(system) · rozłączony") }
             if device?.pausedByPeer == true { return String(localized: "\(system) · rozłączył ten Mac") }
+            if device?.disconnected == true { return String(localized: "\(system) · rozłączony") }
             return online ? String(localized: "\(system) · w sieci") : String(localized: "\(system) · poza siecią")
         case .folder(top: true): return String(localized: "Wspólny folder z: \(name)")
         case .folder: return String(localized: "Podfolder wspólnego folderu")

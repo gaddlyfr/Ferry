@@ -159,6 +159,30 @@ final class RemoteTests: XCTestCase {
     }
 
     @MainActor
+    func testDisconnectCutsRunningScreenSession() async throws {
+        let peerB = try await makeNodes()
+        let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port, settings: ScreenSettings(maxWidth: 640, fps: 30, quality: 0.5),
+                                            codec: .jpeg, control: true)
+        let frames = FrameCounter()
+        let receiving = Task { try await screen.receiveFrames { frame in await frames.add(frame) } }
+        for _ in 0..<100 where await frames.count < 2 { try await Task.sleep(nanoseconds: 20_000_000) }
+        // Rozłączenie po stronie B: trwający podgląd od A kończy się od razu.
+        b.dropSessions(of: "aaaa")
+        let ended = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { (try? await receiving.value) == nil }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        XCTAssertTrue(ended, "Podgląd przerwany po rozłączeniu")
+        screen.close()
+    }
+
+    @MainActor
     func testSettingsFpsAndLiveConfig() async throws {
         let peerB = try await makeNodes()
         let screen = try await a.openScreen(of: peerB, host: "127.0.0.1", port: b.port,

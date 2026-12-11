@@ -81,6 +81,22 @@ final class FerryNode: @unchecked Sendable {
     static let chunkSize = 256 * 1024
     static let maxClipboardBytes = 1_048_576
     static let maxImageBytes: Int64 = 32 * 1_048_576
+    /// Trwające rozmowy od sparowanych komputerów — rozłączenie przerywa je od razu (podgląd, sterowanie, wspólna mysz).
+    private let sessionsLock = NSLock()
+    nonisolated(unsafe) private var activeSessions: [String: [ObjectIdentifier: FrameChannel]] = [:]
+
+    func dropSessions(of peerID: String) {
+        let channels = sessionsLock.withLock { activeSessions.removeValue(forKey: peerID).map { Array($0.values) } ?? [] }
+        channels.forEach { $0.close() }
+    }
+
+    private func track(_ channel: FrameChannel, for peerID: String, active: Bool) {
+        sessionsLock.withLock {
+            if active { activeSessions[peerID, default: [:]][ObjectIdentifier(channel)] = channel }
+            else { activeSessions[peerID]?[ObjectIdentifier(channel)] = nil }
+        }
+    }
+
     /// Ile czekamy na „Akceptuj” przy przychodzących plikach — nadawca bez `wait` czeka na odpowiedź 30 s (Windows 1.4).
     static let approvalTimeout: TimeInterval = 25
     /// Z nadawcą, który zna `wait` (PROTOCOL 8.4): do 2 minut, z `wait` co `waitInterval`.
@@ -228,13 +244,20 @@ final class FerryNode: @unchecked Sendable {
                 let peerID = session.peer.id
                 let allowed = await MainActor.run { self.delegate?.node(self, allowsSessionFrom: peerID) ?? true }
                 guard allowed else {
-                    // Rozłączony: odpowiedź na pierwszą prośbę to błąd, potem koniec rozmowy.
+                    // Rozłączony: przechodzi tylko „pause”/„resume” (druga strona łączy z powrotem), reszta dostaje błąd.
                     session.channel.channel.setTimeout(10)
-                    _ = try? await session.channel.receive()
-                    try? await session.channel.send(["t": "error", "code": "paused"])
+                    let first = try? await session.channel.receive()
+                    if case let .message(json)? = first, let type = json["t"] as? String, type == "pause" || type == "resume" {
+                        try? await session.channel.send(["t": "ok"])
+                        await MainActor.run { self.delegate?.node(self, peer: peerID, pausedUs: type == "pause") }
+                    } else {
+                        try? await session.channel.send(["t": "error", "code": "paused"])
+                    }
                     channel.close()
                     return
                 }
+                track(channel, for: peerID, active: true)
+                defer { track(channel, for: peerID, active: false) }
                 try await serve(session)
             }
         } catch {
