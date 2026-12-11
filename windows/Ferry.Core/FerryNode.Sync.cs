@@ -13,7 +13,9 @@ public sealed partial class FerryNode
     {
         if (!type.StartsWith("sync-")) return false;
         var channel = session.Channel;
-        var folder = session.Has(Caps.Sync) ? host.SyncFolderFor(peer) : null;
+        // Folder grupy (PROTOCOL 9.7), gdy wiadomość ma pole „group”; inaczej folder tego komputera.
+        var group = session.Has(Caps.GroupSync) ? Str(message, "group")?.ToLowerInvariant() : null;
+        var folder = !session.Has(Caps.Sync) ? null : group != null ? host.GroupSyncFolderFor(group, peer) : host.SyncFolderFor(peer);
         if (folder == null)
         {
             await channel.SendAsync(Error("disabled"));
@@ -68,7 +70,7 @@ public sealed partial class FerryNode
             }
             case "sync-poke":
                 await channel.SendAsync(Ok());
-                host.SyncPoked(peer);
+                if (group != null) host.GroupSyncPoked(peer, group); else host.SyncPoked(peer);
                 break;
             default:
                 throw new FerryException(FerryError.Protocol, $"nieznana wiadomość {type}");
@@ -173,14 +175,16 @@ public sealed partial class FerryNode
     /// <summary>Prowadzący: jedna runda synchronizacji. Zwraca nową bazę i raport.
     /// <paramref name="approval"/>: null = bez pytania; true/false = decyzja użytkownika; brak decyzji (null z funkcji) →
     /// <see cref="SyncNeedsApprovalException"/> — runda kończy się przed zmianami, pytamy bez otwartego połączenia (PROTOCOL 8.2).</summary>
+    /// <paramref name="group"/> — folder grupy (PROTOCOL 9.7): pole „group” w każdej wiadomości sync.
     public async Task<(Dictionary<string, string> Base, SyncReport Report)> SyncRoundAsync(PairedPeer peer, string remoteHost, int port,
-        SyncFolder folder, IReadOnlyDictionary<string, string> @base, Func<List<SyncAction>, bool?>? approval = null)
+        SyncFolder folder, IReadOnlyDictionary<string, string> @base, Func<List<SyncAction>, bool?>? approval = null, string? group = null)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         using var channel = session.Channel;
-        if (!session.Has(Caps.Sync)) throw new FerryException(FerryError.Remote, "unsupported");
+        if (!session.Has(Caps.Sync) || group != null && !session.Has(Caps.GroupSync)) throw new FerryException(FerryError.Remote, "unsupported");
+        JsonObject M(JsonObject m) { if (group != null) m["group"] = group; return m; }
         channel.Frames.SetTimeout(TimeSpan.FromSeconds(60));
-        await channel.SendAsync(new JsonObject { ["t"] = "sync-list" });
+        await channel.SendAsync(M(new JsonObject { ["t"] = "sync-list" }));
         var remote = await ReceiveListAsync(channel);
         var local = folder.Scan();
         var actions = SyncPlanner.Plan(local.ToDictionary(p => p.Key, p => p.Value.Sha256), remote.ToDictionary(p => p.Key, p => p.Value.Sha256), @base);
@@ -201,33 +205,39 @@ public sealed partial class FerryNode
             channel.Frames.SetTimeout(TimeSpan.FromSeconds(60));
             switch (action.Kind)
             {
-                case SyncKind.Pull: await PullAsync(action.Path, channel, folder); pulled++; break;
-                case SyncKind.Push: await PushAsync(action.Path, folder, channel); pushed++; break;
+                case SyncKind.Pull: await PullAsync(action.Path, channel, folder, group); pulled++; break;
+                case SyncKind.Push: await PushAsync(action.Path, folder, channel, group); pushed++; break;
                 case SyncKind.DeleteLocal: folder.Delete(action.Path); deleted++; break;
                 case SyncKind.DeleteRemote:
-                    await channel.SendAsync(new JsonObject { ["t"] = "sync-delete", ["path"] = action.Path });
+                    await channel.SendAsync(M(new JsonObject { ["t"] = "sync-delete", ["path"] = action.Path }));
                     await channel.ExpectReplyAsync("ok", TimeSpan.FromSeconds(60));
                     deleted++;
                     break;
                 case SyncKind.Conflict:
                     var copy = SyncPlanner.ConflictName(action.Path, Identity.Name);
                     folder.Move(action.Path, copy);
-                    await PushAsync(copy, folder, channel);
-                    await PullAsync(action.Path, channel, folder);
+                    await PushAsync(copy, folder, channel, group);
+                    await PullAsync(action.Path, channel, folder, group);
                     conflicts++;
                     break;
             }
         }
-        await channel.SendAsync(new JsonObject { ["t"] = "sync-list" });
+        await channel.SendAsync(M(new JsonObject { ["t"] = "sync-list" }));
         var remoteAfter = await ReceiveListAsync(channel);
         var newBase = SyncPlanner.Base(folder.Scan().ToDictionary(p => p.Key, p => p.Value.Sha256), remoteAfter.ToDictionary(p => p.Key, p => p.Value.Sha256));
         try { await channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
         return (newBase, new SyncReport(pulled, pushed, deleted, conflicts));
     }
 
-    private static async Task PullAsync(string path, SecureChannel channel, SyncFolder folder)
+    private static JsonObject Scoped(JsonObject message, string? group)
     {
-        await channel.SendAsync(new JsonObject { ["t"] = "sync-get", ["path"] = path });
+        if (group != null) message["group"] = group;
+        return message;
+    }
+
+    private static async Task PullAsync(string path, SecureChannel channel, SyncFolder folder, string? group = null)
+    {
+        await channel.SendAsync(Scoped(new JsonObject { ["t"] = "sync-get", ["path"] = path }, group));
         var header = await channel.ExpectAsync("file");
         double? mtime = FerryNode.Double(header, "mtime");
         try
@@ -240,21 +250,21 @@ public sealed partial class FerryNode
         }
     }
 
-    private static async Task PushAsync(string path, SyncFolder folder, SecureChannel channel)
+    private static async Task PushAsync(string path, SyncFolder folder, SecureChannel channel, string? group = null)
     {
         var full = folder.PathFor(path);
         if (full == null) return;
-        await SendSyncFileAsync(full, new JsonObject { ["t"] = "sync-put", ["path"] = path }, channel);
+        await SendSyncFileAsync(full, Scoped(new JsonObject { ["t"] = "sync-put", ["path"] = path }, group), channel);
         await channel.ExpectReplyAsync("ok", TimeSpan.FromSeconds(60));
     }
 
     /// <summary>Strona nieprowadząca: „u mnie coś się zmieniło”.</summary>
-    public async Task PokeSyncAsync(PairedPeer peer, string remoteHost, int port)
+    public async Task PokeSyncAsync(PairedPeer peer, string remoteHost, int port, string? group = null)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         using var channel = session.Channel;
-        if (!session.Has(Caps.Sync)) return;
-        await channel.SendAsync(new JsonObject { ["t"] = "sync-poke" });
+        if (!session.Has(Caps.Sync) || group != null && !session.Has(Caps.GroupSync)) return;
+        await channel.SendAsync(Scoped(new JsonObject { ["t"] = "sync-poke" }, group));
         await channel.ExpectAsync("ok");
         try { await channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
     }
