@@ -4,6 +4,7 @@ import SwiftUI
 /// Sekcje głównego okna Ferry (pasek boczny jak w Sift).
 enum MainSection: String, CaseIterable, Identifiable, Hashable {
     case devices
+    case groups
     case network
     case transfers
     case clipboard
@@ -16,6 +17,7 @@ enum MainSection: String, CaseIterable, Identifiable, Hashable {
     var title: LocalizedStringKey {
         switch self {
         case .devices: "Urządzenia"
+        case .groups: "Grupy"
         case .network: "Sieć"
         case .transfers: "Przesyłanie"
         case .clipboard: "Schowek"
@@ -28,6 +30,7 @@ enum MainSection: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .devices: "laptopcomputer.and.iphone"
+        case .groups: "person.3"
         case .network: "circle.hexagongrid"
         case .transfers: "arrow.left.arrow.right"
         case .clipboard: "doc.on.clipboard"
@@ -37,8 +40,8 @@ enum MainSection: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    static let groups: [(title: LocalizedStringKey, sections: [MainSection])] = [
-        ("Przegląd", [.devices, .network]),
+    static let sidebar: [(title: LocalizedStringKey, sections: [MainSection])] = [
+        ("Przegląd", [.devices, .groups, .network]),
         ("Pliki i schowek", [.transfers, .clipboard, .sync, .phone]),
         ("Aplikacja", [.settings]),
     ]
@@ -139,7 +142,7 @@ struct MainView: View {
 
     private var sidebar: some View {
         List(selection: $navigation.section) {
-            ForEach(Array(MainSection.groups.enumerated()), id: \.offset) { _, group in
+            ForEach(Array(MainSection.sidebar.enumerated()), id: \.offset) { _, group in
                 Section {
                     ForEach(group.sections) { section in
                         Label {
@@ -193,6 +196,7 @@ struct MainView: View {
     @ViewBuilder private func detail(_ section: MainSection) -> some View {
         switch section {
         case .devices: DevicesPage()
+        case .groups: GroupsPage()
         case .network: NetworkView()
         case .transfers: TransfersPage()
         case .clipboard: ClipboardPage()
