@@ -161,6 +161,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 ### 6.5 Wspólna mysz i klawiatura (`kvm`)
 
 - Klient = komputer, którego mysz i klawiatura sterują drugim. Gdy kursor klienta wyjedzie za ustawioną krawędź, klient wysyła `{"t":"kvm-start","edge":"left|right|top|bottom","pos":0.4}` — `edge` to krawędź ekranu **serwera**, przez którą kursor wjeżdża; `pos` 0…1 wzdłuż tej krawędzi.
+- Od 1.8.7 opcjonalnie `"display": id` (z `displays`, 7.3) — ekran serwera, przez którego krawędź kursor wjeżdża (układ ekranów z kilkoma monitorami drugiego komputera). Serwer wpuszcza kursor na ten ekran, pozwala chodzić po wszystkich swoich ekranach (poza nimi — przyciśnięty do ekranu, na którym był) i oddaje go (`kvm-leave`) tylko przez tę krawędź tego ekranu, gdy kursor nie trafia na inny ekran. Bez `display` — jak wcześniej (Mac: ekran główny, Windows: cały pulpit). Starsze wersje pole pomijają.
 - Serwer → `ok` albo `error` `disabled` (sterowanie niedozwolone). Ustawia kursor przy tej krawędzi.
 - Klient przechwytuje swoją mysz i klawiaturę i wysyła `input` jak w 6.4, z ruchem względnym `{"t":"input","k":"rel","dx":3,"dy":-1}` (punkty ekranu).
 - Gdy kursor serwera wyjedzie z powrotem przez krawędź wejścia, serwer wysyła `{"t":"kvm-leave","pos":0.6}`. Klient oddaje kursor u siebie (w miejscu `pos` przy swojej krawędzi) i kończy `bye`.
@@ -187,6 +188,7 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 ### 7.3 Wybór ekranu w podglądzie (`displays`)
 
 - Przed `screen-start` (albo w osobnej rozmowie — np. do układu wspólnej myszy) klient może zapytać: `{"t":"displays"}` → `{"t":"displays","list":[{"id":0,"name":"DELL U2720Q","w":3840,"h":2160,"main":true},{"id":1,"name":"Ekran 2","w":1920,"h":1080,"main":false}]}`. Pusta lista = ani podgląd, ani sterowanie niedozwolone. Rozmowa trwa dalej.
+- Od 1.8.7 każdy ekran ma też `"frame":[x,y,w,h]` — położenie i rozmiar w układzie pulpitu serwera (jednostki systemu: Mac — punkty, Windows — piksele; tylko proporcje i ułożenie są ważne). Klient pokazuje z tego wszystkie monitory drugiego komputera w układzie ekranów wspólnej myszy. Brak pola = starsza wersja (jeden prostokąt).
 - `screen-start` i `screen-config` mają pole `"display": id` (domyślnie 0 = ekran główny). Po zmianie ekranu serwer zaczyna od klatki kluczowej; klatki mają nowe `w`/`h`.
 - Współrzędne `input` `move` (6.4) dotyczą wybranego ekranu.
 - Nieznany `id` → ekran główny.
