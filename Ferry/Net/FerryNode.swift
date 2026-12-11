@@ -79,6 +79,8 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, groupSyncFolder group: String, for peer: PairedPeer) -> SyncFolder?
     /// Członek grupy prosi o rundę synchronizacji folderu grupy.
     func node(_ node: FerryNode, groupSyncPokedBy peer: PairedPeer, group: String)
+    /// Członek grupy zaczął albo skończył nadawać ekran grupie (`group-stream`).
+    func node(_ node: FerryNode, peer peerID: String, groupStream group: String, on: Bool)
 }
 
 extension FerryNodeDelegate {
@@ -92,6 +94,7 @@ extension FerryNodeDelegate {
     func node(_ node: FerryNode, peer peerID: String, leftGroup group: String) {}
     func node(_ node: FerryNode, groupSyncFolder group: String, for peer: PairedPeer) -> SyncFolder? { nil }
     func node(_ node: FerryNode, groupSyncPokedBy peer: PairedPeer, group: String) {}
+    func node(_ node: FerryNode, peer peerID: String, groupStream group: String, on: Bool) {}
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -543,6 +546,7 @@ final class FerryNode: @unchecked Sendable {
         if try await serveStatus(type, session: session) { return false }
         if try await serveClipGet(type, session: session) { return false }
         if try await serveGroupLeave(type, json: json, session: session, peer: peer) { return false }
+        if try await serveGroupStream(type, json: json, session: session, peer: peer) { return false }
         if try await serveDisplays(type, session: session, peer: peer) { return false }
         if try await serveScreen(type, json: json, session: session, peer: peer) { return true }
         throw FerryError.protocolViolation("nieznana wiadomość \(type)")

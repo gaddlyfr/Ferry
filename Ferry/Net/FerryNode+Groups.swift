@@ -135,4 +135,28 @@ extension FerryNode {
         await MainActor.run { delegate?.node(self, peer: peerID, leftGroup: groupID) }
         return true
     }
+
+    /// Daje znać członkowi grupy, że nadajemy (albo przestaliśmy nadawać) ekran grupie (`group-stream`, PROTOCOL 9.8).
+    func notifyGroupStream(_ groupID: String, on: Bool, to peer: PairedPeer, host: String, port: UInt16) async throws {
+        let session = try await openSession(to: peer, host: host, port: port)
+        defer { session.channel.close() }
+        guard session.has(Caps.group) else { return }
+        session.channel.channel.setTimeout(10)
+        try await session.channel.send(["t": "group-stream", "group": groupID, "on": on])
+        _ = try await session.channel.expect("ok")
+        try? await session.channel.send(["t": "bye"])
+    }
+
+    func serveGroupStream(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
+        guard type == "group-stream" else { return false }
+        guard let groupID = (json["group"] as? String)?.lowercased(), !groupID.isEmpty, groupID.count <= 64 else {
+            throw FerryError.protocolViolation("group-stream")
+        }
+        let on = json["on"] as? Bool ?? false
+        try await session.channel.send(["t": "ok"])
+        let peerID = peer.id
+        await MainActor.run { delegate?.node(self, peer: peerID, groupStream: groupID, on: on) }
+        return true
+    }
 }
+
