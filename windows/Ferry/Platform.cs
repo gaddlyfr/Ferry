@@ -190,7 +190,8 @@ public static class KnownFolders
 /// <summary>Aktualizacje z GitHub Releases (gaddlyfr/Ferry): sprawdzanie, pobranie, podmiana i ponowne uruchomienie.</summary>
 public static class Updates
 {
-    private const string Api = "https://api.github.com/repos/gaddlyfr/Ferry/releases/latest";
+    // Lista, nie releases/latest: najnowsze wydanie może mieć tylko paczkę dla Maca (wersje platform mogą się różnić).
+    private const string Api = "https://api.github.com/repos/gaddlyfr/Ferry/releases?per_page=20";
     public const string ReleasesPage = "https://github.com/gaddlyfr/Ferry/releases/latest";
 
     public static Version Current { get; } =
@@ -214,7 +215,7 @@ public static class Updates
         try
         {
             using var http = CreateClient();
-            Latest = WindowsRelease.Parse(await http.GetStringAsync(Api));
+            Latest = WindowsRelease.ParseList(await http.GetStringAsync(Api));
             return Latest != null;
         }
         catch (Exception)

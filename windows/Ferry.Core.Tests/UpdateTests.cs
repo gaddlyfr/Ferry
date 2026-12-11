@@ -32,6 +32,28 @@ public sealed class UpdateTests : IDisposable
         Assert.Null(WindowsRelease.Parse("śmieci"));
     }
 
+    [Fact]
+    public void PicksNewestReleaseWithWindowsAsset()
+    {
+        // 1.3.0 tylko na Maca, 1.2.9 to wersja robocza — bierzemy 1.2.0 z exe.
+        var list = "[" + MacOnly + "," + Draft + "," + Json + "]";
+        var release = WindowsRelease.ParseList(list)!;
+        Assert.Equal(new Version(1, 2, 0), release.Version);
+        Assert.EndsWith("-Windows.exe", release.ExeUrl);
+        // Żadne z exe: najnowsze, bez pliku (tylko strona wydania).
+        var none = WindowsRelease.ParseList("[" + MacOnly + "]")!;
+        Assert.Equal(new Version(1, 3, 0), none.Version);
+        Assert.Null(none.ExeUrl);
+        Assert.Null(WindowsRelease.ParseList("{}"));
+    }
+
+    private const string MacOnly = """
+        {"tag_name":"v1.3.0","html_url":"x","assets":[{"name":"Ferry-1.3.0.zip","browser_download_url":"https://github.com/a.zip"}]}
+        """;
+    private const string Draft = """
+        {"tag_name":"v1.2.9","draft":true,"html_url":"x","assets":[{"name":"Ferry-1.2.9-Windows.exe","browser_download_url":"https://github.com/b.exe"}]}
+        """;
+
     private string MakeExe(string name, byte[] body)
     {
         var path = Path.Combine(_dir, name);

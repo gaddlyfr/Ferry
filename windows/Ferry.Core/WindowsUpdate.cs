@@ -37,6 +37,31 @@ public sealed record WindowsRelease(Version Version, string Tag, string PageUrl,
         }
     }
 
+    /// <summary>Lista wydań z API GitHuba (releases?per_page=…) → najnowsze z plikiem dla Windows. Wersje na Maca i Windows
+    /// mogą się różnić — wydanie tylko z paczką dla Maca pomijamy. Bez żadnego z exe: najnowsze (strona wydania).</summary>
+    public static WindowsRelease? ParseList(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonArray list) return null;
+            WindowsRelease? first = null;
+            foreach (var node in list)
+            {
+                if (node is not JsonObject release) continue;
+                if (release["draft"] is JsonValue d && d.TryGetValue<bool>(out var draft) && draft) continue;
+                if (release["prerelease"] is JsonValue p && p.TryGetValue<bool>(out var pre) && pre) continue;
+                if (Parse(release.ToJsonString()) is not { } parsed) continue;
+                if (parsed.ExeUrl != null) return parsed;
+                first ??= parsed;
+            }
+            return first;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Pobieramy tylko z GitHuba po HTTPS.</summary>
     public static bool IsTrusted(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
