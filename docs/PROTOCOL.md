@@ -208,7 +208,7 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Gdy pliki dotrą, a przycisk jest nadal wciśnięty, serwer zaczyna u siebie systemowe przeciąganie tych plików — puszczenie przycisku (`input` `button` `down:false`) upuszcza je tam, gdzie wskazuje kursor (np. w folderze). Jeśli przycisk puszczono wcześniej — pliki trafiają do zwykłego folderu odbioru.
 - Bez `kvm-drag` po którejś stronie klient wysyła pliki zwyczajnie (do Pobranych).
 
-## 8. Zgody użytkownika i wiele folderów (Mac 1.6, bez nowych wiadomości)
+## 8. Zgody użytkownika i wiele folderów (Mac 1.6, Windows 1.8.2, bez nowych wiadomości)
 
 ### 8.1 „Pytaj przed przyjęciem plików”
 Odbiorca może wstrzymać odpowiedź na `files`, aż użytkownik kliknie Akceptuj — **najwyżej 25 s** (nadawca czeka na `ok` 30 s). Odmowa albo brak decyzji: `{"t":"error","code":"declined"}`; nadawca pokazuje „Drugi komputer nie przyjął plików”. Pliki przeciągane przez krawędź (`files` z polem `drag`, 7.5) nie wymagają zgody.
@@ -218,7 +218,7 @@ Odbiorca może wstrzymać odpowiedź na `files`, aż użytkownik kliknie Akceptu
 - **Strona prowadząca**: gdy plan nadpisuje albo usuwa jej pliki, kończy rundę (`bye`) przed zmianami, pyta użytkownika bez otwartego połączenia, a potem robi nową rundę z decyzją. Odmowa = zamiast pobrać/usunąć — wysyła swoją wersję (`sync-put`).
 
 ### 8.3 Wiele folderów synchronizowanych
-Każda para komputerów synchronizuje osobny folder; protokół się nie zmienia — każda strona sama wybiera folder dla danego `id`. Mac: `~/Ferry Sync/<nazwa komputera>` (nazwa ustalona raz), osobna baza `sync-<id>.json`. Windows (1.4) ma jeden folder dla jednego komputera — zgodne.
+Każda para komputerów synchronizuje osobny folder; protokół się nie zmienia — każda strona sama wybiera folder dla danego `id`. Mac: `~/Ferry Sync/<nazwa komputera>` (nazwa ustalona raz), osobna baza `sync-<id>.json`. Windows (od 1.8.2) tak samo: `%USERPROFILE%\Ferry Sync\<nazwa komputera>`, baza `sync-<id>.json` w `%APPDATA%\Ferry`; starsze wersje Windows miały jeden folder dla jednego komputera — zgodne.
 
 ### 8.4 Podtrzymanie czekania na decyzję (`wait`, funkcja `wait`)
 Gdy obie strony mają w `hello` funkcję `wait`, odbiorca czekający na decyzję użytkownika (8.1, 8.2) wysyła co ok. 10 s `{"t":"wait"}`. Nadawca czekający na `ok` pomija `wait` i liczy swój limit (30 s; przy `sync-put`/`sync-delete` 60 s) od nowa po każdym. Czas na decyzję rośnie wtedy do **2 minut**. Ostatnie `wait` zawsze wychodzi przed właściwą odpowiedzią. Bez funkcji `wait` po którejś stronie — limity z 8.1/8.2 (25 s / 55 s).
@@ -237,7 +237,7 @@ Gdy obie strony mają funkcję `pause`, rozłączający od razu wysyła `{"t":"p
 - **Stan „w sieci, ale nie można się połączyć”**: widać rozgłoszenia, a ostatnia próba nie powiodła się pod żadnym adresem (wygasa po 60 s albo przy udanym połączeniu); z poradą zależną od przyczyny: odmowa (Ferry zamknięty / zapora), brak odpowiedzi (izolacja klientów Wi-Fi, zapora, inna sieć), brak trasy (inna podsieć, VPN), zablokowana Sieć lokalna (macOS).
 - **Nasłuch**: obserwowany stale; po przejściu w błąd (zmiana sieci, uśpienie) albo awarii gniazda uruchamiany ponownie na tym samym porcie (jest w rozgłoszeniach); sprawdzany co kilka sekund, po wybudzeniu i (Windows) zmianie adresu sieci. Pojedynczy błąd `accept` (np. `ConnectionReset` na Windows) nie kończy nasłuchu.
 
-## 9. Grupy połączeń (funkcja `group`, Mac 1.8)
+## 9. Grupy połączeń (funkcja `group`, Mac 1.8, Windows 1.8.2)
 
 Grupa = nazwa + PIN (4–8 cyfr ASCII). Kto zna PIN, dołącza do grupy i paruje się z każdym jej członkiem **bez porównywania kodów**.
 PIN nigdy nie idzie przez sieć; sprawdza go uzgodnienie klucza z hasłem (CPace na P-256), więc z podsłuchanej ani podstawionej
