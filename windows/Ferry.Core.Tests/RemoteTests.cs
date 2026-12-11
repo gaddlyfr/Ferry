@@ -196,6 +196,16 @@ public sealed class RemoteTests : IDisposable
     }
 
     [Fact]
+    public async Task SharedRefusedWhileServerControlsUs()
+    {
+        var peerB = await Make();
+        _hostB.Access = _hostB.Access! with { SharedBusy = true };
+        var e = await Assert.ThrowsAsync<FerryException>(() => _a.OpenSharedAsync(peerB, "127.0.0.1", _b.Port, ScreenEdge.Left, 0.5));
+        Assert.Equal("kvm-busy", e.Code);
+        Assert.Null(_screen.Shared);
+    }
+
+    [Fact]
     public async Task SharedMouseEnterAndLeave()
     {
         var peerB = await Make();

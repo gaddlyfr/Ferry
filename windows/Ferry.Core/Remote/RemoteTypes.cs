@@ -210,7 +210,11 @@ public interface IInputSink
 }
 
 /// <summary>Co wolno drugiemu komputerowi na tym (ustawienia „Zezwalaj na…”).</summary>
-public sealed record RemoteAccess(bool View, bool Control, IScreenSource? Source, IInputSink? Sink);
+public sealed record RemoteAccess(bool View, bool Control, IScreenSource? Source, IInputSink? Sink)
+{
+    /// <summary>Ten komputer sam steruje teraz wspólną myszą — cudzej nie przyjmuje (kvm-busy).</summary>
+    public bool SharedBusy { get; init; }
+}
 
 public enum RemoteKind { Screen, Shared }
 

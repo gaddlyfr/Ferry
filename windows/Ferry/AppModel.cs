@@ -1029,11 +1029,16 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
         List<string> control;
         lock (_streamingGroups) { streaming = [.. _streamingGroups]; control = [.. Settings.GroupControlIds]; }
         var group = GroupAccess(Store.Get(peer.Id)?.GroupIds ?? [], streaming, control);
-        return new(Settings.AllowScreenView || group.View, Settings.AllowControl || group.Control, Capturer, Injector);
+        return new(Settings.AllowScreenView || group.View, Settings.AllowControl || group.Control, Capturer, Injector) { SharedBusy = SharedMouse.Busy };
     }
+
+    private int _sharedIncoming;
 
     public void RemoteSession(PairedPeer peer, RemoteKind kind, bool active) => _ui.BeginInvoke(() =>
     {
+        // Sterowany wspólną myszą drugiego komputera — własna wspólna mysz wstrzymana (nie przejmie kursora z powrotem).
+        if (kind == RemoteKind.Shared) _sharedIncoming = Math.Max(0, _sharedIncoming + (active ? 1 : -1));
+        SharedMouse.Suspended = _sharedIncoming > 0;
         if (active)
         {
             _remoteViewers.Add(peer.Name);

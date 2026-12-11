@@ -184,6 +184,12 @@ public sealed partial class FerryNode
             await channel.SendAsync(Error("disabled"));
             return;
         }
+        // Obie strony naraz nie sterują sobą nawzajem (PROTOCOL 6.5).
+        if (access.SharedBusy)
+        {
+            await channel.SendAsync(Error("kvm-busy"));
+            return;
+        }
         await channel.SendAsync(Ok());
         host.RemoteSession(peer, RemoteKind.Shared, true);
         double position = FerryNode.Double(message, "pos") ?? 0.5;

@@ -135,6 +135,7 @@ public sealed class FerryException(FerryError error, string? code = null, string
         "unsupported" => "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.",
         "paused" => "Drugi komputer jest z Tobą rozłączony — na nim kliknij „Połącz”.",
         "declined" => "Drugi komputer nie przyjął plików (odrzucone albo brak odpowiedzi).",
+        "kvm-busy" => "Drugi komputer sam teraz steruje wspólną myszą — najpierw wróć tam kursorem na jego ekran.",
         _ => $"Błąd drugiego komputera: {code}",
     };
 }
