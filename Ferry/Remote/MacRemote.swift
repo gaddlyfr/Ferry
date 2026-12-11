@@ -272,6 +272,19 @@ final class InputInjector: InputSink, @unchecked Sendable {
     private let lock = NSLock()
     private var buttonsDown: Set<Int> = []
     private var modifiers: Set<String> = []
+    /// Wciśnięte klawisze (powtórzenie = autorepeat, puszczenie wszystkich na koniec sesji).
+    private var keysDown: Set<String> = []
+    /// Ostatnia pozycja ustawiona przez drugi komputer. Kliknięcia i ruchy względne liczymy od niej, nie od
+    /// systemowej pozycji kursora — ta nadąża za wysłanymi zdarzeniami z opóźnieniem (klik trafiał obok, ruch się gubił).
+    private var cursor: CGPoint?
+    /// Ułamki przewijania (gładzik po drugiej stronie wysyła np. 0,1 linii) — sumujemy do pełnych linii.
+    private var scrollRest = (dx: 0.0, dy: 0.0)
+    /// Własne źródło zdarzeń bez „wyciszania” po przesunięciu kursora (inaczej pierwsze ruchy po wjeździe ginęły).
+    private let source: CGEventSource? = {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
+        return source
+    }()
     private var lastClick: (date: Date, button: Int, location: CGPoint, count: Int)?
     private var shared: (edge: ScreenEdge, onLeave: @Sendable (Double) -> Void)?
     // Przeciąganie plików przez krawędź (PROTOCOL 7.5).
@@ -280,7 +293,17 @@ final class InputInjector: InputSink, @unchecked Sendable {
     private var dragPressed = false
 
     private var screen: CGRect { CGDisplayBounds(CGMainDisplayID()) }
-    private var location: CGPoint { CGEvent(source: nil)?.location ?? .zero }
+    private var location: CGPoint { cursor ?? CGEvent(source: nil)?.location ?? .zero }
+
+    /// Modyfikatory wciśnięte przez drugi komputer — także dla myszy (⇧-klik, ⌘-klik).
+    private var flags: CGEventFlags {
+        var flags: CGEventFlags = []
+        if modifiers.contains("ShiftLeft") || modifiers.contains("ShiftRight") { flags.insert(.maskShift) }
+        if modifiers.contains("ControlLeft") || modifiers.contains("ControlRight") { flags.insert(.maskControl) }
+        if modifiers.contains("AltLeft") || modifiers.contains("AltRight") { flags.insert(.maskAlternate) }
+        if modifiers.contains("MetaLeft") || modifiers.contains("MetaRight") { flags.insert(.maskCommand) }
+        return flags
+    }
 
     func apply(_ event: InputEvent, from peer: PairedPeer) {
         lock.lock()
@@ -294,18 +317,37 @@ final class InputInjector: InputSink, @unchecked Sendable {
         case let .button(button, down):
             click(button, down: down)
         case let .scroll(dx, dy):
-            CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(-dy.rounded()), wheel2: Int32(-dx.rounded()),
-                    wheel3: 0)?.postInjected()
+            scroll(dx: dx, dy: dy)
         case let .key(code, down):
             key(peer.platform == "windows" && swapKeys ? KeyMap.swapped(code) : code, down: down)
         }
     }
 
     private func moveTo(_ point: CGPoint) {
+        let previous = location
+        cursor = point
         let type: CGEventType = buttonsDown.contains(0) ? .leftMouseDragged : buttonsDown.contains(1) ? .rightMouseDragged
             : buttonsDown.contains(2) ? .otherMouseDragged : .mouseMoved
         let button: CGMouseButton = buttonsDown.contains(1) ? .right : buttonsDown.contains(2) ? .center : .left
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)?.postInjected()
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
+        // Przesunięcie też w polach delta — część programów (np. przeciąganie suwaków, gry) czyta tylko je.
+        event.setDoubleValueField(.mouseEventDeltaX, value: point.x - previous.x)
+        event.setDoubleValueField(.mouseEventDeltaY, value: point.y - previous.y)
+        event.flags = flags
+        event.postInjected()
+    }
+
+    private func scroll(dx: Double, dy: Double) {
+        scrollRest.dx += dx
+        scrollRest.dy += dy
+        let lines = (dx: scrollRest.dx.rounded(.towardZero), dy: scrollRest.dy.rounded(.towardZero))
+        guard lines.dx != 0 || lines.dy != 0 else { return }
+        scrollRest.dx -= lines.dx
+        scrollRest.dy -= lines.dy
+        let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(-lines.dy), wheel2: Int32(-lines.dx),
+                            wheel3: 0)
+        event?.flags = flags
+        event?.postInjected()
     }
 
     /// Kursor wjechał z plikami — czekamy na nie z „wirtualnie” wciśniętym przyciskiem (tu jeszcze niewciśniętym).
@@ -370,8 +412,9 @@ final class InputInjector: InputSink, @unchecked Sendable {
         } else {
             buttonsDown.remove(button)
         }
-        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: cgButton)
+        let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: cgButton)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(lastClick?.count ?? 1))
+        event?.flags = flags
         event?.postInjected()
     }
 
@@ -380,14 +423,27 @@ final class InputInjector: InputSink, @unchecked Sendable {
         if KeyMap.modifierCodes.contains(code) {
             if down { modifiers.insert(code) } else { modifiers.remove(code) }
         }
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(virtualKey), keyDown: down)
-        var flags: CGEventFlags = []
-        if modifiers.contains("ShiftLeft") || modifiers.contains("ShiftRight") { flags.insert(.maskShift) }
-        if modifiers.contains("ControlLeft") || modifiers.contains("ControlRight") { flags.insert(.maskControl) }
-        if modifiers.contains("AltLeft") || modifiers.contains("AltRight") { flags.insert(.maskAlternate) }
-        if modifiers.contains("MetaLeft") || modifiers.contains("MetaRight") { flags.insert(.maskCommand) }
+        let repeated = down && keysDown.contains(code)
+        if down { keysDown.insert(code) } else { keysDown.remove(code) }
+        let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(virtualKey), keyDown: down)
+        if repeated, !KeyMap.modifierCodes.contains(code) { event?.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
         event?.flags = flags
         event?.postInjected()
+    }
+
+    /// Koniec sesji (podgląd ze sterowaniem albo wspólna mysz): puszczamy wszystko, co drugi komputer zostawił
+    /// wciśnięte — inaczej np. zawieszony Ctrl zamieniał potem każde kliknięcie w menu kontekstowe.
+    func releaseAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        dragBatch = nil
+        dragPressed = false
+        for button in buttonsDown { click(button, down: false) }
+        for code in keysDown.union(modifiers) where KeyMap.macByCode[code] != nil { key(code, down: false) }
+        keysDown = []
+        modifiers = []
+        cursor = nil
+        scrollRest = (0, 0)
     }
 
     // MARK: Wspólna mysz (ten Mac jest sterowany)
@@ -405,21 +461,18 @@ final class InputInjector: InputSink, @unchecked Sendable {
         case .bottom: CGPoint(x: bounds.minX + p * bounds.width, y: bounds.maxY - 3)
         }
         CGWarpMouseCursorPosition(point)
+        // Po przeniesieniu kursora system chwilę ignoruje ruch myszy — to wyłącza tę przerwę.
+        CGAssociateMouseAndMouseCursorPosition(1)
+        cursor = point
     }
 
     func endShared() {
         lock.lock()
         let wasShared = shared != nil
         shared = nil
-        dragBatch = nil
-        dragPressed = false
-        let held = buttonsDown
-        let keys = modifiers
         lock.unlock()
-        guard wasShared else { return }
         // Puszczamy wszystko, co zostało wciśnięte (zerwane połączenie w trakcie przeciągania).
-        for button in held { apply(.button(button, down: false), from: PairedPeer(id: "", name: "", platform: "mac", key: Data())) }
-        for code in keys { apply(.key(code: code, down: false), from: PairedPeer(id: "", name: "", platform: "mac", key: Data())) }
+        if wasShared { releaseAll() }
     }
 
     /// Ruch względny; przekroczenie krawędzi wejścia = powrót kursora na drugi komputer.

@@ -57,6 +57,13 @@ final class FakeSink: InputSink, @unchecked Sendable {
     private var x = 0.0
     private var onLeave: (@Sendable (Double) -> Void)?
     private(set) var ended = false
+    private(set) var releasedAll = 0
+
+    func releaseAll() {
+        lock.lock()
+        releasedAll += 1
+        lock.unlock()
+    }
 
     func apply(_ event: InputEvent, from peer: PairedPeer) {
         lock.lock()
@@ -148,6 +155,7 @@ final class RemoteTests: XCTestCase {
         receiving.cancel()
         for _ in 0..<100 where delegateB.sessions.count < 2 { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(delegateB.sessions.last.map { $0.1 }, false, "Wskaźnik gaśnie po zamknięciu")
+        XCTAssertEqual(sink.releasedAll, 1, "Koniec sterowania puszcza wciśnięte klawisze i przyciski")
     }
 
     @MainActor

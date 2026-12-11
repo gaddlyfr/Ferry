@@ -205,10 +205,13 @@ protocol InputSink: AnyObject, Sendable {
     func endShared()
     /// Wspólna mysz: kursor wjechał z przeciąganymi plikami (PROTOCOL 7.5) — przycisk jest wciśnięty, pliki w drodze.
     func drag(batch: String, names: [String])
+    /// Koniec sesji sterowania: puszcza przyciski i klawisze, które zostały wciśnięte.
+    func releaseAll()
 }
 
 extension InputSink {
     func drag(batch: String, names: [String]) {}
+    func releaseAll() {}
 }
 
 /// Co wolno drugiemu komputerowi na tym (ustawienia „Zezwalaj na…”).

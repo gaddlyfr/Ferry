@@ -47,6 +47,7 @@ extension FerryNode {
         await MainActor.run { delegate?.node(self, remoteSession: peer, kind: .screen, active: true) }
         defer {
             source.stop()
+            if control { access.sink?.releaseAll() }
             Task { @MainActor in self.delegate?.node(self, remoteSession: peer, kind: .screen, active: false) }
         }
 
