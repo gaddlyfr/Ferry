@@ -330,6 +330,10 @@ final class InteropTests: XCTestCase {
         try await waitFor(output, "TRANSFER IN Finished")
         XCTAssertEqual(try String(contentsOf: root.appending(path: "win5/dl/od gościa.txt"), encoding: .utf8), "gość")
 
+        // Folder paczki wspólny dla obu stron (ten sam katalog tymczasowy) — resztki z poprzedniego uruchomienia zmieniłyby nazwę pliku.
+        let dragFolder = FerryNode.dragFolder("mac-batch-1")!
+        try? FileManager.default.removeItem(at: dragFolder)
+        defer { try? FileManager.default.removeItem(at: dragFolder) }
         let shared = try await node.openShared(with: winPeer, host: "127.0.0.1", port: winPort, edge: .left, position: 0.5)
         XCTAssertTrue(shared.canDrag)
         try await shared.sendDrag(batch: "mac-batch-1", names: ["przeciągnięty.txt"])
