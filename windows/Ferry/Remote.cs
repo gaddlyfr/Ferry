@@ -531,8 +531,13 @@ public sealed class SharedMouseController : IDisposable
     private uint _threadId;
     private IntPtr _mouseHook, _keyboardHook;
     private Win32.HookProc? _mouseProc, _keyboardProc; // trzymane, żeby GC ich nie zwolnił
-    private volatile bool _active, _connecting;
-    private Win32.POINT _anchor;
+    private volatile bool _active, _connecting, _parked;
+    private Win32.POINT _anchor, _edgePoint;
+    // Ruch zebrany, gdy kursor już zaparkowany, a sesja jeszcze się łączy — wysyłany na start (szybki ruch nie ginie).
+    private readonly object _moveLock = new();
+    private int _pendingDx, _pendingDy;
+    // Większe skoki to „spóźnione” zdarzenia sprzed przeparkowania kursora (pt liczone od starej pozycji) — pomijane.
+    private int _limitX = int.MaxValue, _limitY = int.MaxValue;
     private SharedInput? _session;
     private Channel<InputEvent>? _queue;
     private KvmLayout? _layout;
@@ -582,6 +587,17 @@ public sealed class SharedMouseController : IDisposable
         int message = (int)wParam;
         if (!_active)
         {
+            if (_parked)
+            {
+                // Łączenie w toku: kursor już schowany na środku — ruch zbieramy, kliknięcia i kółko pomijamy.
+                if (message == Win32.WM_MOUSEMOVE)
+                {
+                    int px = info.pt.X - _anchor.X, py = info.pt.Y - _anchor.Y;
+                    if (Math.Abs(px) <= _limitX && Math.Abs(py) <= _limitY)
+                        lock (_moveLock) { _pendingDx += px; _pendingDy += py; }
+                }
+                return 1;
+            }
             if (message == Win32.WM_MOUSEMOVE) CheckEdge(info.pt);
             return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
         }
@@ -589,6 +605,7 @@ public sealed class SharedMouseController : IDisposable
         {
             case Win32.WM_MOUSEMOVE:
                 int dx = info.pt.X - _anchor.X, dy = info.pt.Y - _anchor.Y;
+                if (Math.Abs(dx) > _limitX || Math.Abs(dy) > _limitY) break;
                 if (dx != 0 || dy != 0) Enqueue(InputEvent.Rel(dx, dy));
                 break;
             case Win32.WM_LBUTTONDOWN: Enqueue(InputEvent.Press(0, true)); break;
@@ -638,8 +655,23 @@ public sealed class SharedMouseController : IDisposable
         _layout = target.Layout;
         _toMac = target.Peer.Platform == "mac";
         _anchor = point;
+        _edgePoint = point;
         // Lewy przycisk wciśnięty przy krawędzi = coś jest przeciągane (może pliki — PROTOCOL 7.5).
         bool held = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+        var bounds = Forms.Screen.FromPoint(new Drawing.Point(point.X, point.Y)).Bounds;
+        _limitX = Math.Max(bounds.Width / 3, 50);
+        _limitY = Math.Max(bounds.Height / 3, 50);
+        // Kursor od razu parkujemy na środku monitora (i ukrywamy): przy krawędzi Windows przycina ruch w stronę drugiego
+        // komputera (pt w haku stoi na krawędzi), a ruch w trakcie łączenia zbieramy i wysyłamy na start.
+        // Przy przeciąganiu zostaje przy krawędzi — tam jest „łapacz”, a przesunięcie kursora przesunęłoby przeciągane okno.
+        if (!held)
+        {
+            lock (_moveLock) { _pendingDx = 0; _pendingDy = 0; }
+            _anchor = new Win32.POINT { X = bounds.X + bounds.Width / 2, Y = bounds.Y + bounds.Height / 2 };
+            ShowHider(_anchor);
+            Win32.SetCursorPos(_anchor.X, _anchor.Y);
+            _parked = true;
+        }
         _ = Task.Run(async () =>
         {
             try
@@ -661,6 +693,12 @@ public sealed class SharedMouseController : IDisposable
             catch (Exception e)
             {
                 _cooldown = DateTime.UtcNow.AddSeconds(3);
+                if (_parked)
+                {
+                    _parked = false;
+                    HideHider();
+                    Win32.SetCursorPos(_edgePoint.X, _edgePoint.Y);
+                }
                 CloseCatcher();
                 Failed?.Invoke(e.Message);
             }
@@ -726,17 +764,16 @@ public sealed class SharedMouseController : IDisposable
         _session = session;
         _queue = Channel.CreateUnbounded<InputEvent>(new UnboundedChannelOptions { SingleReader = true });
         var queue = _queue;
-        // Kursor parkujemy na środku monitora (i ukrywamy): przy krawędzi Windows przycina ruch w stronę drugiego
-        // komputera (pt w haku stoi na krawędzi) — kursor tam „nie chciał jechać”, a lekki ruch wstecz od razu wracał.
-        // Przy przeciąganiu zostaje przy krawędzi — tam jest „łapacz” i przesuwanie kursora przesunęłoby przeciągane okno.
-        if (!_localHeld)
+        if (!_parked) Win32.SetCursorPos(_anchor.X, _anchor.Y);
+        lock (_moveLock)
         {
-            var bounds = Forms.Screen.FromPoint(new Drawing.Point(_anchor.X, _anchor.Y)).Bounds;
-            _anchor = new Win32.POINT { X = bounds.X + bounds.Width / 2, Y = bounds.Y + bounds.Height / 2 };
-            ShowHider(_anchor);
+            // Ruch z czasu łączenia idzie pierwszy, potem już na bieżąco.
+            if (_pendingDx != 0 || _pendingDy != 0) queue.Writer.TryWrite(InputEvent.Rel(_pendingDx, _pendingDy));
+            _pendingDx = 0;
+            _pendingDy = 0;
+            _active = true;
+            _parked = false;
         }
-        Win32.SetCursorPos(_anchor.X, _anchor.Y);
-        _active = true;
         _ = Task.Run(async () =>
         {
             await foreach (var e in queue.Reader.ReadAllAsync())
@@ -756,7 +793,8 @@ public sealed class SharedMouseController : IDisposable
     {
         try
         {
-            System.Windows.Application.Current.Dispatcher.Invoke(() =>
+            // Asynchronicznie: wołane z wątku haka myszy, który nie może czekać na okno (Windows wyłącza zbyt wolne haki).
+            System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 _hider ??= new CursorHider();
                 _hider.PlaceAt(point.X, point.Y);
@@ -767,14 +805,16 @@ public sealed class SharedMouseController : IDisposable
 
     private void HideHider()
     {
-        if (_hider is not { } hider) return;
-        hider.Dispatcher.BeginInvoke(hider.Hide);
+        // Przez tę samą kolejkę co pokazanie — nawet gdy okienko jeszcze się nie pojawiło, zniknie zaraz po nim.
+        try { System.Windows.Application.Current.Dispatcher.InvokeAsync(() => _hider?.Hide()); }
+        catch (Exception) { }
     }
 
     /// <summary>Oddaje kursor temu komputerowi (przy krawędzi, w miejscu position).</summary>
     private void Release(double? position)
     {
         if (!_active) return;
+        _parked = false;
         _active = false;
         _queue?.Writer.TryComplete();
         _queue = null;
