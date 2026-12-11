@@ -157,6 +157,11 @@ extension FerryNode {
             try await channel.send(["t": "error", "code": "disabled"])
             return
         }
+        // Obie strony naraz nie sterują sobą nawzajem (PROTOCOL 6.5).
+        guard !access.sharedBusy else {
+            try await channel.send(["t": "error", "code": "kvm-busy"])
+            return
+        }
         try await channel.send(["t": "ok"])
         await MainActor.run { delegate?.node(self, remoteSession: peer, kind: .shared, active: true) }
         let display = (json["display"] as? NSNumber).map(\.intValue).flatMap { (0...15).contains($0) ? $0 : nil }

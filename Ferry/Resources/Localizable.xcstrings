@@ -958,6 +958,16 @@
         }
       }
     },
+    "Drugi komputer sam teraz steruje wspólną myszą — najpierw wróć tam kursorem na jego ekran.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer is controlling the shared mouse right now — first move the cursor back to its screen."
+          }
+        }
+      }
+    },
     "Ekran": {
       "localizations": {
         "en": {

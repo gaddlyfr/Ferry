@@ -378,6 +378,19 @@ final class RemoteTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testSharedRefusedWhileServerControlsUs() async throws {
+        let peerB = try await makeNodes()
+        delegateB.access?.sharedBusy = true
+        do {
+            _ = try await a.openShared(with: peerB, host: "127.0.0.1", port: b.port, edge: .left, position: 0.5)
+            XCTFail("Druga strona sama steruje")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "kvm-busy", message: nil))
+        }
+        XCTAssertNil(sink.shared)
+    }
+
     func testInputEventJSONRoundTrip() {
         let events: [InputEvent] = [.move(x: 0.1, y: 0.9), .relative(dx: -3, dy: 4), .button(2, down: false), .scroll(dx: 0, dy: -3),
                                     .key(code: "Digit7", down: true)]

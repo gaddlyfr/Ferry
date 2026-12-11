@@ -284,6 +284,7 @@ final class FerryModel {
     private(set) var remoteViewers: [String] = []
     /// Którym komputerem teraz steruje wspólna mysz.
     private(set) var sharedActive: String?
+    private var sharedIncoming = 0
     private(set) var sharedError: String?
     let capturer = ScreenCapturer()
     let injector = InputInjector()
@@ -1544,7 +1545,7 @@ extension FerryModel: FerryNodeDelegate {
                                      control: Set(groupControlIDs))
         return RemoteAccess(view: (allowScreenView || group.view) && RemotePermissions.canCaptureScreen,
                             control: (allowControl || group.control) && RemotePermissions.canControl,
-                            source: capturer, sink: injector)
+                            source: capturer, sink: injector, sharedBusy: sharedMouse.isBusy)
     }
 
     func node(_ node: FerryNode, peer peerID: String, groupStream group: String, on: Bool) {
@@ -1552,6 +1553,11 @@ extension FerryModel: FerryNodeDelegate {
     }
 
     func node(_ node: FerryNode, remoteSession peer: PairedPeer, kind: RemoteKind, active: Bool) {
+        // Sterowany wspólną myszą drugiego komputera — własna wspólna mysz wstrzymana (nie przejmie kursora z powrotem).
+        if kind == .shared {
+            sharedIncoming = max(0, sharedIncoming + (active ? 1 : -1))
+            sharedMouse.suspended = sharedIncoming > 0
+        }
         if active {
             remoteViewers.append(peer.name)
             notify(title: kind == .screen ? String(localized: "\(peer.name) ogląda ten ekran") : String(localized: "\(peer.name) steruje tym Makiem"),

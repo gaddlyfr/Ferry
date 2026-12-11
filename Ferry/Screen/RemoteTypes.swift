@@ -235,6 +235,8 @@ struct RemoteAccess: Sendable {
     var control: Bool
     var source: ScreenSource?
     var sink: InputSink?
+    /// Ten komputer sam steruje teraz wspólną myszą — cudzej nie przyjmuje (`kvm-busy`).
+    var sharedBusy = false
 }
 
 enum RemoteKind: Sendable { case screen, shared }
