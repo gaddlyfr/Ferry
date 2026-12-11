@@ -71,6 +71,8 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, joinedGroup group: String, peer: PairedPeer, incoming: Bool)
     /// Błędny PIN w grupie (od drugiej strony albo jej potwierdzenie się nie zgadza).
     func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool)
+    /// Sparowany komputer wyszedł z grupy (`group-leave`).
+    func node(_ node: FerryNode, peer peerID: String, leftGroup group: String)
 }
 
 extension FerryNodeDelegate {
@@ -81,6 +83,7 @@ extension FerryNodeDelegate {
               timeout: TimeInterval) async -> Bool { true }
     func node(_ node: FerryNode, joinedGroup group: String, peer: PairedPeer, incoming: Bool) {}
     func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool) {}
+    func node(_ node: FerryNode, peer peerID: String, leftGroup group: String) {}
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -519,6 +522,7 @@ final class FerryNode: @unchecked Sendable {
         if try await serveSync(type, json: json, session: session, peer: peer) { return false }
         if try await serveStatus(type, session: session) { return false }
         if try await serveClipGet(type, session: session) { return false }
+        if try await serveGroupLeave(type, json: json, session: session, peer: peer) { return false }
         if try await serveDisplays(type, session: session, peer: peer) { return false }
         if try await serveScreen(type, json: json, session: session, peer: peer) { return true }
         throw FerryError.protocolViolation("nieznana wiadomość \(type)")

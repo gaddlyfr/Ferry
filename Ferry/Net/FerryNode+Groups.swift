@@ -112,4 +112,27 @@ extension FerryNode {
         Self.log.notice("grupa: błędny PIN\(locked ? " — grupa zablokowana" : "", privacy: .public)")
         await MainActor.run { delegate?.node(self, groupPINFailed: groupID, locked: locked) }
     }
+
+    /// Daje znać członkowi grupy, że z niej wychodzimy (`group-leave`, PROTOCOL 9).
+    func notifyGroupLeave(_ groupID: String, to peer: PairedPeer, host: String, port: UInt16) async throws {
+        let session = try await openSession(to: peer, host: host, port: port)
+        defer { session.channel.close() }
+        guard session.has(Caps.group) else { return }
+        session.channel.channel.setTimeout(10)
+        try await session.channel.send(["t": "group-leave", "group": groupID])
+        _ = try await session.channel.expect("ok")
+        try? await session.channel.send(["t": "bye"])
+    }
+
+    /// Strona odbierająca `group-leave`. Zwraca true, jeśli to była ta wiadomość.
+    func serveGroupLeave(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
+        guard type == "group-leave" else { return false }
+        guard let groupID = (json["group"] as? String)?.lowercased(), !groupID.isEmpty, groupID.count <= 64 else {
+            throw FerryError.protocolViolation("group-leave")
+        }
+        try await session.channel.send(["t": "ok"])
+        let peerID = peer.id
+        await MainActor.run { delegate?.node(self, peer: peerID, leftGroup: groupID) }
+        return true
+    }
 }
