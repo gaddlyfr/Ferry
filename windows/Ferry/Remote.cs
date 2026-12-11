@@ -458,7 +458,15 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
         lock (_lock)
         {
             _shared = null;
-            // Puszczamy to, co zostało wciśnięte (zerwane połączenie w trakcie przeciągania).
+            ReleaseAll();
+        }
+    }
+
+    /// <summary>Koniec sesji sterowania: puszczamy to, co zostało wciśnięte (zerwane połączenie, zamknięty podgląd).</summary>
+    public void ReleaseAll()
+    {
+        lock (_lock)
+        {
             foreach (var b in _buttons.ToList()) Win32.Send(Win32.Mouse(b switch { 1 => Win32.MOUSEEVENTF_RIGHTUP, 2 => Win32.MOUSEEVENTF_MIDDLEUP, _ => Win32.MOUSEEVENTF_LEFTUP }));
             foreach (var k in _keys.ToList()) if (KeyMap.WindowsByCode.TryGetValue(k, out var vk)) Win32.Send(Win32.Key(vk, false, KeyMap.IsExtended(k)));
             _buttons.Clear();

@@ -169,6 +169,7 @@ public sealed partial class FerryNode
         {
             stop.Cancel();
             try { await Task.WhenAll(producer, sender); } catch (Exception) { /* zakończone */ }
+            if (control) access.Sink!.ReleaseAll();
             host.RemoteSession(peer, RemoteKind.Screen, false);
         }
     }

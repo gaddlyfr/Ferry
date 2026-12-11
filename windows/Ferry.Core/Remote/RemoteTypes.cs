@@ -205,6 +205,8 @@ public interface IInputSink
     void EndShared();
     /// <summary>Wspólna mysz: kursor wjechał z przeciąganymi plikami (PROTOCOL 7.5) — przycisk jest wciśnięty, pliki w drodze.</summary>
     void Drag(string batch, IReadOnlyList<string> names) { }
+    /// <summary>Koniec sesji sterowania: puszcza przyciski i klawisze, które zostały wciśnięte.</summary>
+    void ReleaseAll() { }
 }
 
 /// <summary>Co wolno drugiemu komputerowi na tym (ustawienia „Zezwalaj na…”).</summary>
