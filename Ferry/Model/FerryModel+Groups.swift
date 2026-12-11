@@ -110,6 +110,7 @@ extension FerryModel {
             let port = device.port ?? FerryNode.defaultPort
             Task { try? await node.notifyGroupLeave(group.id, to: peer, host: host, port: port) }
         }
+        setGroupSync(false, for: group)
         groupStore.remove(group.id)
         // Chwilę później (wiadomości wyszły), żeby `group-leave` szło jeszcze ze starym kluczem.
         Task {

@@ -166,6 +166,17 @@ final class FerryModel {
     var joiningGroup: String?
     /// Ostatnia próba automatycznego sparowania z członkiem grupy i liczba nieudanych (id komputera).
     @ObservationIgnored var groupAttempts: [String: (at: Date, failures: Int)] = [:]
+    /// Grupy ze wspólnym folderem (PROTOCOL 9.7) i ich stan.
+    var syncGroupIDs: [String] = [] {
+        didSet { defaults.set(syncGroupIDs, forKey: "syncGroupIDs") }
+    }
+    var groupSyncStates: [String: SyncPeerState] = [:]
+    /// Klucze „grupa:komputer”: trwające rundy, ostatnie rundy, prośby o rundę, decyzje „Pytaj…”.
+    @ObservationIgnored var groupSyncRunning: Set<String> = []
+    @ObservationIgnored var groupSyncLast: [String: Date] = [:]
+    @ObservationIgnored var groupSyncRequests: Set<String> = []
+    @ObservationIgnored var groupSyncSignatures: [String: String] = [:]
+    @ObservationIgnored var groupSyncDecisions: [String: (accept: Bool, until: Date)] = [:]
     /// Zmienia się przy zmianie kolejki (odświeża wiersze urządzeń).
     private(set) var queueVersion = 0
     private var queueHold: [String: Date] = [:]
@@ -320,6 +331,7 @@ final class FerryModel {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
         syncPeerIDs = defaults.stringArray(forKey: "syncPeerIDs") ?? []
+        syncGroupIDs = defaults.stringArray(forKey: "syncGroupIDs") ?? []
         syncFolderNames = defaults.dictionary(forKey: "syncFolderNames") as? [String: String] ?? [:]
         allowScreenView = defaults.bool(forKey: "allowScreenView")
         allowControl = defaults.bool(forKey: "allowControl")
@@ -775,7 +787,7 @@ final class FerryModel {
 
     // MARK: Wysyłanie
 
-    private func address(of device: DeviceItem) -> (PairedPeer, String, UInt16)? {
+    func address(of device: DeviceItem) -> (PairedPeer, String, UInt16)? {
         guard let peer = store.peer(device.id), let host = device.host else { return nil }
         return (peer, host, device.port ?? FerryNode.defaultPort)
     }
@@ -1087,7 +1099,14 @@ final class FerryModel {
     func syncFolderName(for peerID: String) -> String {
         if let name = syncFolderNames[peerID] { return name }
         let deviceName = store.peer(peerID)?.name ?? devices.first { $0.id == peerID }?.name ?? "Komputer"
-        var base = FileNames.sanitize(deviceName).replacingOccurrences(of: "/", with: " ").trimmingCharacters(in: .whitespaces)
+        return syncFolderName(key: peerID, base: deviceName)
+    }
+
+    /// Nazwa folderu w `~/Ferry Sync` dla klucza (komputer albo „group:<id>”), ustalona raz i niepowtarzalna.
+    func syncFolderName(key: String, base wanted: String) -> String {
+        if let name = syncFolderNames[key] { return name }
+        let peerID = key
+        var base = FileNames.sanitize(wanted).replacingOccurrences(of: "/", with: " ").trimmingCharacters(in: .whitespaces)
         if base.isEmpty || base.hasPrefix(".") { base = "Komputer" }
         var name = base
         var number = 2
@@ -1120,15 +1139,15 @@ final class FerryModel {
         }
     }
 
-    private func basePath(_ peerID: String) -> URL { supportDirectory.appending(path: "sync-\(peerID).json") }
+    func basePath(_ peerID: String) -> URL { supportDirectory.appending(path: "sync-\(peerID).json") }
 
-    private func loadBase(_ peerID: String) -> [String: String] {
+    func loadBase(_ peerID: String) -> [String: String] {
         guard let data = try? Data(contentsOf: basePath(peerID)),
               let base = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [:] }
         return base
     }
 
-    private func saveBase(_ base: [String: String], for peerID: String) {
+    func saveBase(_ base: [String: String], for peerID: String) {
         guard let data = try? JSONSerialization.data(withJSONObject: base, options: [.sortedKeys]) else { return }
         try? data.write(to: basePath(peerID), options: .atomic)
     }
@@ -1136,6 +1155,7 @@ final class FerryModel {
     /// Co 5 s, dla każdego komputera: zmiana w folderze → prowadzący synchronizuje, druga strona daje znać; prowadzący i tak co 30 s.
     private func syncTick() {
         for peerID in syncPeerIDs { syncTick(peerID) }
+        groupSyncTick()
     }
 
     private func syncTick(_ peerID: String) {
@@ -1471,6 +1491,14 @@ extension FerryModel: FerryNodeDelegate {
 
     func node(_ node: FerryNode, peer peerID: String, leftGroup group: String) {
         peerLeftGroup(peerID, group: group)
+    }
+
+    func node(_ node: FerryNode, groupSyncFolder group: String, for peer: PairedPeer) -> SyncFolder? {
+        groupSyncFolder(group, for: peer)
+    }
+
+    func node(_ node: FerryNode, groupSyncPokedBy peer: PairedPeer, group: String) {
+        groupSyncPoked(by: peer, group: group)
     }
 
     func node(_ node: FerryNode, didPair peer: PairedPeer) {
