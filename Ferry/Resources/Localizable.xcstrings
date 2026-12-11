@@ -1411,6 +1411,16 @@
         }
       }
     },
+    "Nie można zapisać pliku w folderze Pobrane/Ferry — sprawdź wolne miejsce i zgodę macOS: Ustawienia systemowe → Prywatność i ochrona → Pliki i foldery → Ferry → Pobrane.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot save the file in Downloads/Ferry — check free space and the macOS permission: System Settings → Privacy & Security → Files and Folders → Ferry → Downloads."
+          }
+        }
+      }
+    },
     "Nie pytaj więcej": {
       "localizations": {
         "en": {

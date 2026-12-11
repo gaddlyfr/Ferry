@@ -99,6 +99,11 @@ final class FerryNode: @unchecked Sendable {
         }
     }
 
+    /// Odbiór nie mógł zapisać pliku na tym Macu (to nie sieć): zgoda macOS na folder Pobrane albo brak miejsca.
+    static var localWriteFailure: String {
+        String(localized: "Nie można zapisać pliku w folderze Pobrane/Ferry — sprawdź wolne miejsce i zgodę macOS: Ustawienia systemowe → Prywatność i ochrona → Pliki i foldery → Ferry → Pobrane.")
+    }
+
     /// Ile czekamy na „Akceptuj” przy przychodzących plikach — nadawca bez `wait` czeka na odpowiedź 30 s (Windows 1.4).
     static let approvalTimeout: TimeInterval = 25
     /// Z nadawcą, który zna `wait` (PROTOCOL 8.4): do 2 minut, z `wait` co `waitInterval`.
@@ -436,6 +441,10 @@ final class FerryNode: @unchecked Sendable {
                             offset = try receiver.begin(name: name, size: size, key: json["key"] as? String)
                         } catch let FileReceiver.Failure.code(code) {
                             try await channel.send(["t": "error", "code": code])
+                            // Na tym Macu też widać przyczynę (zapis do Pobranych to nie problem sieci).
+                            if code == "io", drag == nil {
+                                await report(receiver.transferID, peer, .incoming, .failed(Self.localWriteFailure))
+                            }
                             throw FerryError.remote(code: code, message: nil)
                         }
                         try await channel.send(["t": "offset", "bytes": offset])
@@ -450,7 +459,7 @@ final class FerryNode: @unchecked Sendable {
                         if drag == nil { await report(receiver.transferID, peer, .incoming, .progress(bytes: receiver.totalBytes)) }
                     } catch let FileReceiver.Failure.code(code) {
                         try await channel.send(["t": "error", "code": code])
-                        await report(receiver.transferID, peer, .incoming, .failed(FerryError.describe(code)))
+                        await report(receiver.transferID, peer, .incoming, .failed(code == "io" ? Self.localWriteFailure : FerryError.describe(code)))
                     }
                 case "bye":
                     if let drag, let receiver, !receiver.saved.isEmpty {

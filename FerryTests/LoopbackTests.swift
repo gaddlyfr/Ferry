@@ -313,6 +313,26 @@ final class LoopbackTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalWriteFailureIsExplainedOnReceiver() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        // Folder Pobrane/Ferry nie do zapisu (w jego miejscu plik) — jak brak zgody macOS na Pobrane.
+        try FileManager.default.createDirectory(at: b.downloads.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: b.downloads)
+        try Data("x".utf8).write(to: b.downloads)
+        let file = root.appending(path: "do-zapisu.txt")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file)
+        do {
+            try await a.sendFiles([file], to: peerB, host: "127.0.0.1", port: b.port)
+            XCTFail("Zapis po stronie B niemożliwy")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "io", message: nil), "Nadawca: drugi komputer nie mógł zapisać (to nie sieć)")
+        }
+        try await waitUntil { self.delegateB.failures.contains(FerryNode.localWriteFailure) }
+    }
+
+    @MainActor
     func testForgottenDeviceReportsUnknown() async throws {
         let peerB = try await pairAB()
         try await waitUntil { self.b.store.peer("aaaa") != nil }
