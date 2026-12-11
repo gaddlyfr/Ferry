@@ -326,9 +326,9 @@ final class GraphScene: NSObject {
         // Poświata jak od słońca: świecące kulki (emisja > 1) rozmywają się w blask, napisy i linie nie.
         camera.camera?.wantsHDR = true
         camera.camera?.wantsExposureAdaptation = false
-        camera.camera?.bloomThreshold = 0.85
-        camera.camera?.bloomIntensity = 2.0
-        camera.camera?.bloomBlurRadius = 12
+        camera.camera?.bloomThreshold = 1.0
+        camera.camera?.bloomIntensity = 0.8
+        camera.camera?.bloomBlurRadius = 8
         camera.position = SCNVector3(0, 0, 230)
         let light = SCNNode()
         light.light = SCNLight()
@@ -398,15 +398,15 @@ final class GraphScene: NSObject {
         if case let .device(_, online, _) = item.kind, !online { alpha = 0.35 }
         let hex = GraphPalette.hex(for: item, in: graph)
         let glow: CGFloat = switch item.kind {
-        case .me: 2.4
-        case .device: alpha < 1 ? 0.5 : 1.7
-        case .folder: 1.5
-        default: 1.35
+        case .me: 1.6
+        case .device: alpha < 1 ? 0.5 : 1.25
+        case .folder: 1.15
+        default: 1.05
         }
         node.geometry = sphere(radius: radius(item), hex: hex, alpha: alpha, glow: glow)
         node.childNodes.forEach { $0.removeFromParentNode() }
         // Korona w kolorze kulki (miękka tarcza zawsze zwrócona do kamery) — świeci jak słońce.
-        let corona: CGFloat = item.kind == .me ? 4.0 : item.isFile ? 3.0 : 3.2
+        let corona: CGFloat = item.kind == .me ? 3.0 : item.isFile ? 2.2 : 2.4
         node.addChildNode(halo(hex: hex, radius: radius(item) * corona, alpha: alpha))
         switch item.kind {
         case .me, .device, .folder(top: true):
@@ -417,7 +417,7 @@ final class GraphScene: NSObject {
     }
 
     /// Geometrie współdzielone (ten sam rozmiar i kolor = jedna kula) — setki plików bez setek materiałów.
-    private func sphere(radius: CGFloat, hex: Int, alpha: CGFloat, glow: CGFloat = 1.35) -> SCNSphere {
+    private func sphere(radius: CGFloat, hex: Int, alpha: CGFloat, glow: CGFloat = 1.05) -> SCNSphere {
         let key = "\(Int(radius * 20))-\(hex)-\(Int(alpha * 100))-\(Int(glow * 10))"
         if let cached = spheres[key] { return cached }
         let sphere = SCNSphere(radius: radius)
@@ -448,7 +448,7 @@ final class GraphScene: NSObject {
             let color = NSColor(hex: hex)
             // Promień gradientu = promień tarczy, więc na brzegu jest już całkiem przezroczysto (bez widocznej krawędzi).
             let center = NSPoint(x: size / 2, y: size / 2)
-            NSGradient(colors: [color.withAlphaComponent(0.6), color.withAlphaComponent(0.22), color.withAlphaComponent(0.06), color.withAlphaComponent(0)],
+            NSGradient(colors: [color.withAlphaComponent(0.32), color.withAlphaComponent(0.1), color.withAlphaComponent(0.02), color.withAlphaComponent(0)],
                        atLocations: [0, 0.22, 0.55, 1], colorSpace: .sRGB)?
                 .draw(fromCenter: center, radius: 0, toCenter: center, radius: CGFloat(size) / 2, options: [])
             image.unlockFocus()
@@ -555,7 +555,7 @@ final class GraphScene: NSObject {
             }
         }
         while packets.count < wanted.count {
-            let packet = SCNNode(geometry: sphere(radius: 1.1, hex: GraphPalette.packet, alpha: 1, glow: 2.6))
+            let packet = SCNNode(geometry: sphere(radius: 1.1, hex: GraphPalette.packet, alpha: 1, glow: 1.8))
             packet.categoryBitMask = 2
             world.addChildNode(packet)
             packets.append(packet)
