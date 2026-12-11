@@ -496,7 +496,17 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             var address = candidates[i];
             try
             {
-                var session = await ConnectSessionAsync(peer, address.Host, address.Port, TimeSpan.FromSeconds(i == 0 ? 5 : 3));
+                Session session;
+                try
+                {
+                    session = await ConnectSessionAsync(peer, address.Host, address.Port, TimeSpan.FromSeconds(i == 0 ? 5 : 3));
+                }
+                catch (FerryException e) when (i == 0 && e.Error == FerryError.UnknownDevice)
+                {
+                    // Tuż po sparowaniu druga strona mogła jeszcze nie zapisać klucza — jedno ponowienie po chwili.
+                    await Task.Delay(300);
+                    session = await ConnectSessionAsync(peer, address.Host, address.Port, TimeSpan.FromSeconds(5));
+                }
                 Addresses.Note(peer.Id, address.Host, address.Port, PeerAddresses.Source.Success);
                 return session;
             }
