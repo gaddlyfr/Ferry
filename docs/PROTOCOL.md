@@ -276,8 +276,10 @@ Limity czasu: uzgadnianie 15 s.
 ### 9.3 Pozostali członkowie
 
 Po dołączeniu nowy członek ogłasza grupę. Członek, który słyszy rozgłoszenie z tą samą grupą od komputera, z którym nie jest
-sparowany, sam wykonuje 9.2 z zapisanym PIN-em — **tylko strona o mniejszym `id`** (porównanie napisów), najwyżej raz na minutę
+sparowany **albo nie ma jeszcze potwierdzonej tej grupy** (np. sparowany wcześniej kodem), sam wykonuje 9.2 z zapisanym PIN-em — **tylko strona o mniejszym `id`** (porównanie napisów), najwyżej raz na minutę
 i najwyżej 3 nieudane próby z tym komputerem (do ponownego uruchomienia). Tak cała grupa paruje się każdy z każdym.
+Członkiem grupy (dostęp z 9.7 i 9.8) jest tylko komputer, który przeszedł 9.2 — samo rozgłoszenie grupy niczego nie daje,
+bo da się je podrobić.
 
 ### 9.4 Limit błędnych PIN-ów
 
@@ -290,3 +292,23 @@ nie ma automatycznych dołączeń, dopóki użytkownik nie kliknie „Odblokuj�
 Wychodzący wysyła sparowanym członkom w sieci `{"t":"group-leave","group":"<id>"}` (odpowiedź `ok`) i przestaje ogłaszać grupę.
 Obie strony usuwają grupę przy tym komputerze; komputer sparowany **tylko** przez grupy (nie kodem), bez innych wspólnych grup,
 jest zapominany.
+
+### 9.6 Przesyłka w grupie (pole `group` w `files`)
+
+Wysyłka „do grupy” to zwykłe `files` do każdego członka w sieci, z dodatkowym `"group":"<id>"` (tylko przy funkcji `group`).
+Odbiorca, który należy do tej grupy, oznacza przesyłkę w historii; pole niczego więcej nie zmienia (starsze wersje je pomijają).
+
+### 9.7 Wspólny folder grupy (pole `group` w wiadomościach `sync-*`)
+
+Folder `Ferry Sync/<nazwa grupy>` u każdego członka, który go włączy. Synchronizacja parami jak w 6.3 (prowadzi mniejsze `id`,
+osobna baza dla każdej pary), ale każda wiadomość `sync-list` / `sync-get` / `sync-put` / `sync-delete` / `sync-poke` ma pole
+`"group":"<id>"` — wtedy odpowiadający używa folderu grupy zamiast folderu tego komputera. Odpowiada `disabled`, gdy folderu
+grupy nie włączył albo pytający nie jest członkiem (9.3). Zmiana u jednego członka dochodzi do pozostałych przez kolejne pary.
+
+### 9.8 Ekran w grupie (`group-stream`)
+
+- Nadawanie: `{"t":"group-stream","group":"<id>","on":true|false}` → `ok`. Nadający wysyła je członkom w sieci (także tym,
+  którzy pojawią się później) i pozwala im oglądać swój ekran (6.4) bez ogólnej zgody w ustawieniach, do wyłączenia.
+  Odbiorca pokazuje „X nadaje ekran — Oglądaj” tylko, gdy X jest członkiem tej grupy.
+- „Pozwól członkom oglądać i sterować” (ustawienie po stronie sterowanego) — członkowie grupy mogą oglądać i sterować (6.4).
+- Zgody systemu (nagrywanie ekranu, dostępność) i powiadomienia „X ogląda / steruje” obowiązują jak zawsze.
