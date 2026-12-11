@@ -207,3 +207,15 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Same pliki idą osobną rozmową jak w rozdziale 4, z polem `"drag": "<id>"` w `files`. Serwer zapisuje je w folderze tymczasowym tej paczki (nie w Pobranych) i nie pokazuje ich jako zwykłego odbioru.
 - Gdy pliki dotrą, a przycisk jest nadal wciśnięty, serwer zaczyna u siebie systemowe przeciąganie tych plików — puszczenie przycisku (`input` `button` `down:false`) upuszcza je tam, gdzie wskazuje kursor (np. w folderze). Jeśli przycisk puszczono wcześniej — pliki trafiają do zwykłego folderu odbioru.
 - Bez `kvm-drag` po którejś stronie klient wysyła pliki zwyczajnie (do Pobranych).
+
+## 8. Zgody użytkownika i wiele folderów (Mac 1.6, bez nowych wiadomości)
+
+### 8.1 „Pytaj przed przyjęciem plików”
+Odbiorca może wstrzymać odpowiedź na `files`, aż użytkownik kliknie Akceptuj — **najwyżej 25 s** (nadawca czeka na `ok` 30 s). Odmowa albo brak decyzji: `{"t":"error","code":"declined"}`; nadawca pokazuje „Drugi komputer nie przyjął plików”. Pliki przeciągane przez krawędź (`files` z polem `drag`, 7.5) nie wymagają zgody.
+
+### 8.2 „Pytaj przed zmianą plików w Ferry Sync”
+- **Strona nieprowadząca**: przed nadpisaniem istniejącego pliku (`sync-put`) albo usunięciem (`sync-delete`) może czekać na decyzję **najwyżej 55 s** (prowadzący czeka 60 s). Odmowa: dane pliku są odczytywane i odrzucane, odpowiedź to zwykłe `ok` — plik zostaje. W następnej rundzie odrzucona zmiana daje konflikt (obie wersje), a odrzucone usunięcie przywraca plik u prowadzącego. Jedna decyzja obowiązuje dla całej rundy (2 min).
+- **Strona prowadząca**: gdy plan nadpisuje albo usuwa jej pliki, kończy rundę (`bye`) przed zmianami, pyta użytkownika bez otwartego połączenia, a potem robi nową rundę z decyzją. Odmowa = zamiast pobrać/usunąć — wysyła swoją wersję (`sync-put`).
+
+### 8.3 Wiele folderów synchronizowanych
+Każda para komputerów synchronizuje osobny folder; protokół się nie zmienia — każda strona sama wybiera folder dla danego `id`. Mac: `~/Ferry Sync/<nazwa komputera>` (nazwa ustalona raz), osobna baza `sync-<id>.json`. Windows (1.4) ma jeden folder dla jednego komputera — zgodne.
