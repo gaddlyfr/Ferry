@@ -214,7 +214,7 @@ final class UpdateChecker {
         guard let release = latest, let zip = release.downloadURL, installState.isIdleOrFailed else { return }
         installState = .downloading
         do {
-            let target = Bundle.main.bundleURL
+            let target = UpdateInstaller.installTarget(for: Bundle.main.bundleURL)
             let installed = try await UpdateInstaller.install(
                 from: zip,
                 expectedVersion: release.version,

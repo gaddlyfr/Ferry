@@ -1,0 +1,29 @@
+import XCTest
+@testable import Ferry
+
+/// Aktualizacja: gdzie instalować i podmiana pakietu.
+final class UpdateInstallerTests: XCTestCase {
+    func testTargetOutsideTranslocation() {
+        let normal = URL(fileURLWithPath: "/Applications/Ferry.app")
+        XCTAssertEqual(UpdateInstaller.installTarget(for: normal), normal)
+        // Uruchomiona prosto z Pobranych: macOS daje kopię tylko do odczytu — instalujemy do Aplikacji.
+        let translocated = URL(fileURLWithPath: "/private/var/folders/xy/T/AppTranslocation/1234-ABCD/d/Ferry.app")
+        let target = UpdateInstaller.installTarget(for: translocated)
+        XCTAssertEqual(target.lastPathComponent, "Ferry.app")
+        XCTAssertTrue(target.path == "/Applications/Ferry.app" || target.path.hasSuffix("/Applications/Ferry.app"))
+        XCTAssertFalse(target.path.contains("AppTranslocation"))
+    }
+
+    func testReplaceKeepsNewAndRemovesOld() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ferry-update-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appending(path: "App.app"), fresh = root.appending(path: "new/App.app")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: fresh, withIntermediateDirectories: true)
+        try Data("stara".utf8).write(to: target.appending(path: "v"))
+        try Data("nowa".utf8).write(to: fresh.appending(path: "v"))
+        _ = try UpdateInstaller.replace(target: target, with: fresh, moveOldToTrash: false)
+        XCTAssertEqual(try String(contentsOf: target.appending(path: "v"), encoding: .utf8), "nowa")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "App.app.old").path), "Bez Kosza: stara obok")
+    }
+}

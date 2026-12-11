@@ -106,22 +106,40 @@ enum UpdateInstaller {
         return app
     }
 
-    /// Stara wersja trafia do Kosza (można ją przywrócić), nowa na jej miejsce.
+    /// Gdzie zainstalować nową wersję. Aplikacja uruchomiona prosto z Pobranych (macOS uruchamia ją wtedy z kopii
+    /// tylko do odczytu — „App Translocation”) albo z obrazu dysku nie może się podmienić w miejscu — wtedy /Applications
+    /// (albo ~/Applications, gdy /Applications nie jest zapisywalny).
+    static func installTarget(for bundle: URL, fileManager: FileManager = .default) -> URL {
+        let readOnly = (try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false
+        guard readOnly || bundle.path.contains("/AppTranslocation/") else { return bundle }
+        var directory = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        if !fileManager.isWritableFile(atPath: directory.path) {
+            directory = fileManager.homeDirectoryForCurrentUser.appending(path: "Applications", directoryHint: .isDirectory)
+            try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        return directory.appending(path: bundle.lastPathComponent)
+    }
+
+    /// Stara wersja trafia do Kosza (można ją przywrócić), nowa na jej miejsce. Wolumin bez Kosza (dysk zewnętrzny,
+    /// udział sieciowy) — stara wersja odkładana obok i usuwana po udanej podmianie.
     static func replace(target: URL, with app: URL, moveOldToTrash: Bool = true) throws -> URL {
         let fm = FileManager.default
         var trashed: NSURL?
+        var asideToRemove: URL?
         do {
             if fm.fileExists(atPath: target.path) {
-                if moveOldToTrash {
-                    try fm.trashItem(at: target, resultingItemURL: &trashed)
+                if moveOldToTrash, (try? fm.trashItem(at: target, resultingItemURL: &trashed)) != nil {
+                    // w Koszu
                 } else {
                     let aside = target.deletingLastPathComponent().appending(path: target.lastPathComponent + ".old")
                     try? fm.removeItem(at: aside)
                     try fm.moveItem(at: target, to: aside)
                     trashed = aside as NSURL
+                    if moveOldToTrash { asideToRemove = aside }
                 }
             }
             try fm.moveItem(at: app, to: target)
+            if let asideToRemove { try? fm.removeItem(at: asideToRemove) }
             return target
         } catch {
             // Coś poszło nie tak — przywracamy starą wersję.
