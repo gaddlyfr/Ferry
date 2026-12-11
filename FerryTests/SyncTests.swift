@@ -121,6 +121,57 @@ final class SyncTests: XCTestCase {
     }
 
     @MainActor
+    func testApprovalBothSides() async throws {
+        let peerB = try await makeNodes()
+        try write("Mac", "wspolny.txt", in: folderA)
+        var (base, _) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: [:])
+
+        // Prowadzący (Mac): zmiana z PC nadpisałaby mój plik — najpierw pytanie bez połączenia.
+        try write("PC zmienił", "wspolny.txt", in: folderB)
+        do {
+            _ = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base, approval: { _ in nil })
+            XCTFail("Potrzebna decyzja")
+        } catch let needs as FerryNode.SyncNeedsApproval {
+            XCTAssertEqual(needs.actions, [.pull("wspolny.txt")])
+        }
+        XCTAssertEqual(read("wspolny.txt", in: folderA), "Mac", "Nic nie zmienione przed decyzją")
+        // Odmowa: moja wersja zostaje i idzie na PC.
+        (base, _) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base, approval: { _ in false })
+        XCTAssertEqual(read("wspolny.txt", in: folderA), "Mac")
+        XCTAssertEqual(read("wspolny.txt", in: folderB), "Mac")
+        // Zgoda: zmiana z PC przychodzi.
+        try write("PC drugi raz", "wspolny.txt", in: folderB)
+        (base, _) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base, approval: { _ in true })
+        XCTAssertEqual(read("wspolny.txt", in: folderA), "PC drugi raz")
+
+        // Strona nieprowadząca (PC) odmawia: jej plik nie jest nadpisany ani usunięty.
+        delegateB.approveSync = false
+        try write("Mac zmienił", "wspolny.txt", in: folderA)
+        (base, _) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base)
+        XCTAssertEqual(read("wspolny.txt", in: folderB), "PC drugi raz")
+        try write("do usunięcia", "drugi.txt", in: folderA)
+        delegateB.approveSync = nil
+        (base, _) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base)
+        delegateB.approveSync = false
+        folderA.delete("drugi.txt")
+        (base, _) = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base)
+        XCTAssertEqual(read("drugi.txt", in: folderB), "do usunięcia", "Usunięcie odrzucone")
+        // Następna runda (już bez odmowy): odrzucone usunięcie wraca na Maca, odrzucona zmiana daje konflikt z obiema wersjami.
+        delegateB.approveSync = nil
+        _ = try await a.syncRound(with: peerB, host: "127.0.0.1", port: b.port, folder: folderA, base: base)
+        XCTAssertEqual(read("drugi.txt", in: folderA), "do usunięcia")
+        XCTAssertEqual(Set(folderA.scan().keys), Set(folderB.scan().keys))
+    }
+
+    func testRiskyAndKeepLocal() {
+        let actions: [SyncAction] = [.pull("nowy.txt"), .pull("moj.txt"), .deleteLocal("stary.txt"), .push("a.txt"), .deleteRemote("b.txt")]
+        let local: Set<String> = ["moj.txt", "stary.txt", "a.txt"]
+        XCTAssertEqual(SyncPlanner.risky(actions, local: local), [.pull("moj.txt"), .deleteLocal("stary.txt")])
+        XCTAssertEqual(SyncPlanner.keepLocal(actions, local: local),
+                       [.pull("nowy.txt"), .push("moj.txt"), .push("stary.txt"), .push("a.txt"), .deleteRemote("b.txt")])
+    }
+
+    @MainActor
     func testDisabledOnOtherSide() async throws {
         let peerB = try await makeNodes()
         delegateB.syncFolder = nil

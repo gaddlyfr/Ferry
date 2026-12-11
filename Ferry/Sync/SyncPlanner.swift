@@ -61,6 +61,28 @@ enum SyncPlanner {
         return actions
     }
 
+    /// Zmiany, które nadpisują albo usuwają plik po tej stronie („Pytaj przed zmianą plików w Ferry Sync”).
+    static func risky(_ actions: [SyncAction], local: Set<String>) -> [SyncAction] {
+        actions.filter {
+            switch $0 {
+            case let .pull(path): local.contains(path)
+            case .deleteLocal: true
+            default: false
+            }
+        }
+    }
+
+    /// Odmowa: mój plik zostaje i idzie na drugą stronę (zamiast nadpisania / usunięcia u mnie).
+    static func keepLocal(_ actions: [SyncAction], local: Set<String>) -> [SyncAction] {
+        actions.map {
+            switch $0 {
+            case let .pull(path) where local.contains(path): .push(path)
+            case let .deleteLocal(path): .push(path)
+            default: $0
+            }
+        }
+    }
+
     /// Nowa baza: ścieżki, które po synchronizacji są takie same po obu stronach.
     static func base(local: [String: String], remote: [String: String]) -> [String: String] {
         local.filter { remote[$0.key] == $0.value }

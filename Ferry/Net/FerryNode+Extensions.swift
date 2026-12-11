@@ -42,6 +42,14 @@ extension FerryNode {
                 throw FerryError.protocolViolation("sync-put")
             }
             let mtime = (json["mtime"] as? NSNumber)?.doubleValue
+            if let url = folder.url(for: path), FileManager.default.fileExists(atPath: url.path),
+               await !approveSyncChange(path, deletion: false, peer: peer, channel: channel) {
+                // Odmowa: plik nie jest zapisywany, „ok” dla prowadzącego — w następnej rundzie wyjdzie konflikt
+                // i obie wersje zostaną (moja nie ginie).
+                try await drainFile(on: channel)
+                try await channel.send(["t": "ok"])
+                return true
+            }
             do {
                 try await receiveSyncFile(path: path, size: size, mtime: mtime, into: folder, on: channel)
                 try await channel.send(["t": "ok"])
@@ -50,7 +58,8 @@ extension FerryNode {
             }
         case "sync-delete":
             guard let path = json["path"] as? String else { throw FerryError.protocolViolation("sync-delete") }
-            folder.delete(path)
+            // Odmowa: plik zostaje — w następnej rundzie wróci na drugą stronę.
+            if await approveSyncChange(path, deletion: true, peer: peer, channel: channel) { folder.delete(path) }
             try await channel.send(["t": "ok"])
         case "sync-poke":
             try await channel.send(["t": "ok"])
@@ -136,9 +145,21 @@ extension FerryNode {
         }
     }
 
+    private func approveSyncChange(_ path: String, deletion: Bool, peer: PairedPeer, channel: SecureChannel) async -> Bool {
+        channel.channel.setTimeout(55) // prowadzący czeka na „ok” 60 s
+        let delegate = await MainActor.run { self.delegate }
+        return await delegate?.node(self, approveSyncChange: path, deletion: deletion, from: peer) ?? true
+    }
+
+    /// Runda wymaga decyzji użytkownika (zmiany nadpisujące albo usuwające jego pliki) — pytamy bez otwartego połączenia.
+    struct SyncNeedsApproval: Error {
+        let actions: [SyncAction]
+    }
+
     /// Prowadzący: jedna runda synchronizacji z `peer`. Zwraca nową bazę i raport.
-    func syncRound(with peer: PairedPeer, host: String, port: UInt16, folder: SyncFolder,
-                   base: [String: String]) async throws -> (base: [String: String], report: SyncReport) {
+    /// `approval`: nil = bez pytania; true/false = decyzja użytkownika; brak decyzji (closure zwraca nil) → `SyncNeedsApproval`.
+    func syncRound(with peer: PairedPeer, host: String, port: UInt16, folder: SyncFolder, base: [String: String],
+                   approval: (@Sendable ([SyncAction]) async -> Bool?)? = nil) async throws -> (base: [String: String], report: SyncReport) {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
         let channel = session.channel
@@ -147,7 +168,16 @@ extension FerryNode {
         try await channel.send(["t": "sync-list"])
         let remote = try await receiveList(on: channel)
         let local = folder.scan()
-        let actions = SyncPlanner.plan(local: local.mapValues(\.sha256), remote: remote.mapValues(\.sha256), base: base)
+        var actions = SyncPlanner.plan(local: local.mapValues(\.sha256), remote: remote.mapValues(\.sha256), base: base)
+        let localPaths = Set(local.keys)
+        let risky = SyncPlanner.risky(actions, local: localPaths)
+        if let approval, !risky.isEmpty {
+            guard let accepted = await approval(risky) else {
+                try? await channel.send(["t": "bye"])
+                throw SyncNeedsApproval(actions: risky)
+            }
+            if !accepted { actions = SyncPlanner.keepLocal(actions, local: localPaths) }
+        }
         var report = SyncReport()
         for action in actions {
             channel.channel.setTimeout(60)

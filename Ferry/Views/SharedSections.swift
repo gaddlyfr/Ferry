@@ -98,6 +98,10 @@ struct SyncSettings: View {
             Spacer()
             Button("Otwórz") { model.openSyncFolder() }
         }
+        Toggle("Pytaj, zanim drugi komputer zmieni albo usunie moje pliki (Akceptuj / Odrzuć)", isOn: $model.confirmSyncChanges)
+            .toggleStyle(.switch)
+        Text("Odrzucona zmiana nie ginie: Twoja wersja zostaje, a przy jednoczesnych zmianach zostają obie (kopia „konflikt”).")
+            .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
         Text("Zawartość folderu Ferry Sync jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Na drugim komputerze wybierz ten komputer.")
             .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
     }

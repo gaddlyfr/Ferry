@@ -878,14 +878,23 @@ final class FerryModel {
         lastSyncRound = Date()
         let base = loadBase()
         let folder = syncFolder
+        var approval: (@Sendable ([SyncAction]) async -> Bool?)?
+        if confirmSyncChanges {
+            approval = { [weak self] _ in
+                guard let self else { return nil }
+                return await self.syncDecision(for: peerID)
+            }
+        }
         Task {
             defer { syncing = false }
             do {
-                let result = try await node.syncRound(with: peer, host: host, port: port, folder: folder, base: base)
+                let result = try await node.syncRound(with: peer, host: host, port: port, folder: folder, base: base, approval: approval)
                 saveBase(result.base)
                 lastSync = result.report
                 syncState = nil
                 syncSignature = folder.signature()
+            } catch let needs as FerryNode.SyncNeedsApproval {
+                askSyncApproval(peerID: peerID, name: device.name, actions: needs.actions)
             } catch FerryError.remote(code: "disabled", _) {
                 syncState = String(localized: "Na drugim komputerze wybierz ten komputer do synchronizacji.")
             } catch FerryError.remote(code: "unsupported", _) {
@@ -893,6 +902,32 @@ final class FerryModel {
             } catch {
                 syncState = error.localizedDescription
             }
+        }
+    }
+
+    /// Decyzja użytkownika dla zmian od tego komputera, jeśli jeszcze obowiązuje (nil = trzeba zapytać).
+    func syncDecision(for peerID: String) -> Bool? {
+        guard let decision = syncDecisions[peerID], decision.until > Date() else { return nil }
+        return decision.accept
+    }
+
+    private var askingSync: Set<String> = []
+
+    /// Prowadzący znalazł zmiany nadpisujące/usuwające moje pliki: pytanie (2 min), potem runda z decyzją.
+    private func askSyncApproval(peerID: String, name: String, actions: [SyncAction]) {
+        guard askingSync.insert(peerID).inserted else { return }
+        let names = actions.prefix(3).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ")
+        let more = actions.count > 3 ? String(localized: " i \(actions.count - 3) innych") : ""
+        let deletions = actions.count { if case .deleteLocal = $0 { true } else { false } }
+        let detail = deletions > 0 ? String(localized: "Zmiana lub usunięcie: \(names)\(more)") : String(localized: "Zmiana: \(names)\(more)")
+        syncState = String(localized: "Czekam na Twoją decyzję…")
+        Task {
+            let accept = await requestApproval(title: String(localized: "\(name) chce zmienić pliki w Ferry Sync"), detail: detail, timeout: 120)
+            askingSync.remove(peerID)
+            syncDecisions[peerID] = (accept, Date().addingTimeInterval(120))
+            syncState = nil
+            syncRequested = true
+            syncNow()
         }
     }
 

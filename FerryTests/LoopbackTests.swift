@@ -10,6 +10,8 @@ final class TestDelegate: FerryNodeDelegate {
     /// Odpowiedź na „Pytaj przed przyjęciem plików” (nil = nie pytaj).
     var approveFiles: Bool?
     var approvalRequests = 0
+    /// Odpowiedź na „Pytaj przed zmianą plików w Ferry Sync” (nil = nie pytaj).
+    var approveSync: Bool?
     var codes: [String] = []
     var clips: [String] = []
     var paired: [PairedPeer] = []
@@ -22,6 +24,10 @@ final class TestDelegate: FerryNodeDelegate {
     }
 
     func node(_ node: FerryNode, pairingEndedWith peerID: String) {}
+
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool {
+        approveSync ?? true
+    }
 
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool {
         guard let approveFiles else { return true }
