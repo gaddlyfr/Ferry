@@ -1,0 +1,18 @@
+{
+  "clientKey" : "04aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "clientMac" : "62dd5da700064f1641f14efdb7298945e882fb360ae4a4e158f2402a99279965",
+  "clientSecret" : "1111111111111111111111111111111111111111111111111111111111111111",
+  "clientY" : "208daeb2f4a1a1f494d1dc0c461711b6ad1faf148acd7695d6dded1f99bf9bcb",
+  "description" : "PROTOCOL 9 — dołączanie do grupy PIN-em. clientKey\/serverKey to tylko bajty do zapisu rozmowy (nie muszą być punktami).",
+  "generatorCompressed" : "028aafdafb4370a42bf04113b3a252d216d511d3e730d49e980afd804fc8511db3",
+  "group" : "8c0f6a52-0000-4000-8000-000000000001",
+  "isk" : "39e63dec8f399f9777a91027ef5392007e46ea9bf76687b9085d25ca773f9314",
+  "pairKey" : "1988342dba91fc1732e06308c3a0209e32076721f3c20dc8f9ce8ef4da68b3a9",
+  "pin" : "246810",
+  "serverKey" : "04bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "serverMac" : "c3dfd45d6c8a6f2c35a1fcc88d3b58b8a56147d8e68fd1a5021a91275d045fb0",
+  "serverSecret" : "2222222222222222222222222222222222222222222222222222222222222222",
+  "serverY" : "4f28c5fb1bcd68a6bc34e7d72788777f57864c3d508c54594629e9585ba08957",
+  "shared" : "bdb1f8645b770712bbceaa85deb6265ffaea934815ca591d7e05859821062382",
+  "sid" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+}

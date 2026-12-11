@@ -236,3 +236,57 @@ Gdy obie strony mają funkcję `pause`, rozłączający od razu wysyła `{"t":"p
 - **Ponowienie tylko przy nieudanym nawiązaniu połączenia** (TCP albo uzgadnianie) — nic nie zostało jeszcze wysłane, więc bez ryzyka duplikatów. Każdy adres jest potwierdzany uzgadnianiem z kluczem parowania (`hello`/`auth`); obce Ferry pod starym adresem odpowiada `unknown-device` albo nie przechodzi uwierzytelnienia i jest pomijane. Błąd `unknown-device` tylko wtedy, gdy żaden adres nie zadziałał, a któryś odpowiedział tym kodem (sprawa parowania, nie sieci). Tuż po sparowaniu `unknown-device` od pierwszego adresu — jedno ponowienie po 300 ms.
 - **Stan „w sieci, ale nie można się połączyć”**: widać rozgłoszenia, a ostatnia próba nie powiodła się pod żadnym adresem (wygasa po 60 s albo przy udanym połączeniu); z poradą zależną od przyczyny: odmowa (Ferry zamknięty / zapora), brak odpowiedzi (izolacja klientów Wi-Fi, zapora, inna sieć), brak trasy (inna podsieć, VPN), zablokowana Sieć lokalna (macOS).
 - **Nasłuch**: obserwowany stale; po przejściu w błąd (zmiana sieci, uśpienie) albo awarii gniazda uruchamiany ponownie na tym samym porcie (jest w rozgłoszeniach); sprawdzany co kilka sekund, po wybudzeniu i (Windows) zmianie adresu sieci. Pojedynczy błąd `accept` (np. `ConnectionReset` na Windows) nie kończy nasłuchu.
+
+## 9. Grupy połączeń (funkcja `group`, Mac 1.8)
+
+Grupa = nazwa + PIN (4–8 cyfr ASCII). Kto zna PIN, dołącza do grupy i paruje się z każdym jej członkiem **bez porównywania kodów**.
+PIN nigdy nie idzie przez sieć; sprawdza go uzgodnienie klucza z hasłem (CPace na P-256), więc z podsłuchanej ani podstawionej
+rozmowy nie da się zgadywać PIN-u „na sucho” — każda rozmowa sprawdza najwyżej jeden PIN. Wektor: `testvectors/group.json`.
+
+### 9.1 Rozgłoszenie
+
+Członek grupy dodaje do rozgłoszenia (rozdział 1) pole `groups` (bez PIN-u; brak pola = żadnej grupy):
+
+```json
+{"ferry":1,"id":"…","name":"…","platform":"mac","port":47800,"groups":[{"id":"<uuid małymi literami>","name":"Biuro"}]}
+```
+
+Najwyżej 8 grup, nazwa ≤ 40 znaków; całe rozgłoszenie ≤ 1200 bajtów (nadmiarowe grupy pomijane).
+
+### 9.2 Dołączenie (`mode: "group"`)
+
+1. Klient wysyła `hello` z `"mode":"group"` i `"group":"<id>"`. Serwer zamiast `hello` może odpowiedzieć błędem:
+   `no-group` (nie należy do tej grupy), `group-locked` (zablokowana, 9.4), `busy` (za dużo dołączeń naraz).
+2. Klucze sesji jak przy parowaniu (`ikm = ecdh`, rozdz. 3.2); kodu nie pokazuje się. Dalej wszystko szyfrowane.
+3. `sid = nonceKlienta || nonceSerwera`. Punkt bazowy `G`: dla `ctr` = 0, 1, … 255 pierwszy poprawny punkt krzywej o postaci
+   skompresowanej `02 || SHA-256("ferry/1 group-gen" || sid || u8(len id) || id || u8(len PIN) || PIN || u8(ctr))` (id i PIN w UTF-8).
+4. Każda strona losuje skalar `s` i liczy `y = x(s·G)` (32 bajty, sama współrzędna X). Klient wysyła `{"t":"group-y","y":"<base64>"}`,
+   serwer odpowiada tym samym.
+5. `Z = x(s · P)`, gdzie `P` = punkt o współrzędnej X równej `y` drugiej strony (`02 || y`; znak bez znaczenia, bo x(−P) = x(P)).
+   Nie ma takiego punktu → błąd protokołu.
+6. `T = SHA-256(keyKlienta || keySerwera || yKlienta || ySerwera)` (`key` — 65 bajtów z `hello`);
+   `isk = HKDF-SHA256(Z, salt = sid || T, info = "ferry/1 group isk", 32 bajty)`.
+7. Klient: `{"t":"group-ok","mac":"<base64 HMAC-SHA256(isk, "client")>"}`. Serwer sprawdza; zły → `{"t":"error","code":"pin"}`.
+   Dobry → `{"t":"group-ok","mac":"<base64 HMAC-SHA256(isk, "server")>","name":"<nazwa grupy>"}`; klient sprawdza.
+8. Obie strony zapisują drugą jako sparowaną z kluczem `K = HKDF-SHA256(isk, salt = sid, info = "ferry/1 group pair", 32 bajty)`
+   (zastępuje wcześniejszy klucz, jeśli były już sparowane). Klient kończy `bye`. Dalej zwykłe połączenia `paired` (3.5).
+
+Limity czasu: uzgadnianie 15 s.
+
+### 9.3 Pozostali członkowie
+
+Po dołączeniu nowy członek ogłasza grupę. Członek, który słyszy rozgłoszenie z tą samą grupą od komputera, z którym nie jest
+sparowany, sam wykonuje 9.2 z zapisanym PIN-em — **tylko strona o mniejszym `id`** (porównanie napisów), najwyżej raz na minutę
+i najwyżej 3 nieudane próby z tym komputerem (do ponownego uruchomienia). Tak cała grupa paruje się każdy z każdym.
+
+### 9.4 Limit błędnych PIN-ów
+
+Każdy błędny PIN liczy się w grupie: po stronie serwera (zły `mac` klienta) i klienta (zły `mac` serwera, odpowiedź `pin`
+albo zerwane połączenie zaraz po wysłaniu `group-ok`). Po 10 błędach grupa jest zablokowana: serwer odpowiada `group-locked`,
+nie ma automatycznych dołączeń, dopóki użytkownik nie kliknie „Odblokuj”.
+
+### 9.5 Wyjście z grupy (`group-leave`)
+
+Wychodzący wysyła sparowanym członkom w sieci `{"t":"group-leave","group":"<id>"}` (odpowiedź `ok`) i przestaje ogłaszać grupę.
+Obie strony usuwają grupę przy tym komputerze; komputer sparowany **tylko** przez grupy (nie kodem), bez innych wspólnych grup,
+jest zapominany.

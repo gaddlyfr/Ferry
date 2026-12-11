@@ -36,17 +36,32 @@ final class GroupTests: XCTestCase {
         XCTAssertEqual(GroupCrypto.randomPIN().count, 6)
     }
 
-    /// Wektor dla implementacji Windows (stałe klucze → stałe wartości).
-    func testVectorStable() throws {
-        let sid = Data((0..<64).map { UInt8($0) })
-        let generator = try XCTUnwrap(GroupCrypto.generator(pin: "246810", group: "8c0f6a52-0000-4000-8000-000000000001", sid: sid))
-        let a = try P256.KeyAgreement.PrivateKey(rawRepresentation: Data(repeating: 0x11, count: 32))
-        let y = try GroupCrypto.share(secret: a, generator: generator)
-        XCTAssertEqual(y.count, 32)
-        // Ten sam wynik przy każdym uruchomieniu (wartości w testvectors/group.json).
-        let again = try GroupCrypto.share(secret: a, generator: XCTUnwrap(GroupCrypto.generator(
-            pin: "246810", group: "8c0f6a52-0000-4000-8000-000000000001", sid: sid)))
-        XCTAssertEqual(y, again)
+    /// Wspólny wektor `testvectors/group.json` (stałe sekrety → stałe wartości) — wzorzec dla wersji Windows.
+    func testVector() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "testvectors/group.json")
+        let v = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: String])
+        func hex(_ key: String) throws -> Data {
+            let text = try XCTUnwrap(v[key])
+            return Data(stride(from: 0, to: text.count, by: 2).map {
+                UInt8(text[text.index(text.startIndex, offsetBy: $0)...].prefix(2), radix: 16)!
+            })
+        }
+        let sid = try hex("sid")
+        let generator = try XCTUnwrap(GroupCrypto.generator(pin: XCTUnwrap(v["pin"]), group: XCTUnwrap(v["group"]), sid: sid))
+        XCTAssertEqual(generator.compressedRepresentation, try hex("generatorCompressed"))
+        let a = try P256.KeyAgreement.PrivateKey(rawRepresentation: hex("clientSecret"))
+        let b = try P256.KeyAgreement.PrivateKey(rawRepresentation: hex("serverSecret"))
+        XCTAssertEqual(try GroupCrypto.share(secret: a, generator: generator), try hex("clientY"))
+        XCTAssertEqual(try GroupCrypto.share(secret: b, generator: generator), try hex("serverY"))
+        let shared = try GroupCrypto.shared(secret: a, theirs: hex("serverY"))
+        XCTAssertEqual(shared, try hex("shared"))
+        let isk = GroupCrypto.sessionKey(shared: shared, sid: sid, clientKey: try hex("clientKey"), serverKey: try hex("serverKey"),
+                                         clientY: try hex("clientY"), serverY: try hex("serverY"))
+        XCTAssertEqual(isk, try hex("isk"))
+        XCTAssertEqual(GroupCrypto.confirmation(isk, client: true), try hex("clientMac"))
+        XCTAssertEqual(GroupCrypto.confirmation(isk, client: false), try hex("serverMac"))
+        XCTAssertEqual(GroupCrypto.pairKey(isk, sid: sid), try hex("pairKey"))
     }
 
     // MARK: Rozgłoszenie
