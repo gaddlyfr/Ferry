@@ -726,6 +726,15 @@ public sealed class SharedMouseController : IDisposable
         _session = session;
         _queue = Channel.CreateUnbounded<InputEvent>(new UnboundedChannelOptions { SingleReader = true });
         var queue = _queue;
+        // Kursor parkujemy na środku monitora (i ukrywamy): przy krawędzi Windows przycina ruch w stronę drugiego
+        // komputera (pt w haku stoi na krawędzi) — kursor tam „nie chciał jechać”, a lekki ruch wstecz od razu wracał.
+        // Przy przeciąganiu zostaje przy krawędzi — tam jest „łapacz” i przesuwanie kursora przesunęłoby przeciągane okno.
+        if (!_localHeld)
+        {
+            var bounds = Forms.Screen.FromPoint(new Drawing.Point(_anchor.X, _anchor.Y)).Bounds;
+            _anchor = new Win32.POINT { X = bounds.X + bounds.Width / 2, Y = bounds.Y + bounds.Height / 2 };
+            ShowHider(_anchor);
+        }
         Win32.SetCursorPos(_anchor.X, _anchor.Y);
         _active = true;
         _ = Task.Run(async () =>
@@ -741,6 +750,27 @@ public sealed class SharedMouseController : IDisposable
 
     private void Enqueue(InputEvent e) => _queue?.Writer.TryWrite(e);
 
+    private CursorHider? _hider;
+
+    private void ShowHider(Win32.POINT point)
+    {
+        try
+        {
+            System.Windows.Application.Current.Dispatcher.Invoke(() =>
+            {
+                _hider ??= new CursorHider();
+                _hider.PlaceAt(point.X, point.Y);
+            });
+        }
+        catch (Exception) { } // bez ukrycia kursor jest po prostu widoczny na środku ekranu
+    }
+
+    private void HideHider()
+    {
+        if (_hider is not { } hider) return;
+        hider.Dispatcher.BeginInvoke(hider.Hide);
+    }
+
     /// <summary>Oddaje kursor temu komputerowi (przy krawędzi, w miejscu position).</summary>
     private void Release(double? position)
     {
@@ -753,6 +783,7 @@ public sealed class SharedMouseController : IDisposable
         var p = Math.Clamp(position ?? 0.5, 0, 1);
         var layout = _layout;
         _cooldown = DateTime.UtcNow.AddMilliseconds(600);
+        HideHider();
         Changed?.Invoke(null);
         if (_localHeld)
         {
