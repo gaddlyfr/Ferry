@@ -94,6 +94,31 @@ public sealed class AddressRecoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task ListenerComesBackAfterFailure()
+    {
+        TestHost ha = new(), hb = new();
+        var a = Node("aaaa", "PC", ha);
+        var b = Node("bbbb", "Mac", hb);
+        var peerB = await a.PairAsync("127.0.0.1", b.Port);
+        await WaitUntil(() => b.Store.Get("aaaa") != null);
+        var port = b.Port;
+        // Nasłuch B pada (jak po zmianie sieci) — uruchamiany ponownie na tym samym porcie.
+        b.BreakListenerForTests();
+        await Task.Delay(200);
+        b.EnsureListening();
+        var delivered = false;
+        for (int i = 0; i < 40 && !delivered; i++)
+        {
+            await Task.Delay(150);
+            try { await a.SendClipboardAsync("po awarii nasłuchu", peerB, "127.0.0.1", port); delivered = true; }
+            catch (FerryException) { }
+        }
+        Assert.True(delivered, "B znowu przyjmuje połączenia");
+        Assert.Equal(port, b.Port);
+        Assert.True(b.EnsureListening());
+    }
+
+    [Fact]
     public async Task AllAddressesDeadReportsUnreachable()
     {
         TestHost ha = new(), hb = new();

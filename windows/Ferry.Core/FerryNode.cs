@@ -97,14 +97,36 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         throw last ?? new SocketException((int)SocketError.AddressAlreadyInUse);
     }
 
+    /// <summary>Przyjmuje połączenia. Pojedynczy błąd (np. ConnectionReset, gdy klient zerwał połączenie przed przyjęciem)
+    /// nie kończy już nasłuchu — wcześniej Windows po takim błędzie na stałe przestawał przyjmować połączenia (pomagał restart).
+    /// Gdy gniazdo naprawdę padło (zmiana sieci), nasłuch jest uruchamiany ponownie na tym samym porcie.</summary>
     private async Task AcceptLoopAsync(TcpListener listener)
     {
+        var failures = 0;
         while (!_stop.IsCancellationRequested)
         {
             TcpClient client;
             try
             {
                 client = await listener.AcceptTcpClientAsync(_stop.Token);
+                failures = 0;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception) when (!_stop.IsCancellationRequested)
+            {
+                if (!ReferenceEquals(_listener, listener)) return; // zastąpiony nowym
+                bool broken;
+                try { broken = !listener.Server.IsBound; } catch (Exception) { broken = true; }
+                if (++failures >= 5 || broken)
+                {
+                    RestartListener(listener);
+                    return;
+                }
+                try { await Task.Delay(200, _stop.Token); } catch (OperationCanceledException) { return; }
+                continue;
             }
             catch (Exception)
             {
@@ -112,6 +134,56 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             }
             _ = Task.Run(() => HandleIncomingAsync(new FrameChannel(client)));
         }
+    }
+
+    /// <summary>Czy nasłuch działa; jeśli nie — uruchamia go ponownie (wołane co kilka sekund i po wybudzeniu).</summary>
+    public bool EnsureListening()
+    {
+        var current = _listener;
+        if (current == null || _stop.IsCancellationRequested) return false;
+        bool ok;
+        try { ok = current.Server.IsBound && current.Server.LocalEndPoint != null; }
+        catch (ObjectDisposedException) { ok = false; }
+        if (!ok) RestartListener(current);
+        return ok;
+    }
+
+    /// <summary>Test: nasłuch „pada” jak po zmianie sieci.</summary>
+    public void BreakListenerForTests() => _listener?.Stop();
+
+    private int _restarting;
+
+    private void RestartListener(TcpListener old)
+    {
+        if (Interlocked.Exchange(ref _restarting, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                for (int attempt = 0; !_stop.IsCancellationRequested && ReferenceEquals(_listener, old); attempt++)
+                {
+                    try { old.Stop(); } catch (Exception) { }
+                    try
+                    {
+                        var fresh = new TcpListener(IPAddress.IPv6Any, Port);
+                        fresh.Server.DualMode = true;
+                        fresh.Start();
+                        _listener = fresh;
+                        _ = AcceptLoopAsync(fresh);
+                        return;
+                    }
+                    catch (SocketException)
+                    {
+                        // Port chwilowo zajęty / brak sieci — próbujemy dalej (port zostaje ten sam, jest w rozgłoszeniach).
+                        try { await Task.Delay(attempt == 0 ? 500 : 5000, _stop.Token); } catch (OperationCanceledException) { return; }
+                    }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _restarting, 0);
+            }
+        });
     }
 
     private bool BeginPairing() => Interlocked.CompareExchange(ref _pairing, 1, 0) == 0;
