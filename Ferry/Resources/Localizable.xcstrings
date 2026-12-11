@@ -698,6 +698,16 @@
         }
       }
     },
+    "Dostępność (sterowanie i wspólna mysz)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accessibility (control and shared mouse)"
+          }
+        }
+      }
+    },
     "Drugi komputer jest poza siecią.": {
       "localizations": {
         "en": {
@@ -858,6 +868,16 @@
         }
       }
     },
+    "Ferry działa teraz z folderu Pobrane (albo z obrazu dysku). Stamtąd nie zaktualizuje się sam, a macOS może gubić zgody. Po przeniesieniu Ferry uruchomi się ponownie z Aplikacji.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry is running from the Downloads folder (or a disk image). From there it can't update itself and macOS may lose permissions. After moving, Ferry will relaunch from Applications."
+          }
+        }
+      }
+    },
     "Ferry jako zwykła aplikacja: urządzenia, sieć 3D, przesyłanie, schowek, telefon i ustawienia": {
       "localizations": {
         "en": {
@@ -874,6 +894,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ferry folder"
+          }
+        }
+      }
+    },
+    "Folder Ferry Sync (opcjonalnie)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry Sync folder (optional)"
           }
         }
       }
@@ -926,6 +956,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "When someone views or controls this screen, Ferry's menu shows a warning and you get a notification."
+          }
+        }
+      }
+    },
+    "Gotowe — przejdź do Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done — go to Ferry"
           }
         }
       }
@@ -1251,6 +1291,16 @@
         }
       }
     },
+    "Nagrywanie ekranu (podgląd ekranu)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen Recording (screen view)"
+          }
+        }
+      }
+    },
     "Najpierw sparuj komputer.": {
       "localizations": {
         "en": {
@@ -1281,6 +1331,26 @@
         }
       }
     },
+    "Nie pytaj więcej": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't ask again"
+          }
+        }
+      }
+    },
+    "Nie teraz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        }
+      }
+    },
     "Nie udało się otworzyć portu %u. Inny program go używa?": {
       "localizations": {
         "en": {
@@ -1307,6 +1377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't replace the app: %@"
+          }
+        }
+      }
+    },
+    "Nie udało się przenieść Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not move Ferry"
           }
         }
       }
@@ -1736,6 +1816,16 @@
         }
       }
     },
+    "Pliki, schowek, ekran i wspólna mysz między Twoimi komputerami — bezpośrednio w sieci, bez chmury. Trzy kroki na start:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files, clipboard, screen and shared mouse between your computers — directly over the network, no cloud. Three steps to start:"
+          }
+        }
+      }
+    },
     "Pliku już nie ma.": {
       "localizations": {
         "en": {
@@ -1926,6 +2016,16 @@
         }
       }
     },
+    "Pokaż ekran powitalny": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show welcome screen"
+          }
+        }
+      }
+    },
     "Pokaż w Finderze": {
       "localizations": {
         "en": {
@@ -1956,12 +2056,42 @@
         }
       }
     },
+    "Pomiń": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip"
+          }
+        }
+      }
+    },
     "Ponowne uruchamianie…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Restarting…"
+          }
+        }
+      }
+    },
+    "Powiadomienia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications"
+          }
+        }
+      }
+    },
+    "Powiadomienia są potrzebne do próśb „Akceptuj / Odrzuć”, a dwie pozostałe — tylko do podglądu ekranu, sterowania i wspólnej myszy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications are needed for “Accept / Decline” requests; the other two only for screen view, control and the shared mouse."
           }
         }
       }
@@ -2076,6 +2206,16 @@
         }
       }
     },
+    "Przeciągnij Ferry.app do folderu Aplikacje w Finderze i otwórz go stamtąd.\n\n%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag Ferry.app to the Applications folder in Finder and open it from there.\n\n%@"
+          }
+        }
+      }
+    },
     "Przeciągnij drugi komputer tam, gdzie stoi względem monitorów. Kursor przejdzie tylko przez wspólny fragment krawędzi.": {
       "localizations": {
         "en": {
@@ -2122,6 +2262,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Overview"
+          }
+        }
+      }
+    },
+    "Przenieś do Aplikacji": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Applications"
+          }
+        }
+      }
+    },
+    "Przenieść Ferry do Aplikacji?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Ferry to Applications?"
           }
         }
       }
@@ -2177,11 +2337,22 @@
       }
     },
     "Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — %lld s na decyzję)": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Ask before accepting files (Accept / Decline — %lld s to decide)"
+          }
+        }
+      }
+    },
+    "Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — do 2 min; z Ferry na Windows 1.4 — 25 s)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before accepting files (Accept / Decline — up to 2 min; with Ferry for Windows 1.4 — 25 s)"
           }
         }
       }
@@ -2333,6 +2504,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pair"
+          }
+        }
+      }
+    },
+    "Sparuj komputer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair a computer"
           }
         }
       }
@@ -2668,6 +2849,16 @@
         }
       }
     },
+    "Uruchom Ferry na drugim komputerze (Mac albo Windows) w tej samej sieci Wi-Fi. Pojawi się poniżej — kliknij „Sparuj” i sprawdź, czy kod jest taki sam na obu ekranach.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Ferry on the other computer (Mac or Windows) on the same Wi-Fi. It will appear below — click “Pair” and check that the code is the same on both screens."
+          }
+        }
+      }
+    },
     "Uruchom Ferry na drugim komputerze i sparuj go z menu w pasku.": {
       "localizations": {
         "en": {
@@ -2902,6 +3093,16 @@
         }
       }
     },
+    "Witaj w Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Ferry"
+          }
+        }
+      }
+    },
     "Więcej": {
       "localizations": {
         "en": {
@@ -2968,6 +3169,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shared clipboard (send and receive text)"
+          }
+        }
+      }
+    },
+    "Wybierz komputery, z którymi ma być wspólny folder — każdy dostanie własny folder w ~/Ferry Sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the computers to share a folder with — each gets its own folder in ~/Ferry Sync."
           }
         }
       }
@@ -3302,6 +3513,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Allow…"
+          }
+        }
+      }
+    },
+    "Zgody macOS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS permissions"
           }
         }
       }

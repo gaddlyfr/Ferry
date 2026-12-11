@@ -110,7 +110,9 @@ struct MainView: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 270)
         } detail: {
-            detail(navigation.section ?? .devices)
+            Group {
+                if model.welcomeDone { detail(navigation.section ?? .devices) } else { WelcomePage() }
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.Colors.background)
                 .safeAreaInset(edge: .top) {

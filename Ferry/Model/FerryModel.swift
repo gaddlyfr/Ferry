@@ -183,6 +183,11 @@ final class FerryModel {
         didSet { defaults.set(showWindowAtLaunch, forKey: "showWindowAtLaunch") }
     }
 
+    /// Ekran powitalny w głównym oknie (nowe osoby: parowanie, zgody macOS, Ferry Sync). Kto ma już sparowany komputer — bez niego.
+    var welcomeDone = true {
+        didSet { defaults.set(welcomeDone, forKey: "welcomeDone") }
+    }
+
     /// Przychodzące pliki czekają na „Akceptuj” (powiadomienie i pasek w oknie/menu).
     var confirmIncomingFiles: Bool {
         didSet { defaults.set(confirmIncomingFiles, forKey: "confirmIncomingFiles") }
@@ -310,6 +315,7 @@ final class FerryModel {
         node = FerryNode(identity: identity, store: store, downloads: downloads)
         updates = UpdateChecker(repository: "Ferry")
         paired = store.all
+        welcomeDone = defaults.object(forKey: "welcomeDone") as? Bool ?? !paired.isEmpty
         injector.swapCommandControl = swapCommandControl
         node.delegate = self
         updates.canRestartNow = { [weak self] in

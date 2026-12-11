@@ -104,6 +104,7 @@ struct SettingsView: View {
                     }
                 }
                 section("Ogólne") {
+                    Button("Pokaż ekran powitalny") { model.welcomeDone = false }
                     Toggle("Uruchamiaj przy logowaniu", isOn: $launchAtLogin)
                         .onChange(of: launchAtLogin) { _, value in model.launchAtLogin = value }
                     Toggle("Otwieraj okno Ferry po uruchomieniu (nie przy logowaniu)", isOn: $model.showWindowAtLaunch)
