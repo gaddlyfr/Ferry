@@ -39,6 +39,14 @@ public sealed partial class FerryNode
                 var size = Long(message, "size");
                 if (size < 0) throw new FerryException(FerryError.Protocol, "sync-put");
                 double? mtime = FerryNode.Double(message, "mtime");
+                if (folder.PathFor(path) is { } existing && File.Exists(existing)
+                    && !await ApproveSyncChangeAsync(path, false, peer, session))
+                {
+                    // Odmowa: plik nie jest zapisywany, „ok” dla prowadzącego — w następnej rundzie wyjdzie konflikt (moja wersja nie ginie).
+                    await DrainFileAsync(channel);
+                    await channel.SendAsync(Ok());
+                    break;
+                }
                 try
                 {
                     await ReceiveSyncFileAsync(path, size, mtime, folder, channel);
@@ -51,9 +59,13 @@ public sealed partial class FerryNode
                 break;
             }
             case "sync-delete":
-                folder.Delete(Str(message, "path") ?? throw new FerryException(FerryError.Protocol, "sync-delete"));
+            {
+                var path = Str(message, "path") ?? throw new FerryException(FerryError.Protocol, "sync-delete");
+                // Odmowa: plik zostaje — w następnej rundzie wróci na drugą stronę.
+                if (await ApproveSyncChangeAsync(path, true, peer, session)) folder.Delete(path);
                 await channel.SendAsync(Ok());
                 break;
+            }
             case "sync-poke":
                 await channel.SendAsync(Ok());
                 host.SyncPoked(peer);
@@ -145,9 +157,24 @@ public sealed partial class FerryNode
         }
     }
 
-    /// <summary>Prowadzący: jedna runda synchronizacji. Zwraca nową bazę i raport.</summary>
+    private static async Task DrainFileAsync(SecureChannel channel)
+    {
+        while (true)
+        {
+            channel.Frames.SetTimeout(TimeSpan.FromSeconds(30));
+            if ((await channel.ReceiveAsync()).Type == "file-end") return;
+        }
+    }
+
+    private Task<bool> ApproveSyncChangeAsync(string path, bool deletion, PairedPeer peer, Session session) =>
+        // Prowadzący bez „wait” czeka na „ok” 60 s.
+        WaitForDecisionAsync(session, SyncApprovalTimeout, t => host.ApproveSyncChangeAsync(path, deletion, peer, t));
+
+    /// <summary>Prowadzący: jedna runda synchronizacji. Zwraca nową bazę i raport.
+    /// <paramref name="approval"/>: null = bez pytania; true/false = decyzja użytkownika; brak decyzji (null z funkcji) →
+    /// <see cref="SyncNeedsApprovalException"/> — runda kończy się przed zmianami, pytamy bez otwartego połączenia (PROTOCOL 8.2).</summary>
     public async Task<(Dictionary<string, string> Base, SyncReport Report)> SyncRoundAsync(PairedPeer peer, string remoteHost, int port,
-        SyncFolder folder, IReadOnlyDictionary<string, string> @base)
+        SyncFolder folder, IReadOnlyDictionary<string, string> @base, Func<List<SyncAction>, bool?>? approval = null)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         using var channel = session.Channel;
@@ -157,6 +184,17 @@ public sealed partial class FerryNode
         var remote = await ReceiveListAsync(channel);
         var local = folder.Scan();
         var actions = SyncPlanner.Plan(local.ToDictionary(p => p.Key, p => p.Value.Sha256), remote.ToDictionary(p => p.Key, p => p.Value.Sha256), @base);
+        var localPaths = local.Keys.ToHashSet();
+        var risky = SyncPlanner.Risky(actions, localPaths);
+        if (approval != null && risky.Count > 0)
+        {
+            if (approval(risky) is not { } accepted)
+            {
+                try { await channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
+                throw new SyncNeedsApprovalException(risky);
+            }
+            if (!accepted) actions = SyncPlanner.KeepLocal(actions, localPaths);
+        }
         int pulled = 0, pushed = 0, deleted = 0, conflicts = 0;
         foreach (var action in actions)
         {
@@ -168,7 +206,7 @@ public sealed partial class FerryNode
                 case SyncKind.DeleteLocal: folder.Delete(action.Path); deleted++; break;
                 case SyncKind.DeleteRemote:
                     await channel.SendAsync(new JsonObject { ["t"] = "sync-delete", ["path"] = action.Path });
-                    await channel.ExpectAsync("ok");
+                    await channel.ExpectReplyAsync("ok", TimeSpan.FromSeconds(60));
                     deleted++;
                     break;
                 case SyncKind.Conflict:
@@ -207,7 +245,7 @@ public sealed partial class FerryNode
         var full = folder.PathFor(path);
         if (full == null) return;
         await SendSyncFileAsync(full, new JsonObject { ["t"] = "sync-put", ["path"] = path }, channel);
-        await channel.ExpectAsync("ok");
+        await channel.ExpectReplyAsync("ok", TimeSpan.FromSeconds(60));
     }
 
     /// <summary>Strona nieprowadząca: „u mnie coś się zmieniło”.</summary>

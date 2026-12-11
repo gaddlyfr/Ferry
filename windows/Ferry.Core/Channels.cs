@@ -167,6 +167,21 @@ public sealed class SecureChannel(FrameChannel channel, byte[] sendKey, byte[] r
         return message;
     }
 
+    /// <summary>Jak <see cref="ExpectAsync"/>, ale pomija „wait” (PROTOCOL 8.4) — każde liczy limit czasu od nowa.</summary>
+    public async Task<JsonObject> ExpectReplyAsync(string type, TimeSpan timeout)
+    {
+        while (true)
+        {
+            Frames.SetTimeout(timeout);
+            var incoming = await ReceiveAsync();
+            if (incoming.Type == "wait") continue;
+            var message = incoming.Message ?? throw new FerryException(FerryError.Protocol, $"oczekiwano {type}");
+            if (incoming.Type == "error") throw RemoteError(message);
+            if (incoming.Type != type) throw new FerryException(FerryError.Protocol, $"oczekiwano {type}");
+            return message;
+        }
+    }
+
     public static FerryException RemoteError(JsonObject message) =>
         new(FerryError.Remote, message["code"]?.GetValue<string>() ?? "?", message["message"]?.GetValue<string>());
 

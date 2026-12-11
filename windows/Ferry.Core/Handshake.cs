@@ -14,9 +14,13 @@ public sealed record LocalIdentity(string Id, string Name, string Platform = "wi
 public static class Caps
 {
     public const string Resume = "resume", ClipImage = "clip-image", Sync = "sync", Screen = "screen", ScreenConfig = "screen-config", Kvm = "kvm", Status = "status", ClipGet = "clip-get", Displays = "displays", KvmDrag = "kvm-drag";
+    /// <summary>PROTOCOL 8.4: odbiorca podtrzymuje czekanie na decyzję użytkownika wiadomościami „wait”.</summary>
+    public const string Wait = "wait";
+    /// <summary>PROTOCOL 8.5: powiadomienie „rozłączyłem Cię / połączyłem z powrotem” (pause/resume).</summary>
+    public const string Pause = "pause";
     /// <summary>Wideo H.264 — zgłaszane tylko, gdy strona umie kodować i dekodować (Windows: sonda Media Foundation).</summary>
     public const string H264 = "h264";
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Resume, ClipImage, Sync, Screen, ScreenConfig, Kvm, Status, ClipGet, Displays, KvmDrag };
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Resume, ClipImage, Sync, Screen, ScreenConfig, Kvm, Status, ClipGet, Displays, KvmDrag, Wait, Pause };
     public static readonly IReadOnlySet<string> None = new HashSet<string>();
 }
 

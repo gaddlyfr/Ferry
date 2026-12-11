@@ -43,6 +43,20 @@ public static class SyncPlanner
         return actions;
     }
 
+    /// <summary>Zmiany nadpisujące albo usuwające moje pliki — wymagają zgody przy „Pytaj…” (PROTOCOL 8.2).</summary>
+    public static List<SyncAction> Risky(IEnumerable<SyncAction> actions, IReadOnlySet<string> local) =>
+        actions.Where(a => a.Kind == SyncKind.DeleteLocal || a.Kind == SyncKind.Pull && local.Contains(a.Path)).ToList();
+
+    /// <summary>Odmowa: mój plik zostaje i idzie na drugą stronę (zamiast nadpisania / usunięcia u mnie).</summary>
+    public static List<SyncAction> KeepLocal(IEnumerable<SyncAction> actions, IReadOnlySet<string> local) =>
+        actions.Select(a => a.Kind == SyncKind.DeleteLocal || a.Kind == SyncKind.Pull && local.Contains(a.Path)
+            ? new SyncAction(SyncKind.Push, a.Path) : a).ToList();
+
+    /// <summary>Runda usuwająca naraz tyle moich plików zawsze pyta (bezpieczeństwo), także bez „Pytaj…”.</summary>
+    public const int MassDeletion = 20;
+
+    public static bool IsMassDeletion(IEnumerable<SyncAction> actions) => actions.Count(a => a.Kind == SyncKind.DeleteLocal) >= MassDeletion;
+
     /// <summary>Nowa baza: ścieżki takie same po obu stronach.</summary>
     public static Dictionary<string, string> Base(IReadOnlyDictionary<string, string> local, IReadOnlyDictionary<string, string> remote) =>
         local.Where(p => remote.TryGetValue(p.Key, out var r) && r == p.Value).ToDictionary(p => p.Key, p => p.Value);
@@ -56,6 +70,12 @@ public static class SyncPlanner
         parts[^1] = $"{stem} (konflikt {safe}){ext}";
         return string.Join('/', parts);
     }
+}
+
+/// <summary>Runda wymaga decyzji użytkownika — pytamy bez otwartego połączenia, potem nowa runda z decyzją.</summary>
+public sealed class SyncNeedsApprovalException(List<SyncAction> actions) : Exception("Synchronizacja czeka na decyzję")
+{
+    public List<SyncAction> Actions { get; } = actions;
 }
 
 /// <summary>Wynik jednej rundy synchronizacji.</summary>

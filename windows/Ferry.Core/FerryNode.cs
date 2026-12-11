@@ -45,6 +45,15 @@ public interface IFerryHost
     /// <summary>Ktoś zaczął / skończył oglądać ten ekran albo sterować — do wskaźnika.</summary>
     void RemoteSession(PairedPeer peer, RemoteKind kind, bool active);
     void Transfer(TransferUpdate update);
+
+    /// <summary>„Pytaj przed przyjęciem plików” (PROTOCOL 8.1): decyzja użytkownika w ciągu <paramref name="timeout"/>, potem odmowa.</summary>
+    Task<bool> ApproveFilesAsync(int count, long bytes, PairedPeer from, TimeSpan timeout) => Task.FromResult(true);
+    /// <summary>„Pytaj przed zmianą plików w Ferry Sync” (PROTOCOL 8.2): prowadzący chce nadpisać albo usunąć mój plik.</summary>
+    Task<bool> ApproveSyncChangeAsync(string path, bool deletion, PairedPeer from, TimeSpan timeout) => Task.FromResult(true);
+    /// <summary>false = ten komputer jest rozłączony (sparowany, ale nic z nim nie wymieniamy) — dostaje błąd „paused” (PROTOCOL 8.5).</summary>
+    bool AllowsSessionFrom(string peerId) => true;
+    /// <summary>Druga strona nas rozłączyła (pause) albo połączyła (resume). reason: null = kliknięcie, „auto”, „quit” (PROTOCOL 8.6).</summary>
+    void PeerPaused(string peerId, bool paused, string? reason) { }
 }
 
 /// <summary>Serwer i klient protokołu Ferry (docs/PROTOCOL.md).</summary>
@@ -214,7 +223,14 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                     // Adres, z którego ten komputer się łączy, też jest kandydatem (port — ten, na którym zwykle słucha).
                     if (channel.RemoteHost is { } remote)
                         Addresses.Note(session.Peer.Id, remote, Store.Get(session.Peer.Id)?.LastPort ?? DefaultPort, PeerAddresses.Source.Incoming);
-                    await ServeAsync(session);
+                    if (!host.AllowsSessionFrom(session.Peer.Id))
+                    {
+                        await RefusePausedAsync(session);
+                        return;
+                    }
+                    Track(channel, session.Peer.Id, true);
+                    try { await ServeAsync(session); }
+                    finally { Track(channel, session.Peer.Id, false); }
                 }
             }
             catch (Exception)
@@ -306,6 +322,18 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                             await channel.SendAsync(Error("disabled"));
                             break;
                         }
+                        // Przeciąganie przez krawędź robi sam użytkownik — bez pytania; reszta może czekać na „Akceptuj” (PROTOCOL 8.1).
+                        if (!(guest == null && session.Has(Caps.KvmDrag) && DragFolder(Str(message, "drag")) != null))
+                        {
+                            int count = Int(message, "count");
+                            long bytes = Math.Max(0, Long(message, "bytes"));
+                            var approved = await WaitForDecisionAsync(session, ApprovalTimeout, t => host.ApproveFilesAsync(count, bytes, peer, t));
+                            if (!approved)
+                            {
+                                await channel.SendAsync(Error("declined"));
+                                break;
+                            }
+                        }
                         if (batch != null && receiver != null) RememberBatch(batch, receiver.TopLevel);
                         receiver?.Dispose();
                         batch = session.Has(Caps.Resume) ? Str(message, "batch") : null;
@@ -366,6 +394,10 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                             Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Finished,
                                 Bytes: receiver.TotalBytes, Paths: receiver.Saved.ToList()));
                         return;
+                    case "pause" or "resume" when guest == null:
+                        host.PeerPaused(peer.Id, incoming.Type == "pause", Str(message, "reason"));
+                        await channel.SendAsync(Ok());
+                        break;
                     case { } type:
                         // Rozszerzenia (sync, ekran, wspólna mysz) — w osobnych plikach; true = rozmowa zakończona.
                         if (await ServeExtensionAsync(type, message, session, peer)) return;
@@ -660,7 +692,8 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         if (resume) announce["batch"] = batch;
         if (dragBatch != null && session.Has(Caps.KvmDrag)) announce["drag"] = dragBatch;
         await channel.SendAsync(announce);
-        await channel.ExpectAsync("ok");
+        // Odbiorca może czekać na „Akceptuj” — z „wait” do 2 minut (PROTOCOL 8.1, 8.4).
+        await channel.ExpectReplyAsync("ok", ReplyTimeout);
         long sent = alreadySent;
         var lastReport = DateTime.MinValue;
         var buffer = new byte[ChunkSize];
