@@ -5,9 +5,6 @@ import UniformTypeIdentifiers
 struct MenuBarView: View {
     @Environment(FerryModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    @State private var manualAddress = ""
-    @State private var showManual = false
-    @State private var showAllHistory = false
 
     var body: some View {
         @Bindable var model = model
@@ -19,12 +16,12 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.warning)
             }
-            activity
-            if model.guestActive { guestBanner }
-            devices
-            if model.syncPeerID != nil { syncStatus }
-            if !model.transfers.isEmpty { transfers }
-            if !model.clipHistory.isEmpty { history }
+            ActivityBanner()
+            if model.guestActive { GuestBanner() }
+            DeviceList()
+            if model.syncPeerID != nil { SyncStatusRow() }
+            if !model.transfers.isEmpty { TransferList(limit: 4) }
+            if !model.clipHistory.isEmpty { ClipHistoryList(compact: true) }
             Divider().overlay(Theme.Colors.border)
             footer
         }
@@ -57,157 +54,6 @@ struct MenuBarView: View {
             }
             .buttonStyle(.borderless)
             .help(Text("Ustawienia"))
-        }
-    }
-
-    /// Ktoś ogląda / steruje tym Makiem albo wspólna mysz steruje innym komputerem.
-    @ViewBuilder private var activity: some View {
-        if !model.remoteViewers.isEmpty {
-            Label("Połączony: \(Array(Set(model.remoteViewers)).sorted().joined(separator: ", "))", systemImage: "eye.fill")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.Colors.warning)
-        }
-        if let active = model.sharedActive {
-            Label("Mysz i klawiatura sterują: \(active) (⌃⌥⎋ — powrót)", systemImage: "cursorarrow.motionlines")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.Colors.accentLight)
-        } else if let error = model.sharedError {
-            Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Theme.Colors.warning)
-        }
-    }
-
-    /// Tryb gościa: każdy w tej sieci może wysłać pliki — z paskiem odliczania.
-    private var guestBanner: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top) {
-                Label("Tryb gościa: każdy w tej sieci może wysłać Ci pliki", systemImage: "person.badge.clock")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Theme.Colors.accentLight)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Button("Wyłącz") { model.setGuestMode(false) }.buttonStyle(.link).font(.caption)
-            }
-            ProgressView(value: model.guestRemaining, total: FerryModel.guestDuration).controlSize(.small).tint(Theme.Colors.accent)
-            Text("Jeszcze \(Int((model.guestRemaining / 60).rounded(.up))) min")
-                .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
-        }
-        .padding(Theme.Spacing.m)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.accent.opacity(0.12)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Colors.accent.opacity(0.5)))
-    }
-
-    private var syncStatus: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: model.syncing ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
-                .foregroundStyle(Theme.accentGradient)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Ferry Sync · \(model.syncDevice?.name ?? "?")").font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                Text(syncText).font(.caption2).foregroundStyle(Theme.Colors.textSecondary).lineLimit(2)
-            }
-            Spacer()
-            Button { model.syncNow() } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.borderless)
-                .disabled(model.syncing)
-                .help(Text("Synchronizuj teraz"))
-            Button { model.openSyncFolder() } label: { Image(systemName: "folder") }
-                .buttonStyle(.borderless)
-                .help(Text("Otwórz folder Ferry Sync"))
-        }
-    }
-
-    private var syncText: String {
-        if let state = model.syncState { return state }
-        if model.syncing { return String(localized: "Synchronizuję…") }
-        guard let last = model.lastSync else {
-            return model.syncDevice?.online == true ? String(localized: "Czekam na pierwszą synchronizację…") : String(localized: "Drugi komputer jest poza siecią.")
-        }
-        var parts = [String(localized: "Zsynchronizowano \(last.date.formatted(date: .omitted, time: .shortened))")]
-        if last.pulled + last.pushed > 0 { parts.append("↓\(last.pulled) ↑\(last.pushed)") }
-        if last.conflicts > 0 { parts.append(String(localized: "konflikty: \(last.conflicts)")) }
-        return parts.joined(separator: " · ")
-    }
-
-    private var history: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Historia schowka").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
-                Spacer()
-                Button(showAllHistory ? "Mniej" : "Więcej") { showAllHistory.toggle() }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                    .opacity(model.clipHistory.count > 4 ? 1 : 0)
-                Button("Wyczyść") { model.clearHistory() }
-                    .buttonStyle(.link)
-                    .font(.caption)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(model.clipHistory.prefix(showAllHistory ? FerryModel.historyLimit : 4)) { item in
-                        ClipRow(item: item)
-                    }
-                }
-            }
-            .frame(maxHeight: showAllHistory ? 220 : nil)
-        }
-    }
-
-    @ViewBuilder private var devices: some View {
-        let list = model.devices
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            if list.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Szukam komputerów w sieci…")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Text("Uruchom Ferry na drugim komputerze (Mac albo Windows) w tej samej sieci Wi-Fi.")
-                        .font(.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .card()
-            }
-            ForEach(list) { device in
-                DeviceRow(device: device)
-            }
-            if let error = model.pairingError {
-                Text(error).font(.caption).foregroundStyle(Theme.Colors.error)
-            }
-            if showManual {
-                HStack {
-                    TextField("Adres IP (też Tailscale), np. 192.168.1.20", text: $manualAddress)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(connectManual)
-                    Button("Połącz", action: connectManual)
-                        .disabled(manualAddress.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            } else {
-                Button("Połącz po adresie IP…") { showManual = true }
-                    .buttonStyle(.link)
-                    .font(.caption)
-            }
-        }
-    }
-
-    private func connectManual() {
-        model.pair(address: manualAddress)
-        manualAddress = ""
-        showManual = false
-    }
-
-    private var transfers: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack {
-                Text("Przesyłanie").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
-                Spacer()
-                if model.transfers.contains(where: { $0.state != .running }) {
-                    Button("Wyczyść") { model.clearFinishedTransfers() }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                }
-            }
-            ForEach(model.transfers.prefix(4)) { transfer in
-                TransferRow(transfer: transfer)
-            }
         }
     }
 

@@ -40,18 +40,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 section("Folder synchronizowany") {
-                    Picker("Synchronizuj z", selection: $model.syncPeerID) {
-                        Text("Wyłączone").tag(String?.none)
-                        ForEach(model.devices.filter(\.paired)) { device in Text(device.name).tag(Optional(device.id)) }
-                    }
-                    HStack {
-                        Text("Folder: \(model.syncFolder.root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
-                            .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                        Spacer()
-                        Button("Otwórz") { model.openSyncFolder() }
-                    }
-                    Text("Zawartość folderu Ferry Sync jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Na drugim komputerze wybierz ten komputer.")
-                        .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    SyncSettings()
                 }
                 section("Ekran i sterowanie") {
                     Toggle("Pozwól sparowanym komputerom oglądać ten ekran", isOn: $model.allowScreenView)
