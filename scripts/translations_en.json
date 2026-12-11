@@ -253,6 +253,7 @@
   "Pozwól sterować myszą i klawiaturą": "Allow control with mouse and keyboard",
   "Połącz": "Connect",
   "Połącz po adresie IP…": "Connect by IP address…",
+  "Połącz z powrotem po obu stronach: pliki, schowek i synchronizacja": "Reconnect on both sides: files, clipboard and sync",
   "Połączenie przerwane — próba %lld…": "Connection lost — attempt %lld…",
   "Połączenie zakończone": "Connection ended",
   "Połączenie zostało przerwane.": "The connection was interrupted.",

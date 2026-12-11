@@ -2196,6 +2196,16 @@
         }
       }
     },
+    "Połącz z powrotem po obu stronach: pliki, schowek i synchronizacja": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect on both sides: files, clipboard and sync"
+          }
+        }
+      }
+    },
     "Połączenie przerwane — próba %lld…": {
       "localizations": {
         "en": {
@@ -2428,6 +2438,7 @@
       }
     },
     "Rozłącz też z tej strony": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3477,6 +3488,7 @@
       }
     },
     "Wznów wymianę plików, schowka i synchronizację z tym komputerem": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {

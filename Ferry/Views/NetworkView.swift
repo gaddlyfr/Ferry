@@ -431,7 +431,7 @@ final class GraphScene: NSObject {
         view.backgroundColor = NSColor(hex: 0x01010F)
         view.allowsCameraControl = true
         view.antialiasingMode = .multisampling4X
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = 30
         let camera = SCNNode()
         camera.camera = SCNCamera()
         camera.camera?.zFar = 5000
@@ -458,7 +458,7 @@ final class GraphScene: NSObject {
         scene.rootNode.addChildNode(world)
         world.addChildNode(lines)
         view.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(click(_:))))
-        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -649,16 +649,17 @@ final class GraphScene: NSObject {
     private func tick() {
         guard view.window != nil else { return }
         if layout.step() {
+            layout.step() // dwa kroki na klatkę (30 kl./s) — układ ustala się tak szybko jak wcześniej
             applyPositions()
             rebuildLines()
         }
-        if spinning { world.simdEulerAngles.y += 0.0012 }
+        if spinning { world.simdEulerAngles.y += 0.0024 } // 30 kl./s — oszczędniej dla baterii
         animatePackets()
     }
 
     /// Przesyłanie w toku: po trzy jasne kulki lecą wzdłuż połączenia (do tego Maca albo od niego).
     private func animatePackets() {
-        phase += 0.01
+        phase += 0.02
         if phase >= 1 { phase -= 1 }
         var wanted: [SIMD3<Float>] = []
         for (deviceID, incoming) in active {
