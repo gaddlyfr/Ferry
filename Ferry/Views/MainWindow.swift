@@ -343,6 +343,13 @@ private struct PhonePage: View {
             if let session { PhoneView(session: session) }
         }
         .onAppear { if session == nil { session = PhoneSession(model: model) } }
+        .task {
+            // Adres w kodzie QR odświeżany co 5 s (zmiana sieci przy otwartej stronie).
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                session?.refreshAddresses()
+            }
+        }
         .onDisappear {
             session?.stop()
             session = nil

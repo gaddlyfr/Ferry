@@ -17,7 +17,7 @@ final class PhoneSession {
     private let server: PhoneServer
     private(set) var shared: [Item] = []
     private(set) var received: [Item] = []
-    let addresses: [String]
+    private(set) var addresses: [String]
     var address: String?
     private(set) var error: String?
 
@@ -39,6 +39,14 @@ final class PhoneSession {
     }
 
     var url: String? { address.map { server.url(for: $0) } }
+
+    /// Zmiana sieci (inne Wi-Fi, nowy adres po DHCP) — kod QR pokazuje aktualny adres.
+    func refreshAddresses() {
+        let fresh = Self.addresses()
+        guard fresh != addresses else { return }
+        addresses = fresh
+        if address.map({ !fresh.contains($0) }) ?? true { address = fresh.first }
+    }
 
     func stop() { server.stop() }
 
