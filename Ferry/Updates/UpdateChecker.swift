@@ -38,7 +38,8 @@ struct GitHubReleaseFetcher: ReleaseFetching {
     static let owner = "gaddlyfr"
 
     func latestRelease(repository: String) async throws -> AppRelease {
-        guard let url = URL(string: "https://api.github.com/repos/\(Self.owner)/\(repository)/releases/latest") else {
+        // Lista, nie releases/latest: najnowsze wydanie może mieć tylko exe dla Windows (wersje platform mogą się różnić).
+        guard let url = URL(string: "https://api.github.com/repos/\(Self.owner)/\(repository)/releases?per_page=20") else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
@@ -48,7 +49,20 @@ struct GitHubReleaseFetcher: ReleaseFetching {
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw URLError(.badServerResponse)
         }
-        return try Self.parse(data)
+        return try Self.parseList(data)
+    }
+
+    /// Lista wydań → najnowsze z paczką dla Maca (.zip); wersje robocze i testowe pomijane. Bez żadnego z zip — najnowsze (strona wydania).
+    static func parseList(_ data: Data) throws -> AppRelease {
+        guard let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
+        var first: AppRelease?
+        for item in list where item["draft"] as? Bool != true && item["prerelease"] as? Bool != true {
+            guard let release = try? parse(JSONSerialization.data(withJSONObject: item)) else { continue }
+            if release.downloadURL != nil { return release }
+            if first == nil { first = release }
+        }
+        guard let first else { throw URLError(.cannotParseResponse) }
+        return first
     }
 
     static func parse(_ data: Data) throws -> AppRelease {
