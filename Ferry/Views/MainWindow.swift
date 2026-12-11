@@ -55,7 +55,9 @@ final class MainNavigation {
     }
 
     private init() {
-        section = UserDefaults.standard.string(forKey: "mainSection").flatMap(MainSection.init(rawValue:)) ?? .devices
+        let saved = UserDefaults.standard.string(forKey: "mainSection").flatMap(MainSection.init(rawValue:)) ?? .devices
+        // „Telefon” uruchamia serwer dla telefonu — nie otwieramy go sam z siebie przy starcie.
+        section = saved == .phone ? .devices : saved
     }
 }
 

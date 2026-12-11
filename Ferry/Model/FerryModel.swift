@@ -1243,6 +1243,12 @@ final class FerryModel {
         content.userInfo = ["approval": request.id.uuidString]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: request.id.uuidString, content: content, trigger: nil)) { _ in }
         NSApp.requestUserAttention(.criticalRequest)
+        // Bez zgody na powiadomienia prośba byłaby niewidoczna — pokazujemy okno Ferry z paskiem „Akceptuj / Odrzuć”.
+        Task { [weak self] in
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard settings.authorizationStatus != .authorized, let self, self.approvals.contains(where: { $0.id == request.id }) else { return }
+            MainWindow.show(model: self)
+        }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(timeout))
             self?.answerApproval(request.id, accept: false)
