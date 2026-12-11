@@ -177,6 +177,16 @@ final class FerryModel {
     @ObservationIgnored var groupSyncRequests: Set<String> = []
     @ObservationIgnored var groupSyncSignatures: [String: String] = [:]
     @ObservationIgnored var groupSyncDecisions: [String: (accept: Bool, until: Date)] = [:]
+    /// Grupy, którym ten Mac nadaje ekran (do zamknięcia Ferry) — ich członkowie mogą go oglądać (PROTOCOL 9.8).
+    var streamingGroupIDs: Set<String> = []
+    /// Grupy, których członkowie mogą oglądać ten ekran i sterować tym Makiem (bez ogólnych zgód w ustawieniach).
+    var groupControlIDs: [String] = [] {
+        didSet { defaults.set(groupControlIDs, forKey: "groupControlIDs") }
+    }
+    /// Kto nadaje ekran grupie (id grupy → id komputerów).
+    var liveStreams: [String: Set<String>] = [:]
+    /// Komu już powiedzieliśmy, że nadajemy („grupa:komputer”).
+    @ObservationIgnored var streamAnnounced: Set<String> = []
     /// Zmienia się przy zmianie kolejki (odświeża wiersze urządzeń).
     private(set) var queueVersion = 0
     private var queueHold: [String: Date] = [:]
@@ -332,6 +342,7 @@ final class FerryModel {
         supportDirectory = support
         syncPeerIDs = defaults.stringArray(forKey: "syncPeerIDs") ?? []
         syncGroupIDs = defaults.stringArray(forKey: "syncGroupIDs") ?? []
+        groupControlIDs = defaults.stringArray(forKey: "groupControlIDs") ?? []
         syncFolderNames = defaults.dictionary(forKey: "syncFolderNames") as? [String: String] ?? [:]
         allowScreenView = defaults.bool(forKey: "allowScreenView")
         allowControl = defaults.bool(forKey: "allowControl")
@@ -599,6 +610,7 @@ final class FerryModel {
         probeUnheard()
         autoResumeTick()
         reconcileGroups()
+        announceStreams()
         flushQueues()
         pollStatus()
     }
@@ -1528,8 +1540,16 @@ extension FerryModel: FerryNodeDelegate {
     }
 
     func node(_ node: FerryNode, remoteAccessFor peer: PairedPeer) -> RemoteAccess? {
-        RemoteAccess(view: allowScreenView && RemotePermissions.canCaptureScreen, control: allowControl && RemotePermissions.canControl,
-                     source: capturer, sink: injector)
+        // Grupy: nadawanie ekranu grupie pozwala członkom oglądać, „pozwól sterować” — oglądać i sterować (PROTOCOL 9.8).
+        let group = Self.groupAccess(peerGroups: store.peer(peer.id)?.groupIDs ?? [], streaming: streamingGroupIDs,
+                                     control: Set(groupControlIDs))
+        return RemoteAccess(view: (allowScreenView || group.view) && RemotePermissions.canCaptureScreen,
+                            control: (allowControl || group.control) && RemotePermissions.canControl,
+                            source: capturer, sink: injector)
+    }
+
+    func node(_ node: FerryNode, peer peerID: String, groupStream group: String, on: Bool) {
+        groupStreamChanged(group, peerID: peerID, on: on)
     }
 
     func node(_ node: FerryNode, remoteSession peer: PairedPeer, kind: RemoteKind, active: Bool) {

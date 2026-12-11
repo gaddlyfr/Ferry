@@ -268,4 +268,29 @@ final class GroupTests: XCTestCase {
         try await b.pokeSync(join.peer, host: "127.0.0.1", port: a.port, group: groupID)
         XCTAssertEqual(da.groupPokes, [groupID])
     }
+
+    @MainActor
+    func testStreamMessageReachesMember() async throws {
+        let da = TestDelegate(), db = TestDelegate()
+        let a = try node("a9", delegate: da, group: "482915")
+        let b = try node("b9", delegate: db)
+        let join = try await b.joinGroup(groupID, pin: "482915", host: "127.0.0.1", port: a.port)
+        try await b.notifyGroupStream(groupID, on: true, to: join.peer, host: "127.0.0.1", port: a.port)
+        try await b.notifyGroupStream(groupID, on: false, to: join.peer, host: "127.0.0.1", port: a.port)
+        XCTAssertEqual(da.streams.map(\.on), [true, false])
+        XCTAssertEqual(da.streams.first?.peer, "b9")
+    }
+
+    func testGroupScreenAccess() {
+        let none = FerryModel.groupAccess(peerGroups: ["g"], streaming: [], control: [])
+        XCTAssertFalse(none.view || none.control)
+        let stream = FerryModel.groupAccess(peerGroups: ["g"], streaming: ["g"], control: [])
+        XCTAssertTrue(stream.view)
+        XCTAssertFalse(stream.control, "Nadawanie to tylko oglądanie")
+        let control = FerryModel.groupAccess(peerGroups: ["g"], streaming: [], control: ["g"])
+        XCTAssertTrue(control.view && control.control)
+        let outsider = FerryModel.groupAccess(peerGroups: ["inna"], streaming: ["g"], control: ["g"])
+        XCTAssertFalse(outsider.view || outsider.control, "Spoza grupy — nic")
+    }
 }
+
