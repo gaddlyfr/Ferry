@@ -222,6 +222,7 @@ struct DeviceRow: View {
     }
 
     private var status: String {
+        if device.disconnected, device.peerQuit { return String(localized: "Ferry wyłączony na drugim komputerze") }
         if device.disconnected, device.pausedByPeer { return String(localized: "Rozłączony przez drugi komputer") }
         if device.disconnected { return device.nearby ? String(localized: "Rozłączony · w sieci") : String(localized: "Rozłączony") }
         if !device.paired, device.acceptsGuests { return String(localized: "W pobliżu · przyjmuje pliki od gości") }

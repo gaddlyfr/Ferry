@@ -33,6 +33,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Jeden model na całą aplikację (sieć startuje razem z aplikacją, nie z pierwszym otwarciem menu).
     let model = FerryModel()
 
+    private var announcedQuit = false
+
+    /// Zamknięcie Ferry: połączone komputery od razu dostają „rozłączony” (bez czekania, aż zgasną rozgłoszenia).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !FerryModel.isRunningTests, !announcedQuit, !model.onlinePaired.isEmpty else { return .terminateNow }
+        announcedQuit = true
+        Task { @MainActor in
+            await model.announceQuit()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     /// Kliknięcie ikony w Docku (gdy okno jest schowane) albo ponowne otwarcie Ferry z Findera — okno sieci.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { MainWindow.show(model: model) }

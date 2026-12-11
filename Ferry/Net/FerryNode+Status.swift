@@ -89,12 +89,14 @@ extension FerryNode {
     }
 
     /// Daje znać drugiej stronie, że ją rozłączyliśmy (`pause`) albo połączyliśmy z powrotem (`resume`) — PROTOCOL 8.5.
-    func notifyPause(_ paused: Bool, to peer: PairedPeer, host: String, port: UInt16) async throws {
+    func notifyPause(_ paused: Bool, to peer: PairedPeer, host: String, port: UInt16, reason: String? = nil) async throws {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
         guard session.has(Caps.pause) else { return }
         session.channel.channel.setTimeout(10)
-        try await session.channel.send(["t": paused ? "pause" : "resume"])
+        var message: [String: Any] = ["t": paused ? "pause" : "resume"]
+        if let reason { message["reason"] = reason }
+        try await session.channel.send(message)
         _ = try await session.channel.expect("ok")
         try? await session.channel.send(["t": "bye"])
     }

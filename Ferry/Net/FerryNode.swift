@@ -62,14 +62,15 @@ protocol FerryNodeDelegate: AnyObject {
     /// false = ten komputer jest rozłączony (sparowany, ale nic z nim nie wymieniamy) — połączenie dostaje błąd `paused`.
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool
     /// Druga strona nas rozłączyła (`pause`) albo połączyła z powrotem (`resume`).
-    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool)
+    /// `reason`: nil = kliknięcie użytkownika, `auto` = łączenie automatyczne po starcie, `quit` = zamknięcie Ferry.
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool, reason: String?)
     /// „Pytaj przed zmianą plików w Ferry Sync”: drugi komputer (prowadzący) chce nadpisać albo usunąć plik.
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
 }
 
 extension FerryNodeDelegate {
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { true }
-    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) {}
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool, reason: String?) {}
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool { true }
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer,
               timeout: TimeInterval) async -> Bool { true }
@@ -249,7 +250,8 @@ final class FerryNode: @unchecked Sendable {
                     let first = try? await session.channel.receive()
                     if case let .message(json)? = first, let type = json["t"] as? String, type == "pause" || type == "resume" {
                         try? await session.channel.send(["t": "ok"])
-                        await MainActor.run { self.delegate?.node(self, peer: peerID, pausedUs: type == "pause") }
+                        let reason = json["reason"] as? String
+                        await MainActor.run { self.delegate?.node(self, peer: peerID, pausedUs: type == "pause", reason: reason) }
                     } else {
                         try? await session.channel.send(["t": "error", "code": "paused"])
                     }
@@ -388,7 +390,8 @@ final class FerryNode: @unchecked Sendable {
                     try await channel.send(["t": "ok"])
                     let paused = json["t"] as? String == "pause"
                     let peerID = peer.id
-                    await MainActor.run { delegate?.node(self, peer: peerID, pausedUs: paused) }
+                    let reason = json["reason"] as? String
+                    await MainActor.run { delegate?.node(self, peer: peerID, pausedUs: paused, reason: reason) }
                 case let type?:
                     // Rozszerzenia z osobnych plików (sync, ekran, wspólna mysz) przejmują połączenie.
                     if try await serveExtension(type, json: json, session: session, peer: peer) { return }

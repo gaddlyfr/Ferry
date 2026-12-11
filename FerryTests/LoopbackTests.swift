@@ -30,8 +30,12 @@ final class TestDelegate: FerryNodeDelegate {
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { !blocked.contains(peerID) }
 
     var pausedBy: [String: Bool] = [:]
+    var pauseReasons: [String?] = []
 
-    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) { pausedBy[peerID] = pausedUs }
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool, reason: String?) {
+        pausedBy[peerID] = pausedUs
+        pauseReasons.append(reason)
+    }
 
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         approveSync ?? true
@@ -279,6 +283,11 @@ final class LoopbackTests: XCTestCase {
         XCTAssertEqual(delegateB.pausedBy["aaaa"], true)
         try await a.notifyPause(false, to: peerB, host: "127.0.0.1", port: b.port)
         XCTAssertEqual(delegateB.pausedBy["aaaa"], false)
+        // Powód („quit” przy zamykaniu, „auto” przy starcie) dociera do drugiej strony.
+        delegateB.pauseReasons = []
+        try await a.notifyPause(true, to: peerB, host: "127.0.0.1", port: b.port, reason: "quit")
+        try await a.notifyPause(false, to: peerB, host: "127.0.0.1", port: b.port, reason: "auto")
+        XCTAssertEqual(delegateB.pauseReasons, ["quit", "auto"])
         // „Połącz” musi dotrzeć także wtedy, gdy druga strona jest rozłączona (odrzuca wszystko inne).
         delegateB.blocked = ["aaaa"]
         try await a.notifyPause(true, to: peerB, host: "127.0.0.1", port: b.port)
@@ -295,6 +304,12 @@ final class LoopbackTests: XCTestCase {
         XCTAssertEqual(FerryModel.sessionDecision(disconnected: true, pausedByPeer: true, autoConnectOff: false), .reconnect)
         // „Łącz automatycznie” wyłączone — czeka na moje „Połącz”.
         XCTAssertEqual(FerryModel.sessionDecision(disconnected: true, pausedByPeer: true, autoConnectOff: true), .refuse)
+    }
+
+    func testResumeRespectsAutoConnect() {
+        XCTAssertTrue(FerryModel.resumeConnects(reason: nil, autoConnectOff: true), "„Połącz” po drugiej stronie łączy zawsze")
+        XCTAssertTrue(FerryModel.resumeConnects(reason: "auto", autoConnectOff: false), "Start z łączeniem automatycznym po obu stronach")
+        XCTAssertFalse(FerryModel.resumeConnects(reason: "auto", autoConnectOff: true), "Tu łączenie automatyczne wyłączone — czeka na „Połącz”")
     }
 
     @MainActor

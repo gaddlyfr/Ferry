@@ -161,6 +161,16 @@
         }
       }
     },
+    "%@ · Ferry wyłączony": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Ferry closed"
+          }
+        }
+      }
+    },
     "%@ · niesparowany": {
       "localizations": {
         "en": {
@@ -914,6 +924,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ferry as a regular app: devices, 3D network, transfers, clipboard, phone and settings"
+          }
+        }
+      }
+    },
+    "Ferry wyłączony na drugim komputerze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry is closed on the other computer"
           }
         }
       }

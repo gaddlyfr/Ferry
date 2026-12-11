@@ -20,8 +20,10 @@ struct DeviceItem: Identifiable, Equatable {
     var acceptsGuests = false
     /// Rozłączony (sparowany, ale nic z nim nie wymieniamy) — wtedy `online` jest false, a `nearby` mówi, czy jest w sieci.
     var disconnected = false
-    /// Druga strona rozłączyła ten Mac (tu nie da się „Połączyć” — decyzja jest po tamtej stronie).
+    /// Druga strona rozłączyła ten Mac.
     var pausedByPeer = false
+    /// …bo zamknęła Ferry (wróci samo, gdy go uruchomi, jeśli obie strony łączą się automatycznie).
+    var peerQuit = false
     var nearby = false
 
     var symbol: String { platform == "windows" ? "desktopcomputer" : "laptopcomputer" }
@@ -391,6 +393,7 @@ final class FerryModel {
                                   online: (heard || reached != nil) && !disconnected && !pausedByPeer)
             item.disconnected = disconnected
             item.pausedByPeer = pausedByPeer
+            item.peerQuit = pausedByPeer && peerQuitIDs.contains(peer.id)
             item.nearby = heard || reached != nil
             item.direct = reached != nil
             item.manualHost = peer.manualHost
@@ -459,6 +462,7 @@ final class FerryModel {
     func connect(_ device: DeviceItem) {
         disconnectedIDs.remove(device.id)
         remotePausedIDs.remove(device.id)
+        peerQuitIDs.remove(device.id)
         tellPeer(device, paused: false)
         refreshNow()
     }
@@ -477,9 +481,49 @@ final class FerryModel {
     }
 
     /// Druga strona od razu wie, że jest rozłączona (i nie próbuje synchronizować ani wysyłać).
-    private func tellPeer(_ device: DeviceItem, paused: Bool) {
+    private func tellPeer(_ device: DeviceItem, paused: Bool, reason: String? = nil) {
         guard let (peer, host, port) = address(of: device) else { return }
-        Task { try? await node.notifyPause(paused, to: peer, host: host, port: port) }
+        Task { try? await node.notifyPause(paused, to: peer, host: host, port: port, reason: reason) }
+    }
+
+    /// Komputery, które zamknęły Ferry (do napisu „Ferry wyłączony na drugim komputerze”).
+    private(set) var peerQuitIDs: Set<String> = []
+    /// Po starcie: komputery, którym już wysłaliśmy „resume / auto” (każdemu raz, gdy pojawi się w sieci).
+    @ObservationIgnored private var autoResumed: Set<String> = []
+
+    /// Łączenie automatyczne po uruchomieniu: każdy sparowany komputer z „Łącz automatycznie” dostaje „resume / auto”,
+    /// gdy tylko pojawi się w sieci — łączy się też, jeśli u siebie ma łączenie automatyczne (nawet po rozłączeniu po obu stronach).
+    private func autoResumeTick() {
+        for device in devices where device.paired && device.nearby && autoConnects(device) && !autoResumed.contains(device.id)
+            && !(disconnectedIDs.contains(device.id) && !remotePausedIDs.contains(device.id)) { // moje rozłączenie w tej sesji trzyma się
+            autoResumed.insert(device.id)
+            tellPeer(device, paused: false, reason: "auto")
+        }
+    }
+
+    /// Czy „resume” od drugiej strony łączy też tutaj: kliknięcie „Połącz” — zawsze; łączenie automatyczne po starcie —
+    /// tylko gdy tutaj też jest włączone „Łącz automatycznie”.
+    nonisolated static func resumeConnects(reason: String?, autoConnectOff: Bool) -> Bool {
+        reason != "auto" || !autoConnectOff
+    }
+
+    /// Zamykanie Ferry: połączone komputery dostają „pause / quit” i rozłączają się od razu (najwyżej 1,5 s czekania).
+    func announceQuit() async {
+        let targets = onlinePaired.compactMap { address(of: $0) }
+        guard !targets.isEmpty else { return }
+        let node = node
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                await withTaskGroup(of: Void.self) { sends in
+                    for (peer, host, port) in targets {
+                        sends.addTask { try? await node.notifyPause(true, to: peer, host: host, port: port, reason: "quit") }
+                    }
+                }
+            }
+            group.addTask { try? await Task.sleep(for: .seconds(1.5)) }
+            await group.next()
+            group.cancelAll()
+        }
     }
 
     /// Druga strona nas rozłączyła (powiadomienie albo odmowa `paused`) — rozłączamy się też tutaj; obie strony mają „Połącz”.
@@ -509,6 +553,7 @@ final class FerryModel {
         beacons = beacons.filter { now.timeIntervalSince($0.value.seen) < 60 }
         paired = store.all
         probeUnheard()
+        autoResumeTick()
         flushQueues()
         pollStatus()
     }
@@ -1314,14 +1359,18 @@ extension FerryModel: FerryNodeDelegate {
         }
     }
 
-    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) {
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool, reason: String?) {
         if pausedUs {
+            if reason == "quit" { peerQuitIDs.insert(peerID) } else { peerQuitIDs.remove(peerID) }
             notePausedByPeer(peerID)
         } else {
-            // Druga strona kliknęła „Połącz” — łączymy się też tutaj.
             remotePausedIDs.remove(peerID)
-            disconnectedIDs.remove(peerID)
-            refreshNow()
+            peerQuitIDs.remove(peerID)
+            // „Połącz” po drugiej stronie — zawsze; jej start z łączeniem automatycznym — jeśli tutaj też jest włączone.
+            if Self.resumeConnects(reason: reason, autoConnectOff: autoConnectOff.contains(peerID)) {
+                disconnectedIDs.remove(peerID)
+                refreshNow()
+            }
         }
     }
 
