@@ -111,6 +111,9 @@ extension FerryModel {
             Task { try? await node.notifyGroupLeave(group.id, to: peer, host: host, port: port) }
         }
         setGroupSync(false, for: group)
+        setStreaming(false, to: group)
+        setGroupControl(false, for: group)
+        liveStreams[group.id] = nil
         groupStore.remove(group.id)
         // Chwilę później (wiadomości wyszły), żeby `group-leave` szło jeszcze ze starym kluczem.
         Task {
@@ -145,24 +148,17 @@ extension FerryModel {
         }
     }
 
-    /// Członkowie moich grup widziani w sieci: sparowani dostają znacznik grupy, niesparowani — automatyczne dołączenie
-    /// (zaczyna komputer o mniejszym id; raz na minutę, najwyżej `groupAttemptLimit` nieudanych prób).
+    /// Członkowie moich grup widziani w sieci, z którymi nie ma jeszcze potwierdzonej grupy: automatyczne dołączenie PIN-em
+    /// (zaczyna komputer o mniejszym id; raz na minutę, najwyżej `groupAttemptLimit` nieudanych prób). Także sparowani
+    /// kodem — znacznik grupy daje dostęp (folder grupy, ekran), więc nie wystarczy samo rozgłoszenie, które da się podrobić.
     func reconcileGroups(with only: Beacon? = nil) {
         let now = Date()
         let mine = Dictionary(groups.filter { !$0.locked }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         guard !mine.isEmpty else { return }
         let heard = only.map { [$0] } ?? beacons.values.filter { now.timeIntervalSince($0.seen) < Self.onlineWindow }
-        var changed = false
         for beacon in heard {
-            let shared = beacon.groups.compactMap { mine[$0.id] }
-            guard let first = shared.first else { continue }
-            if let peer = store.peer(beacon.id) {
-                for group in shared where !peer.groupIDs.contains(group.id) {
-                    store.setGroup(group.id, member: true, for: peer.id)
-                    changed = true
-                }
-                continue
-            }
+            let known = store.peer(beacon.id)?.groupIDs ?? []
+            guard let first = beacon.groups.compactMap({ mine[$0.id] }).first(where: { !known.contains($0.id) }) else { continue }
             guard Self.shouldAutoJoin(me: identity.id, them: beacon.id, attempt: groupAttempts[beacon.id], now: now) else { continue }
             let failures = groupAttempts[beacon.id]?.failures ?? 0
             groupAttempts[beacon.id] = (now, failures)
@@ -178,7 +174,6 @@ extension FerryModel {
                 refreshGroups()
             }
         }
-        if changed { refreshPaired() }
     }
 
     /// Czy ten Mac ma zacząć dołączanie do członka grupy: tylko mniejsze id (bez dwóch rozmów naraz), raz na
