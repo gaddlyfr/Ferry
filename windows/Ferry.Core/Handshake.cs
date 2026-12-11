@@ -20,7 +20,14 @@ public static class Caps
     public const string Pause = "pause";
     /// <summary>Wideo H.264 — zgłaszane tylko, gdy strona umie kodować i dekodować (Windows: sonda Media Foundation).</summary>
     public const string H264 = "h264";
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Resume, ClipImage, Sync, Screen, ScreenConfig, Kvm, Status, ClipGet, Displays, KvmDrag, Wait, Pause };
+    /// <summary>PROTOCOL 9: grupy — dołączanie PIN-em, grupy w rozgłoszeniu, group-leave.</summary>
+    public const string Group = "group";
+    /// <summary>PROTOCOL 9.7: wspólny folder grupy (pole „group” w sync-*). Osobna funkcja — 1.8.0 pominąłby pole.</summary>
+    public const string GroupSync = "group-sync";
+    /// <summary>PROTOCOL 9.8: nadawanie ekranu grupie (group-stream).</summary>
+    public const string GroupScreen = "group-screen";
+    public static readonly IReadOnlySet<string> All = new HashSet<string>
+        { Resume, ClipImage, Sync, Screen, ScreenConfig, Kvm, Status, ClipGet, Displays, KvmDrag, Wait, Pause, Group, GroupSync, GroupScreen };
     public static readonly IReadOnlySet<string> None = new HashSet<string>();
 }
 
@@ -30,6 +37,8 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
     public IReadOnlySet<string> Caps { get; init; } = Ferry.Core.Caps.None;
     /// <summary>Wersja aplikacji (do diagnozy; opcjonalna).</summary>
     public string? App { get; init; }
+    /// <summary>Tylko mode „group” od klienta: id grupy, do której dołącza (PROTOCOL 9).</summary>
+    public string? Group { get; init; }
 
     public static readonly string? AppVersion = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } v ? v.ToString(3) : null;
 
@@ -38,11 +47,12 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
         var json = new JsonObject
         {
             ["t"] = "hello", ["v"] = 1, ["id"] = Id, ["name"] = Name, ["platform"] = Platform,
-            ["mode"] = Mode switch { PairMode.Pair => "pair", PairMode.Guest => "guest", _ => "paired" },
+            ["mode"] = Mode switch { PairMode.Pair => "pair", PairMode.Guest => "guest", PairMode.Group => "group", _ => "paired" },
             ["key"] = Convert.ToBase64String(Key), ["nonce"] = Convert.ToBase64String(Nonce),
         };
         if (Caps.Count > 0) json["caps"] = new JsonArray(Caps.Order().Select(c => (JsonNode)c).ToArray());
         if (App != null) json["app"] = App;
+        if (Group != null) json["group"] = Group;
         return json;
     }
 
@@ -53,7 +63,7 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
         if (Str("t") != "hello") throw new FerryException(FerryError.Protocol, "oczekiwano hello");
         if (!(json["v"] is JsonValue ver && ver.TryGetValue<int>(out var v) && v == 1)) throw new FerryException(FerryError.Remote, "version");
         var id = Str("id");
-        var mode = Str("mode") switch { "pair" => PairMode.Pair, "paired" => PairMode.Paired, "guest" => PairMode.Guest, _ => (PairMode?)null };
+        var mode = Str("mode") switch { "pair" => PairMode.Pair, "paired" => PairMode.Paired, "guest" => PairMode.Guest, "group" => PairMode.Group, _ => (PairMode?)null };
         byte[]? key = TryBase64(Str("key")), nonce = TryBase64(Str("nonce"));
         if (string.IsNullOrEmpty(id) || id.Length > 64 || mode == null || key?.Length != 65 || nonce?.Length != 32)
             throw new FerryException(FerryError.Protocol, "zły hello");
@@ -63,7 +73,11 @@ public sealed record Hello(string Id, string Name, string Platform, PairMode Mod
             foreach (var item in array)
                 if (item is JsonValue v2 && v2.TryGetValue<string>(out var c)) caps.Add(c);
         return new Hello(id.ToLowerInvariant(), name.Length > 64 ? name[..64] : name,
-            Str("platform") == "windows" ? "windows" : "mac", mode.Value, key, nonce) { Caps = caps, App = Str("app") is { } a ? a[..Math.Min(a.Length, 32)] : null };
+            Str("platform") == "windows" ? "windows" : "mac", mode.Value, key, nonce)
+        {
+            Caps = caps, App = Str("app") is { } a ? a[..Math.Min(a.Length, 32)] : null,
+            Group = Str("group") is { Length: > 0 and <= 64 } g ? g.ToLowerInvariant() : null,
+        };
     }
 
     private static byte[]? TryBase64(string? text)
@@ -79,6 +93,10 @@ public sealed record Session(SecureChannel Channel, Hello Peer, PairMode Mode, s
     /// <summary>Rozszerzenia dostępne w tej sesji (obie strony je mają).</summary>
     public IReadOnlySet<string> Caps { get; init; } = Ferry.Core.Caps.None;
     public bool Has(string cap) => Caps.Contains(cap);
+    /// <summary>Do uzgodnienia z PIN-em (PROTOCOL 9): nonce klienta || nonce serwera i klucze z obu „hello”.</summary>
+    public byte[] Sid { get; init; } = [];
+    public byte[] ClientKey { get; init; } = [];
+    public byte[] ServerKey { get; init; } = [];
 }
 
 public static class Handshake
@@ -98,10 +116,16 @@ public static class Handshake
     public static Task<Session> ClientGuestAsync(FrameChannel channel, LocalIdentity identity) =>
         ClientAsync(channel, identity, PairMode.Guest, _ => null);
 
-    private static async Task<Session> ClientAsync(FrameChannel channel, LocalIdentity identity, PairMode mode, Func<string, byte[]?> keyFor)
+    /// <summary>Dołączenie do grupy (PROTOCOL 9.2): po „hello” trzeba jeszcze uzgodnić PIN (FerryNode.RunGroupJoinAsync).</summary>
+    public static Task<Session> ClientGroupAsync(FrameChannel channel, LocalIdentity identity, string group) =>
+        ClientAsync(channel, identity, PairMode.Group, _ => null, group);
+
+    private static async Task<Session> ClientAsync(FrameChannel channel, LocalIdentity identity, PairMode mode, Func<string, byte[]?> keyFor,
+        string? group = null)
     {
         using var key = FerryCrypto.NewKey();
-        var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32)) { Caps = identity.Caps, App = Hello.AppVersion };
+        var hello = new Hello(identity.Id, identity.Name, identity.Platform, mode, FerryCrypto.PublicKey(key), FerryCrypto.Random(32))
+            { Caps = identity.Caps, App = Hello.AppVersion, Group = group };
         await channel.SendAsync(Plain(hello.ToJson()));
         var reply = Hello.Parse(SecureChannel.ParseJson(await channel.ReceiveAsync()));
         var pairedKey = mode != PairMode.Paired ? null : keyFor(reply.Id) ?? throw new FerryException(FerryError.UnknownDevice);
@@ -121,12 +145,15 @@ public static class Handshake
                 throw new FerryException(FerryError.UnknownDevice);
             }
         }
-        return new Session(secure, reply, mode, keys.Code, keys.PairKey) { Caps = identity.Caps.Intersect(reply.Caps).ToHashSet() };
+        return new Session(secure, reply, mode, keys.Code, keys.PairKey)
+        {
+            Caps = identity.Caps.Intersect(reply.Caps).ToHashSet(), Sid = [.. hello.Nonce, .. reply.Nonce], ClientKey = hello.Key, ServerKey = reply.Key,
+        };
     }
 
-    /// <summary>Strona nasłuchująca.</summary>
+    /// <summary>Strona nasłuchująca. <paramref name="canJoinGroup"/> — null albo kod błędu (no-group, group-locked, busy; PROTOCOL 9.2).</summary>
     public static async Task<Session> ServerAsync(FrameChannel channel, LocalIdentity identity, Func<string, byte[]?> keyFor, Func<bool> canPair,
-        Func<bool>? canGuest = null)
+        Func<bool>? canGuest = null, Func<string, string?>? canJoinGroup = null)
     {
         Hello request;
         try
@@ -156,6 +183,15 @@ public static class Handshake
                 throw new FerryException(FerryError.Remote, "guest-off");
             }
         }
+        else if (request.Mode == PairMode.Group)
+        {
+            var refusal = canJoinGroup == null ? "no-group" : canJoinGroup(request.Group ?? "");
+            if (refusal != null)
+            {
+                await TrySend(channel, new JsonObject { ["t"] = "error", ["code"] = refusal });
+                throw new FerryException(FerryError.Remote, refusal);
+            }
+        }
         else if (!canPair())
         {
             await TrySend(channel, new JsonObject { ["t"] = "error", ["code"] = "busy" });
@@ -172,7 +208,10 @@ public static class Handshake
             await secure.ExpectAsync("auth");
             await secure.SendAsync(new JsonObject { ["t"] = "auth" });
         }
-        return new Session(secure, request, request.Mode, keys.Code, keys.PairKey) { Caps = identity.Caps.Intersect(request.Caps).ToHashSet() };
+        return new Session(secure, request, request.Mode, keys.Code, keys.PairKey)
+        {
+            Caps = identity.Caps.Intersect(request.Caps).ToHashSet(), Sid = [.. request.Nonce, .. reply.Nonce], ClientKey = request.Key, ServerKey = reply.Key,
+        };
     }
 
     private static async Task TrySend(FrameChannel channel, JsonObject json)

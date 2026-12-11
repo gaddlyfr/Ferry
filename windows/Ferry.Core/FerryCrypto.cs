@@ -4,8 +4,9 @@ using System.Text;
 
 namespace Ferry.Core;
 
-/// <summary>Guest — gość bez parowania: tylko wysyła pliki, gdy odbiorca ma włączony tryb gościa (PROTOCOL 7.4).</summary>
-public enum PairMode { Pair, Paired, Guest }
+/// <summary>Guest — gość bez parowania: tylko wysyła pliki, gdy odbiorca ma włączony tryb gościa (PROTOCOL 7.4).
+/// Group — dołączanie do grupy PIN-em (PROTOCOL 9): klucze jak przy parowaniu, potem uzgodnienie z PIN-em.</summary>
+public enum PairMode { Pair, Paired, Guest, Group }
 
 /// <summary>Klucze sesji (docs/PROTOCOL.md, 3.2).</summary>
 public sealed record SessionKeys(byte[] ClientToServer, byte[] ServerToClient, string? Code, byte[]? PairKey);
