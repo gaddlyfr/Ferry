@@ -219,3 +219,7 @@ Odbiorca może wstrzymać odpowiedź na `files`, aż użytkownik kliknie Akceptu
 
 ### 8.3 Wiele folderów synchronizowanych
 Każda para komputerów synchronizuje osobny folder; protokół się nie zmienia — każda strona sama wybiera folder dla danego `id`. Mac: `~/Ferry Sync/<nazwa komputera>` (nazwa ustalona raz), osobna baza `sync-<id>.json`. Windows (1.4) ma jeden folder dla jednego komputera — zgodne.
+
+### 8.4 Podtrzymanie czekania na decyzję (`wait`, funkcja `wait`)
+Gdy obie strony mają w `hello` funkcję `wait`, odbiorca czekający na decyzję użytkownika (8.1, 8.2) wysyła co ok. 10 s `{"t":"wait"}`. Nadawca czekający na `ok` pomija `wait` i liczy swój limit (30 s; przy `sync-put`/`sync-delete` 60 s) od nowa po każdym. Czas na decyzję rośnie wtedy do **2 minut**. Ostatnie `wait` zawsze wychodzi przed właściwą odpowiedzią. Bez funkcji `wait` po którejś stronie — limity z 8.1/8.2 (25 s / 55 s).
+

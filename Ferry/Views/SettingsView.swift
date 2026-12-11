@@ -28,7 +28,7 @@ struct SettingsView: View {
                     Toggle("Wspólny schowek (wysyłaj i odbieraj tekst)", isOn: $model.clipboardSync)
                     Toggle("Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)", isOn: $model.allowClipboardPull)
                     Toggle("Odbieraj pliki", isOn: $model.receiveFiles)
-                    Toggle("Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — \(Int(FerryNode.approvalTimeout)) s na decyzję)", isOn: $model.confirmIncomingFiles)
+                    Toggle("Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — do 2 min; z Ferry na Windows 1.4 — 25 s)", isOn: $model.confirmIncomingFiles)
                         .disabled(!model.receiveFiles)
                     Toggle("Pokaż w Finderze po odebraniu", isOn: $model.revealReceived)
                     Toggle("Pokazuj stan tego Maca sparowanym komputerom (bateria, procesor, pamięć, dysk)", isOn: $model.shareStatus)

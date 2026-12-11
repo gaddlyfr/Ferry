@@ -25,13 +25,19 @@ final class TestDelegate: FerryNodeDelegate {
 
     func node(_ node: FerryNode, pairingEndedWith peerID: String) {}
 
-    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool {
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         approveSync ?? true
     }
 
-    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool {
+    /// Ile „użytkownik” myśli przed decyzją (test podtrzymywania `wait`).
+    var approvalDelay: TimeInterval = 0
+    var approvalTimeouts: [TimeInterval] = []
+
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         guard let approveFiles else { return true }
         approvalRequests += 1
+        approvalTimeouts.append(timeout)
+        if approvalDelay > 0 { try? await Task.sleep(for: .seconds(approvalDelay)) }
         return approveFiles
     }
 
@@ -220,6 +226,28 @@ final class LoopbackTests: XCTestCase {
         try await a.sendFiles([file], to: peerB, host: "127.0.0.1", port: b.port)
         try await waitUntil { FileManager.default.fileExists(atPath: self.b.downloads.appending(path: "do-akceptacji.txt").path) }
         XCTAssertEqual(delegateB.approvalRequests, 2)
+    }
+
+    @MainActor
+    func testApprovalKeptAliveWithWait() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        let file = root.appending(path: "dlugo.txt")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file)
+        // Nadawca czeka na odpowiedź 1 s, „użytkownik” myśli 2 s — przechodzi tylko dzięki `wait` co 0,3 s.
+        let (reply, interval) = (FerryNode.replyTimeout, FerryNode.waitInterval)
+        FerryNode.replyTimeout = 1
+        FerryNode.waitInterval = 0.3
+        defer {
+            FerryNode.replyTimeout = reply
+            FerryNode.waitInterval = interval
+        }
+        delegateB.approveFiles = true
+        delegateB.approvalDelay = 2
+        try await a.sendFiles([file], to: peerB, host: "127.0.0.1", port: b.port)
+        try await waitUntil { FileManager.default.fileExists(atPath: self.b.downloads.appending(path: "dlugo.txt").path) }
+        XCTAssertEqual(delegateB.approvalTimeouts, [FerryNode.longApprovalTimeout], "Mac ↔ Mac: 2 minuty na decyzję")
     }
 
     @MainActor

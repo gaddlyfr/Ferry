@@ -24,7 +24,9 @@ enum Caps {
     static let clipGet = "clip-get"
     static let displays = "displays"
     static let kvmDrag = "kvm-drag"
-    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag]
+    // 1.7 (PROTOCOL 8.4): odbiorca może podtrzymywać czekanie na decyzję użytkownika wiadomościami `wait`.
+    static let wait = "wait"
+    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).

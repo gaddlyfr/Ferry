@@ -58,14 +58,15 @@ protocol FerryNodeDelegate: AnyObject {
     /// Pliki przeciągnięte przez krawędź dotarły (id paczki, ścieżki najwyższego poziomu w folderze tymczasowym).
     func node(_ node: FerryNode, dragReceived batch: String, urls: [URL])
     /// „Pytaj przed przyjęciem plików”: decyzja użytkownika (najwyżej `FerryNode.approvalTimeout`, potem odmowa).
-    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
     /// „Pytaj przed zmianą plików w Ferry Sync”: drugi komputer (prowadzący) chce nadpisać albo usunąć plik.
-    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
 }
 
 extension FerryNodeDelegate {
-    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool { true }
-    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool { true }
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool { true }
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer,
+              timeout: TimeInterval) async -> Bool { true }
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -74,8 +75,33 @@ final class FerryNode: @unchecked Sendable {
     static let chunkSize = 256 * 1024
     static let maxClipboardBytes = 1_048_576
     static let maxImageBytes: Int64 = 32 * 1_048_576
-    /// Ile czekamy na „Akceptuj” przy przychodzących plikach — nadawca czeka na odpowiedź 30 s (Mac i Windows).
+    /// Ile czekamy na „Akceptuj” przy przychodzących plikach — nadawca bez `wait` czeka na odpowiedź 30 s (Windows 1.4).
     static let approvalTimeout: TimeInterval = 25
+    /// Z nadawcą, który zna `wait` (PROTOCOL 8.4): do 2 minut, z `wait` co `waitInterval`.
+    static let longApprovalTimeout: TimeInterval = 120
+    nonisolated(unsafe) static var waitInterval: TimeInterval = 10
+    /// Ile nadawca czeka na odpowiedź (każde `wait` liczy od nowa).
+    nonisolated(unsafe) static var replyTimeout: TimeInterval = 30
+
+    /// Czeka na decyzję użytkownika. Druga strona zna `wait` → do 2 min, podtrzymywane co chwilę; inaczej `short`.
+    func waitForDecision(on session: Session, short: TimeInterval, _ decide: (TimeInterval) async -> Bool) async -> Bool {
+        let canWait = session.has(Caps.wait)
+        let timeout = canWait ? Self.longApprovalTimeout : short
+        session.channel.channel.setTimeout(timeout + 5)
+        let channel = session.channel
+        let keepalive: Task<Void, Never>? = canWait ? Task {
+            while true {
+                try? await Task.sleep(for: .seconds(Self.waitInterval))
+                if Task.isCancelled { return }
+                try? await channel.send(["t": "wait"])
+            }
+        } : nil
+        let decision = await decide(timeout)
+        // Ostatnie `wait` musi wyjść przed odpowiedzią — czekamy, aż zadanie podtrzymujące naprawdę się skończy.
+        keepalive?.cancel()
+        await keepalive?.value
+        return decision
+    }
 
     let identity: LocalIdentity
     let store: PeerStore
@@ -266,9 +292,10 @@ final class FerryNode: @unchecked Sendable {
                     // Przeciąganie przez krawędź robi sam użytkownik — bez pytania; reszta może czekać na „Akceptuj”.
                     let dragging = guest == nil && session.has(Caps.kvmDrag) && Self.dragFolder(json["drag"] as? String) != nil
                     if !dragging {
-                        channel.channel.setTimeout(Self.approvalTimeout + 5)
                         let delegate = await MainActor.run { self.delegate }
-                        let approved = await delegate?.node(self, approveFiles: count, bytes: bytes, from: peer) ?? true
+                        let approved = await waitForDecision(on: session, short: Self.approvalTimeout) { timeout in
+                            await delegate?.node(self, approveFiles: count, bytes: bytes, from: peer, timeout: timeout) ?? true
+                        }
                         guard approved else {
                             try await channel.send(["t": "error", "code": "declined"])
                             continue
@@ -522,7 +549,7 @@ final class FerryNode: @unchecked Sendable {
         if resume { announce["batch"] = batch }
         if let dragBatch, session.has(Caps.kvmDrag) { announce["drag"] = dragBatch }
         try await channel.send(announce)
-        _ = try await channel.expect("ok")
+        _ = try await channel.expectReply("ok", timeout: Self.replyTimeout)
         var sent = alreadySent
         var lastReport = Date.distantPast
         for item in items {

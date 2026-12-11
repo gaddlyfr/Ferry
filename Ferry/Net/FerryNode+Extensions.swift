@@ -43,7 +43,7 @@ extension FerryNode {
             }
             let mtime = (json["mtime"] as? NSNumber)?.doubleValue
             if let url = folder.url(for: path), FileManager.default.fileExists(atPath: url.path),
-               await !approveSyncChange(path, deletion: false, peer: peer, channel: channel) {
+               await !approveSyncChange(path, deletion: false, peer: peer, session: session) {
                 // Odmowa: plik nie jest zapisywany, „ok” dla prowadzącego — w następnej rundzie wyjdzie konflikt
                 // i obie wersje zostaną (moja nie ginie).
                 try await drainFile(on: channel)
@@ -59,7 +59,7 @@ extension FerryNode {
         case "sync-delete":
             guard let path = json["path"] as? String else { throw FerryError.protocolViolation("sync-delete") }
             // Odmowa: plik zostaje — w następnej rundzie wróci na drugą stronę.
-            if await approveSyncChange(path, deletion: true, peer: peer, channel: channel) { folder.delete(path) }
+            if await approveSyncChange(path, deletion: true, peer: peer, session: session) { folder.delete(path) }
             try await channel.send(["t": "ok"])
         case "sync-poke":
             try await channel.send(["t": "ok"])
@@ -145,10 +145,12 @@ extension FerryNode {
         }
     }
 
-    private func approveSyncChange(_ path: String, deletion: Bool, peer: PairedPeer, channel: SecureChannel) async -> Bool {
-        channel.channel.setTimeout(55) // prowadzący czeka na „ok” 60 s
+    private func approveSyncChange(_ path: String, deletion: Bool, peer: PairedPeer, session: Session) async -> Bool {
         let delegate = await MainActor.run { self.delegate }
-        return await delegate?.node(self, approveSyncChange: path, deletion: deletion, from: peer) ?? true
+        // Prowadzący bez `wait` czeka na „ok” 60 s.
+        return await waitForDecision(on: session, short: 55) { timeout in
+            await delegate?.node(self, approveSyncChange: path, deletion: deletion, from: peer, timeout: timeout) ?? true
+        }
     }
 
     /// Runda wymaga decyzji użytkownika (zmiany nadpisujące albo usuwające jego pliki) — pytamy bez otwartego połączenia.
@@ -193,7 +195,7 @@ extension FerryNode {
                 report.deleted += 1
             case let .deleteRemote(path):
                 try await channel.send(["t": "sync-delete", "path": path])
-                _ = try await channel.expect("ok")
+                _ = try await channel.expectReply("ok", timeout: 60)
                 report.deleted += 1
             case let .conflict(path):
                 let copy = SyncPlanner.conflictName(path, device: identity.name)
@@ -225,7 +227,7 @@ extension FerryNode {
     private func push(_ path: String, from folder: SyncFolder, on channel: SecureChannel) async throws {
         guard let url = folder.url(for: path) else { return }
         try await sendSyncFile(url, path: path, on: channel, header: ["t": "sync-put", "path": path])
-        _ = try await channel.expect("ok")
+        _ = try await channel.expectReply("ok", timeout: 60)
     }
 
     /// Strona nieprowadząca: „u mnie coś się zmieniło”.

@@ -1163,19 +1163,19 @@ final class FerryModel {
 }
 
 extension FerryModel: FerryNodeDelegate {
-    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool {
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         guard confirmIncomingFiles else { return true }
         let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         return await requestApproval(title: String(localized: "\(peer.name) chce wysłać pliki"),
-                                     detail: String(localized: "Plików: \(count) · \(size)"), timeout: FerryNode.approvalTimeout)
+                                     detail: String(localized: "Plików: \(count) · \(size)"), timeout: timeout)
     }
 
-    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool {
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         guard confirmSyncChanges else { return true }
         if let decision = syncDecisions[peer.id], decision.until > Date() { return decision.accept }
         let accept = await requestApproval(title: String(localized: "\(peer.name) chce zmienić pliki w Ferry Sync"),
                                            detail: deletion ? String(localized: "Usunięcie: \(path)") : String(localized: "Zmiana: \(path)"),
-                                           timeout: 45)
+                                           timeout: timeout - 5)
         // Jedna decyzja na całą rundę synchronizacji (kolejne pliki od razu).
         syncDecisions[peer.id] = (accept, Date().addingTimeInterval(120))
         return accept

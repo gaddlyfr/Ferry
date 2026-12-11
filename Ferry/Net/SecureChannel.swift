@@ -81,7 +81,20 @@ final class SecureChannel: @unchecked Sendable {
 
     /// Czeka na wiadomość danego typu; `error` z drugiej strony zamienia na wyjątek.
     func expect(_ type: String) async throws -> [String: Any] {
-        let incoming = try await receive()
+        try check(try await receive(), type)
+    }
+
+    /// Odpowiedź, na którą druga strona może kazać poczekać (`wait`, PROTOCOL 8.4) — każde `wait` przedłuża czas o `timeout`.
+    func expectReply(_ type: String, timeout: TimeInterval) async throws -> [String: Any] {
+        while true {
+            channel.setTimeout(timeout)
+            let incoming = try await receive()
+            if case let .message(json) = incoming, json["t"] as? String == "wait" { continue }
+            return try check(incoming, type)
+        }
+    }
+
+    private func check(_ incoming: Incoming, _ type: String) throws -> [String: Any] {
         guard case let .message(json) = incoming else { throw FerryError.protocolViolation("oczekiwano \(type)") }
         if json["t"] as? String == "error" {
             throw FerryError.remote(code: json["code"] as? String ?? "?", message: json["message"] as? String)
