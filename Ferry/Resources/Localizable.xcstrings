@@ -131,6 +131,36 @@
         }
       }
     },
+    "%@ · niesparowany": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · not paired"
+          }
+        }
+      }
+    },
+    "%@ · poza siecią": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · offline"
+          }
+        }
+      }
+    },
+    "%@ · w sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · online"
+          }
+        }
+      }
+    },
     "%@ — podgląd": {
       "localizations": {
         "en": {
@@ -295,6 +325,58 @@
         }
       }
     },
+    "%lld urządzeń": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld device"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld devices"
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld urządzenia"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld urządzeń"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld urządzenie"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld urządzenia"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "1 dzień": {
       "localizations": {
         "en": {
@@ -422,6 +504,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No pairing request."
+          }
+        }
+      }
+    },
+    "Brak sparowanych komputerów — sparuj komputer z menu Ferry w pasku.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No paired computers — pair one from the Ferry menu bar."
           }
         }
       }
@@ -756,6 +848,16 @@
         }
       }
     },
+    "Historia przesyłek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer history"
+          }
+        }
+      }
+    },
     "Historia schowka": {
       "localizations": {
         "en": {
@@ -826,6 +928,16 @@
         }
       }
     },
+    "Kliknij kulkę, żeby zobaczyć szczegóły. Przeciągnij, żeby obrócić; przewiń, żeby przybliżyć.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click a ball to see details. Drag to rotate; scroll to zoom."
+          }
+        }
+      }
+    },
     "Kliknij, żeby skopiować": {
       "localizations": {
         "en": {
@@ -882,6 +994,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cursor leaves through the edge"
+          }
+        }
+      }
+    },
+    "Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac"
           }
         }
       }
@@ -1106,6 +1228,16 @@
         }
       }
     },
+    "Obrót": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotation"
+          }
+        }
+      }
+    },
     "Od: %@ · %@": {
       "localizations": {
         "en": {
@@ -1166,6 +1298,26 @@
         }
       }
     },
+    "Odebrany od: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received from: %@"
+          }
+        }
+      }
+    },
+    "Odebrany plik": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received file"
+          }
+        }
+      }
+    },
     "Odrzuć": {
       "localizations": {
         "en": {
@@ -1176,12 +1328,32 @@
         }
       }
     },
+    "Odznacz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deselect"
+          }
+        }
+      }
+    },
     "Ogólne": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "General"
+          }
+        }
+      }
+    },
+    "Okno Ferry: komputery i ich pliki w 3D": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry window: computers and their files in 3D"
           }
         }
       }
@@ -1202,6 +1374,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open"
+          }
+        }
+      }
+    },
+    "Otwórz folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open folder"
           }
         }
       }
@@ -1303,6 +1485,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The file arrived damaged (checksum mismatch)."
+          }
+        }
+      }
+    },
+    "Plik we wspólnym folderze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File in the shared folder"
           }
         }
       }
@@ -1433,6 +1625,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Below"
+          }
+        }
+      }
+    },
+    "Podfolder wspólnego folderu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subfolder of the shared folder"
+          }
+        }
+      }
+    },
+    "Podgląd ekranu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen view"
           }
         }
       }
@@ -1657,6 +1869,16 @@
         }
       }
     },
+    "Przesyłanie w toku": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer in progress"
+          }
+        }
+      }
+    },
     "Przyjmij od gościa (10 min)": {
       "localizations": {
         "en": {
@@ -1734,6 +1956,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Network"
+          }
+        }
+      }
+    },
+    "Sieć Ferry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry network"
           }
         }
       }
@@ -1828,6 +2060,16 @@
         }
       }
     },
+    "Steruj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control"
+          }
+        }
+      }
+    },
     "Steruj komputerem": {
       "localizations": {
         "en": {
@@ -1908,12 +2150,32 @@
         }
       }
     },
+    "Tego pliku nie ma już w tym miejscu na dysku.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is no longer at this location on disk."
+          }
+        }
+      }
+    },
     "Telefon": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Phone"
+          }
+        }
+      }
+    },
+    "Ten Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac"
           }
         }
       }
@@ -2240,12 +2502,32 @@
         }
       }
     },
+    "We wspólnym folderze z: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In the folder shared with: %@"
+          }
+        }
+      }
+    },
     "Wersja %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Version %@"
+          }
+        }
+      }
+    },
+    "Windows": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows"
           }
         }
       }
@@ -2276,6 +2558,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shared mouse needs Accessibility permission (System Settings → Privacy & Security)."
+          }
+        }
+      }
+    },
+    "Wspólny folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared folder"
+          }
+        }
+      }
+    },
+    "Wspólny folder z: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder shared with: %@"
           }
         }
       }
@@ -2378,6 +2680,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sent %1$@ · received %2$@"
+          }
+        }
+      }
+    },
+    "Wysłany do: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to: %@"
+          }
+        }
+      }
+    },
+    "Wysłany plik": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent file"
           }
         }
       }

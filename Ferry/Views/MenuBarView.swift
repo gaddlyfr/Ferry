@@ -45,6 +45,10 @@ struct MenuBarView: View {
                 Text(model.deviceName).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             }
             Spacer()
+            Button("Sieć", systemImage: "circle.hexagongrid") { NetworkWindow.show(model: model) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(Text("Okno Ferry: komputery i ich pliki w 3D"))
             Button {
                 openWindow(id: FerryApp.settingsWindowID)
                 NSApp.activate(ignoringOtherApps: true)

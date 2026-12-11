@@ -43,6 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Jeden model na całą aplikację (sieć startuje razem z aplikacją, nie z pierwszym otwarciem menu).
     let model = FerryModel()
 
+    /// Kliknięcie ikony w Docku (gdy okno jest schowane) albo ponowne otwarcie Ferry z Findera — okno sieci.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { NetworkWindow.show(model: model) }
+        return true
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
     }
