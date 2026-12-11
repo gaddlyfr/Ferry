@@ -69,6 +69,9 @@ enum MacDisplays {
 final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked Sendable {
     private let lock = NSLock()
     private var stream: SCStream?
+    /// Filtr i ustawienia bieżącego strumienia — do jednorazowego zrzutu, gdy strumień nie oddaje pierwszej klatki.
+    private var streamFilter: SCContentFilter?
+    private var streamConfig: SCStreamConfiguration?
     private var streamSize: (width: Int, fps: Int, display: CGDirectDisplayID)?
     /// Obszar ekranu z podglądu — do przeliczania współrzędnych myszy (`move`).
     private var bounds = CGDisplayBounds(CGMainDisplayID())
@@ -106,10 +109,13 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
     func capture(_ settings: ScreenSettings, codec: ScreenCodec) async throws -> ScreenFrame {
         guard codec == .h264 else { return try await captureJPEG(settings) }
         try await ensureStream(settings)
+        await primeFirstFrame()
         let deadline = Date().addingTimeInterval(latestBuffer() == nil ? Self.firstFrameWait : max(2 / Double(settings.fps), 0.05))
         while Date() < deadline {
             lock.lock()
-            let fresh = sequence > delivered || keyRequested
+            // Prośba o klatkę kluczową (wysyłana przed pierwszą klatką) to nie obraz — bez `latest` czekamy dalej.
+            // Wcześniej pętla kończyła się od razu i pierwszy podgląd ze sterowaniem dostawał „Brak ekranu”.
+            let fresh = latest != nil && (sequence > delivered || keyRequested)
             lock.unlock()
             if fresh { break }
             try await Task.sleep(nanoseconds: 2_000_000)
@@ -131,6 +137,7 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
 
     private func captureJPEG(_ settings: ScreenSettings) async throws -> ScreenFrame {
         try await ensureStream(settings)
+        await primeFirstFrame()
         // Czekamy na nową klatkę (najwyżej dwa okresy); brak = obraz się nie zmienił → powtórka bez kodowania.
         let deadline = Date().addingTimeInterval(latestBuffer() == nil ? Self.firstFrameWait : max(2 / Double(settings.fps), 0.05))
         while Date() < deadline {
@@ -170,6 +177,29 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
         VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
         return image.flatMap { jpeg($0, quality: quality) }
     }
+
+    /// Nieruchomy ekran (np. ktoś steruje Makiem z PC i nic się tu nie rusza): ScreenCaptureKit nie oddaje pierwszej
+    /// klatki, dopóki obraz się nie zmieni — PC dostawał „Brak ekranu do udostępnienia” albo zerwane połączenie.
+    /// Po krótkiej chwili bierzemy jednorazowy zrzut tym samym filtrem i ustawieniami; dalej działa strumień.
+    private func primeFirstFrame() async {
+        let until = Date().addingTimeInterval(Self.streamFirstFrameGrace)
+        while latestBuffer() == nil, Date() < until { try? await Task.sleep(nanoseconds: 20_000_000) }
+        lock.lock()
+        let filter = streamFilter, config = streamConfig, missing = latest == nil
+        lock.unlock()
+        guard missing, let filter, let config,
+              let sample = try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config),
+              let buffer = sample.imageBuffer else { return }
+        lock.lock()
+        if latest == nil {
+            latest = buffer
+            sequence += 1
+        }
+        lock.unlock()
+    }
+
+    /// Ile czekamy na pierwszą klatkę ze strumienia, zanim weźmiemy zrzut.
+    static let streamFirstFrameGrace: TimeInterval = 1
 
     private func latestBuffer() -> CVPixelBuffer? {
         lock.lock()
@@ -215,10 +245,15 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = true
         config.queueDepth = 4
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        lock.lock()
+        streamFilter = filter
+        streamConfig = config
+        lock.unlock()
         if let running {
             try await running.updateConfiguration(config)
         } else {
-            let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: nil)
+            let stream = SCStream(filter: filter, configuration: config, delegate: nil)
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
             try await stream.startCapture()
             lock.lock()
@@ -246,6 +281,8 @@ final class ScreenCapturer: NSObject, ScreenSource, SCStreamOutput, @unchecked S
         lock.lock()
         let running = stream
         stream = nil
+        streamFilter = nil
+        streamConfig = nil
         streamSize = nil
         latest = nil
         lastFrame = nil
