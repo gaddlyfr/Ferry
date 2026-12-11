@@ -1028,6 +1028,16 @@
         }
       }
     },
+    "Kolor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color"
+          }
+        }
+      }
+    },
     "Kopiuj adres": {
       "localizations": {
         "en": {
@@ -2013,6 +2023,16 @@
         }
       }
     },
+    "Przywróć domyślny": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore default"
+          }
+        }
+      }
+    },
     "Rozdzielczość": {
       "localizations": {
         "en": {
@@ -2264,6 +2284,16 @@
         }
       }
     },
+    "Szczegóły i kolor komputera": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Computer details and color"
+          }
+        }
+      }
+    },
     "Szukam komputerów w sieci…": {
       "localizations": {
         "en": {
@@ -2490,6 +2520,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Devices"
+          }
+        }
+      }
+    },
+    "Ustaw ten kolor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this color"
           }
         }
       }
@@ -2957,6 +2997,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Will send when the computer comes online."
+          }
+        }
+      }
+    },
+    "Własny kolor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom color"
           }
         }
       }

@@ -13,8 +13,29 @@ enum GraphPalette {
 
     static func device(_ slot: Int) -> Int { devices[slot % devices.count] }
 
+    /// Kolor komputera: wybrany przez użytkownika albo z palety wg kolejności.
+    static func deviceHex(_ deviceID: String?, in graph: NetworkGraph) -> Int? {
+        guard let deviceID else { return nil }
+        return graph.customColors[deviceID] ?? graph.colorSlot(of: deviceID).map(device)
+    }
+
+    /// Zapis w ustawieniach: JSON {id: 0xRRGGBB}.
+    static func decode(_ json: String) -> [String: Int] {
+        (try? JSONDecoder().decode([String: Int].self, from: Data(json.utf8))) ?? [:]
+    }
+
+    static func encode(_ colors: [String: Int]) -> String {
+        (try? String(decoding: JSONEncoder().encode(colors), as: UTF8.self)) ?? "{}"
+    }
+
+    static func hex(of color: Color) -> Int {
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? .white
+        let r = Int((ns.redComponent * 255).rounded()), g = Int((ns.greenComponent * 255).rounded()), b = Int((ns.blueComponent * 255).rounded())
+        return (max(0, min(255, r)) << 16) | (max(0, min(255, g)) << 8) | max(0, min(255, b))
+    }
+
     static func hex(for node: GraphNode, in graph: NetworkGraph) -> Int {
-        let base = graph.colorSlot(of: node.deviceID).map(device) ?? other
+        let base = deviceHex(node.deviceID, in: graph) ?? other
         switch node.kind {
         case .me: return me
         case .folder: return folder
@@ -46,12 +67,13 @@ struct NetworkView: View {
     @AppStorage("graphShowSync") private var showSync = true
     @AppStorage("graphShowHistory") private var showHistory = true
     @AppStorage("graphSpin") private var spinning = true
+    @AppStorage("graphDeviceColors") private var colorsJSON = "{}"
 
     private var graph: NetworkGraph {
         let _ = model.historyVersion
         return NetworkGraph.build(meName: model.deviceName, devices: model.devices, syncPeerID: model.syncPeerID,
                                   syncRoot: model.syncFolder.root, syncFiles: syncFiles, history: model.history.all,
-                                  showSync: showSync, showHistory: showHistory)
+                                  showSync: showSync, showHistory: showHistory, customColors: GraphPalette.decode(colorsJSON))
     }
 
     /// Urządzenia, z którymi coś się teraz przesyła (true = do nas) — po ich połączeniu lecą kulki.
@@ -120,7 +142,9 @@ struct NetworkView: View {
 
                 Divider()
                 if let id = selectedID, let node = graph.nodes.first(where: { $0.id == id }) {
-                    NodeDetail(node: node, hex: GraphPalette.hex(for: node, in: graph)) { selectedID = nil }
+                    NodeDetail(node: node, hex: GraphPalette.hex(for: node, in: graph),
+                               customColor: node.deviceID.flatMap { graph.customColors[$0] },
+                               setColor: { setColor($0, for: node.deviceID) }) { selectedID = nil }
                 } else {
                     Text("Kliknij kulkę, żeby zobaczyć szczegóły. Przeciągnij, żeby obrócić; przewiń, żeby przybliżyć.")
                         .font(.callout)
@@ -135,11 +159,23 @@ struct NetworkView: View {
         }
     }
 
+    private func setColor(_ hex: Int?, for deviceID: String?) {
+        guard let deviceID else { return }
+        var colors = GraphPalette.decode(colorsJSON)
+        colors[deviceID] = hex
+        colorsJSON = GraphPalette.encode(colors)
+    }
+
     private func legend(_ graph: NetworkGraph) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             LegendRow(hex: GraphPalette.me) { Text("Ten Mac") }
             ForEach(graph.nodes.filter { if case .device = $0.kind { true } else { false } }) { node in
-                LegendRow(hex: GraphPalette.hex(for: node, in: graph)) { Text(verbatim: node.label) }
+                // Klik w komputer w legendzie = jego szczegóły (tam też zmiana koloru).
+                Button { selectedID = node.id } label: {
+                    LegendRow(hex: GraphPalette.hex(for: node, in: graph)) { Text(verbatim: node.label) }
+                }
+                .buttonStyle(.plain)
+                .help(Text("Szczegóły i kolor komputera"))
             }
             LegendRow(hex: GraphPalette.folder) { Text("Wspólny folder") }
             LegendRow(hex: GraphPalette.packet) { Text("Przesyłanie w toku") }
@@ -173,6 +209,8 @@ private struct NodeDetail: View {
     @Environment(FerryModel.self) private var model
     let node: GraphNode
     let hex: Int
+    var customColor: Int?
+    var setColor: (Int?) -> Void = { _ in }
     let close: () -> Void
 
     private var device: DeviceItem? { node.deviceID.flatMap { id in model.devices.first { $0.id == id } } }
@@ -240,6 +278,7 @@ private struct NodeDetail: View {
                 }
             }
         case .device:
+            colorChooser
             if let device, device.paired {
                 VStack(alignment: .leading, spacing: 6) {
                     Button("Wyślij pliki…", systemImage: "paperplane") { choose(for: device) }
@@ -251,6 +290,32 @@ private struct NodeDetail: View {
             }
         case .me:
             Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
+        }
+    }
+
+    /// Kolor komputera (i jego plików): gotowe kolory, własny i powrót do domyślnego.
+    private var colorChooser: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Kolor").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
+            HStack(spacing: 6) {
+                ForEach(GraphPalette.devices, id: \.self) { option in
+                    Button { setColor(option) } label: {
+                        Circle()
+                            .fill(Color(nsColor: NSColor(hex: option)))
+                            .frame(width: 18, height: 18)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: option == hex ? 2 : 0))
+                    }
+                    .buttonStyle(.plain)
+                    .help(Text("Ustaw ten kolor"))
+                }
+                ColorPicker(selection: Binding(get: { Color(nsColor: NSColor(hex: hex)) },
+                                               set: { setColor(GraphPalette.hex(of: $0)) }), supportsOpacity: false) { EmptyView() }
+                    .labelsHidden()
+                    .help(Text("Własny kolor"))
+            }
+            if customColor != nil {
+                Button("Przywróć domyślny") { setColor(nil) }.buttonStyle(.link).font(.caption)
+            }
         }
     }
 

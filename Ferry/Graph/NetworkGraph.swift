@@ -53,6 +53,9 @@ struct NetworkGraph: Equatable, Sendable {
 
     func colorSlot(of deviceID: String?) -> Int? { deviceID.flatMap { deviceIDs.firstIndex(of: $0) } }
 
+    /// Kolory wybrane przez użytkownika (id komputera → 0xRRGGBB); reszta z palety wg kolejności.
+    private(set) var customColors: [String: Int] = [:]
+
     var fileCount: Int { nodes.count { $0.isFile } }
     var deviceCount: Int { nodes.count { if case .device = $0.kind { true } else { false } } }
 
@@ -81,8 +84,10 @@ struct NetworkGraph: Equatable, Sendable {
     }
 
     static func build(meName: String, devices: [DeviceItem], syncPeerID: String?, syncRoot: URL, syncFiles: [SyncFile],
-                      history: [HistoryEntry], showSync: Bool = true, showHistory: Bool = true) -> NetworkGraph {
+                      history: [HistoryEntry], showSync: Bool = true, showHistory: Bool = true,
+                      customColors: [String: Int] = [:]) -> NetworkGraph {
         var graph = NetworkGraph()
+        graph.customColors = customColors
         let me = graph.add(GraphNode(id: "me", kind: .me, label: meName), linkedTo: nil, length: 0)
         // Sparowane zawsze, niesparowane tylko w sieci; kolejność stała (po nazwie), żeby układ nie skakał.
         let visible = devices.filter { $0.paired || $0.online }.sorted(by: Self.byName)

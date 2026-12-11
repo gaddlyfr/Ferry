@@ -46,6 +46,13 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(GraphPalette.hex(for: graph.nodes.first { $0.kind == .received }!, in: graph), pcColor)
         XCTAssertEqual(GraphPalette.hex(for: graph.nodes.first { $0.kind == .sent }!, in: graph), GraphPalette.lighter(pcColor, 0.4))
         XCTAssertEqual(GraphPalette.lighter(0x000000, 0.5), 0x808080)
+        // Własny kolor komputera zmienia też kolor jego plików.
+        let custom = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: "pc", syncRoot: root, syncFiles: files, history: history,
+                                        customColors: ["pc": 0x112233])
+        XCTAssertEqual(GraphPalette.hex(for: custom.nodes[custom.index(of: "dev:pc")!], in: custom), 0x112233)
+        XCTAssertEqual(GraphPalette.hex(for: custom.nodes.first { $0.kind == .received }!, in: custom), 0x112233)
+        XCTAssertEqual(GraphPalette.decode(GraphPalette.encode(["pc": 0x112233])), ["pc": 0x112233])
+        XCTAssertEqual(GraphPalette.decode("zepsute"), [:])
         XCTAssertEqual(graph.links.count, graph.nodes.count) // drzewo (n−1) + dodatkowe połączenie folderu z PC
     }
 
