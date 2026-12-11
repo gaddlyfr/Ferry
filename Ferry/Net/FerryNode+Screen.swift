@@ -255,8 +255,12 @@ final class RemoteScreen: @unchecked Sendable {
     let displays: [DisplayInfo]
     let display: Int
 
+    /// Zdarzenia sterowania — po kolei, ruchy łączone przy wolnej sieci.
+    private let pump: InputPump
+
     init(channel: SecureChannel, control: Bool, width: Int, height: Int, canConfigure: Bool = false, codec: ScreenCodec = .jpeg,
          displays: [DisplayInfo] = [], display: Int = 0) {
+        pump = InputPump { [channel] event in try await channel.send(event.json) }
         self.displays = displays
         self.display = display
         self.channel = channel
@@ -294,11 +298,17 @@ final class RemoteScreen: @unchecked Sendable {
     }
 
     func send(_ event: InputEvent) async {
+        post(event)
+    }
+
+    /// Bez czekania — kolejność zachowana, bo kolejka jest jedna (wołać prosto z obsługi zdarzeń, nie z `Task {}`).
+    func post(_ event: InputEvent) {
         guard control else { return }
-        try? await channel.send(event.json)
+        pump.push(event)
     }
 
     func close() {
+        pump.finish()
         Task {
             try? await channel.send(["t": "bye"])
             channel.close()

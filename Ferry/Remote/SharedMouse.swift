@@ -16,7 +16,7 @@ final class SharedMouseController {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var session: SharedInput?
-    private var queue: AsyncStream<InputEvent>.Continuation?
+    private var pump: InputPump?
     private var connecting = false
     private var cooldownUntil = Date.distantPast
     private var layout: KvmLayout?
@@ -128,13 +128,8 @@ final class SharedMouseController {
         // Kursor stoi w miejscu i znika; ruchy dalej przychodzą jako przesunięcia.
         CGAssociateMouseAndMouseCursorPosition(0)
         CGDisplayHideCursor(CGMainDisplayID())
-        let (stream, continuation) = AsyncStream<InputEvent>.makeStream()
-        queue = continuation
-        Task {
-            for await event in stream {
-                do { try await session.send(event) } catch { break }
-            }
-        }
+        // Jedna kolejka: kolejność zachowana, ruchy łączone, gdy sieć nie nadąża (bez narastającego opóźnienia).
+        pump = InputPump { try await session.send($0) }
         Task {
             let position = await session.waitForLeave()
             release(at: position)
@@ -180,8 +175,8 @@ final class SharedMouseController {
             catching = false
             DropCatcher.shared.hide(after: 0.3)
         }
-        queue?.finish()
-        queue = nil
+        pump?.finish()
+        pump = nil
         session?.close()
         session = nil
         activePeer = nil
@@ -196,7 +191,7 @@ final class SharedMouseController {
     }
 
     private func forward(_ type: CGEventType, _ event: CGEvent) {
-        let send: (InputEvent) -> Void = { [weak self] in self?.queue?.yield($0) }
+        let send: (InputEvent) -> Void = { [weak self] in self?.pump?.push($0) }
         switch type {
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             send(.relative(dx: event.getDoubleValueField(.mouseEventDeltaX), dy: event.getDoubleValueField(.mouseEventDeltaY)))
@@ -207,8 +202,12 @@ final class SharedMouseController {
         case .otherMouseDown: send(.button(2, down: true))
         case .otherMouseUp: send(.button(2, down: false))
         case .scrollWheel:
-            let dy = event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
-            let dx = event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
+            // Gładzik / Magic Mouse: dokładne punkty (~10 pt na linię) zamiast zaokrąglonych linii — płynne przewijanie.
+            let continuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+            let dy = continuous ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis1) / 10
+                : event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
+            let dx = continuous ? event.getDoubleValueField(.scrollWheelEventPointDeltaAxis2) / 10
+                : event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
             if dx != 0 || dy != 0 { send(.scroll(dx: -dx, dy: -dy)) }
         case .keyDown, .keyUp:
             let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
