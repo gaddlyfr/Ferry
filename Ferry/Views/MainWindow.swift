@@ -108,6 +108,15 @@ struct MainView: View {
             detail(navigation.section ?? .devices)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.Colors.background)
+                .safeAreaInset(edge: .top) {
+                    // Prośby („X chce wysłać pliki”) widać w każdej sekcji.
+                    if !model.approvals.isEmpty {
+                        VStack(spacing: Theme.Spacing.s) { ApprovalBanner() }
+                            .frame(maxWidth: 720)
+                            .padding(.horizontal, Theme.Spacing.xl)
+                            .padding(.top, 34)
+                    }
+                }
         }
         .tint(Theme.Colors.accent)
         .onAppear { model.refreshNow() }

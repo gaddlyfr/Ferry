@@ -15,6 +15,7 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.warning)
             }
+            ApprovalBanner()
             ActivityBanner()
             if model.guestActive { GuestBanner() }
             DeviceList()

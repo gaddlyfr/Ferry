@@ -57,6 +57,15 @@ protocol FerryNodeDelegate: AnyObject {
     func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull
     /// Pliki przeciągnięte przez krawędź dotarły (id paczki, ścieżki najwyższego poziomu w folderze tymczasowym).
     func node(_ node: FerryNode, dragReceived batch: String, urls: [URL])
+    /// „Pytaj przed przyjęciem plików”: decyzja użytkownika (najwyżej `FerryNode.approvalTimeout`, potem odmowa).
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool
+    /// „Pytaj przed zmianą plików w Ferry Sync”: drugi komputer (prowadzący) chce nadpisać albo usunąć plik.
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool
+}
+
+extension FerryNodeDelegate {
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool { true }
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool { true }
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).
@@ -65,6 +74,8 @@ final class FerryNode: @unchecked Sendable {
     static let chunkSize = 256 * 1024
     static let maxClipboardBytes = 1_048_576
     static let maxImageBytes: Int64 = 32 * 1_048_576
+    /// Ile czekamy na „Akceptuj” przy przychodzących plikach — nadawca czeka na odpowiedź 30 s (Mac i Windows).
+    static let approvalTimeout: TimeInterval = 25
 
     let identity: LocalIdentity
     let store: PeerStore
@@ -252,6 +263,17 @@ final class FerryNode: @unchecked Sendable {
                     }
                     let count = json["count"] as? Int ?? 0
                     let bytes = (json["bytes"] as? NSNumber)?.int64Value ?? 0
+                    // Przeciąganie przez krawędź robi sam użytkownik — bez pytania; reszta może czekać na „Akceptuj”.
+                    let dragging = guest == nil && session.has(Caps.kvmDrag) && Self.dragFolder(json["drag"] as? String) != nil
+                    if !dragging {
+                        channel.channel.setTimeout(Self.approvalTimeout + 5)
+                        let delegate = await MainActor.run { self.delegate }
+                        let approved = await delegate?.node(self, approveFiles: count, bytes: bytes, from: peer) ?? true
+                        guard approved else {
+                            try await channel.send(["t": "error", "code": "declined"])
+                            continue
+                        }
+                    }
                     if let batch, let receiver { rememberBatch(batch, topLevel: receiver.topLevel) }
                     batch = session.has(Caps.resume) ? json["batch"] as? String : nil
                     // Przeciąganie przez krawędź: pliki do folderu tymczasowego, potem upuszczenie pod kursorem.

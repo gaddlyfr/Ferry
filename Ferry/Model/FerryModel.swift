@@ -22,6 +22,14 @@ struct DeviceItem: Identifiable, Equatable {
     var symbol: String { platform == "windows" ? "desktopcomputer" : "laptopcomputer" }
 }
 
+/// Prośba czekająca na „Akceptuj” / „Odrzuć” (przychodzące pliki, zmiany w Ferry Sync).
+struct ApprovalRequest: Identifiable, Equatable {
+    let id: UUID
+    let title: String
+    let detail: String
+    let deadline: Date
+}
+
 /// Przesyłanie (pliki) do pokazania z postępem.
 struct Transfer: Identifiable, Equatable {
     enum State: Equatable { case running, done, failed(String) }
@@ -170,12 +178,22 @@ final class FerryModel {
             pasteHotkey ? PasteHotKey.shared.register() : PasteHotKey.shared.unregister()
         }
     }
-    /// Pozwól sparowanym komputerom widzieć stan tego Maca (bateria, procesor, pamięć, dysk).
     /// Otwieranie głównego okna po ręcznym uruchomieniu Ferry (przy logowaniu — tylko pasek menu).
     var showWindowAtLaunch: Bool {
         didSet { defaults.set(showWindowAtLaunch, forKey: "showWindowAtLaunch") }
     }
 
+    /// Przychodzące pliki czekają na „Akceptuj” (powiadomienie i pasek w oknie/menu).
+    var confirmIncomingFiles: Bool {
+        didSet { defaults.set(confirmIncomingFiles, forKey: "confirmIncomingFiles") }
+    }
+
+    /// Zmiana albo usunięcie mojego pliku przez Ferry Sync czeka na „Akceptuj”.
+    var confirmSyncChanges: Bool {
+        didSet { defaults.set(confirmSyncChanges, forKey: "confirmSyncChanges") }
+    }
+
+    /// Pozwól sparowanym komputerom widzieć stan tego Maca (bateria, procesor, pamięć, dysk).
     var shareStatus: Bool {
         didSet { defaults.set(shareStatus, forKey: "shareStatus") }
     }
@@ -264,6 +282,8 @@ final class FerryModel {
         clipboardSync = defaults.object(forKey: "clipboardSync") as? Bool ?? true
         receiveFiles = defaults.object(forKey: "receiveFiles") as? Bool ?? true
         showWindowAtLaunch = defaults.object(forKey: "showWindowAtLaunch") as? Bool ?? true
+        confirmIncomingFiles = defaults.bool(forKey: "confirmIncomingFiles")
+        confirmSyncChanges = defaults.bool(forKey: "confirmSyncChanges")
         revealReceived = defaults.object(forKey: "revealReceived") as? Bool ?? false
         shareStatus = defaults.object(forKey: "shareStatus") as? Bool ?? true
         allowClipboardPull = defaults.object(forKey: "allowClipboardPull") as? Bool ?? true
@@ -993,6 +1013,38 @@ final class FerryModel {
         transfers.removeAll { $0.state != .running }
     }
 
+    // MARK: Zgody („Akceptuj” / „Odrzuć”)
+
+    static let approvalCategory = "ferry-approval"
+    private(set) var approvals: [ApprovalRequest] = []
+    private var approvalWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    /// Decyzja dla zmian Ferry Sync od danego komputera obowiązuje przez chwilę (cała runda = jedno pytanie).
+    private var syncDecisions: [String: (accept: Bool, until: Date)] = [:]
+
+    /// Pyta użytkownika (pasek w oknie i menu + powiadomienie z przyciskami). Brak odpowiedzi w `timeout` = odmowa.
+    func requestApproval(title: String, detail: String, timeout: TimeInterval) async -> Bool {
+        let request = ApprovalRequest(id: UUID(), title: title, detail: detail, deadline: Date().addingTimeInterval(timeout))
+        approvals.append(request)
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = detail
+        content.categoryIdentifier = Self.approvalCategory
+        content.userInfo = ["approval": request.id.uuidString]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: request.id.uuidString, content: content, trigger: nil)) { _ in }
+        NSApp.requestUserAttention(.criticalRequest)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(timeout))
+            self?.answerApproval(request.id, accept: false)
+        }
+        return await withCheckedContinuation { approvalWaiters[request.id] = $0 }
+    }
+
+    func answerApproval(_ id: UUID, accept: Bool) {
+        approvals.removeAll { $0.id == id }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id.uuidString])
+        approvalWaiters.removeValue(forKey: id)?.resume(returning: accept)
+    }
+
     private func notify(title: String, body: String, reveal: [URL] = []) {
         let content = UNMutableNotificationContent()
         content.title = title
@@ -1003,6 +1055,24 @@ final class FerryModel {
 }
 
 extension FerryModel: FerryNodeDelegate {
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool {
+        guard confirmIncomingFiles else { return true }
+        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        return await requestApproval(title: String(localized: "\(peer.name) chce wysłać pliki"),
+                                     detail: String(localized: "Plików: \(count) · \(size)"), timeout: FerryNode.approvalTimeout)
+    }
+
+    func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer) async -> Bool {
+        guard confirmSyncChanges else { return true }
+        if let decision = syncDecisions[peer.id], decision.until > Date() { return decision.accept }
+        let accept = await requestApproval(title: String(localized: "\(peer.name) chce zmienić pliki w Ferry Sync"),
+                                           detail: deletion ? String(localized: "Usunięcie: \(path)") : String(localized: "Zmiana: \(path)"),
+                                           timeout: 45)
+        // Jedna decyzja na całą rundę synchronizacji (kolejne pliki od razu).
+        syncDecisions[peer.id] = (accept, Date().addingTimeInterval(120))
+        return accept
+    }
+
     func node(_ node: FerryNode, confirmPairingWith peer: Hello, code: String, incoming: Bool) async -> Bool {
         pairingContinuation?.resume(returning: false)
         pairingPrompt = PairingPrompt(id: peer.id, name: peer.name, platform: peer.platform, code: code, incoming: incoming)

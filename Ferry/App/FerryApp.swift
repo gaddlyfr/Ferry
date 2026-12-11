@@ -53,6 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
         UNUserNotificationCenter.current().delegate = self
+        // Powiadomienie z prośbą (pliki, zmiany w Ferry Sync): przyciski „Akceptuj” i „Odrzuć”.
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: FerryModel.approvalCategory, actions: [
+                UNNotificationAction(identifier: "accept", title: String(localized: "Akceptuj"), options: []),
+                UNNotificationAction(identifier: "decline", title: String(localized: "Odrzuć"), options: [.destructive]),
+            ], intentIdentifiers: []),
+        ])
         guard !FerryModel.isRunningTests else { return }
         MenuBarDrop.install { [weak self] urls in self?.send(urls) }
         SendHotKey.shared.action = { [weak self] in
@@ -111,7 +118,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let paths = response.notification.request.content.userInfo["reveal"] as? [String] ?? []
+        let approval = (response.notification.request.content.userInfo["approval"] as? String).flatMap(UUID.init(uuidString:))
+        let action = response.actionIdentifier
         await MainActor.run {
+            if let approval {
+                switch action {
+                case "accept": model.answerApproval(approval, accept: true)
+                case "decline": model.answerApproval(approval, accept: false)
+                default: MainWindow.show(model: model) // klik w powiadomienie: pasek z prośbą w oknie
+                }
+                return
+            }
             let urls = paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
             if urls.isEmpty {
                 if model.pairingPrompt != nil { PairingWindow.show(model: model) }

@@ -7,6 +7,9 @@ final class TestDelegate: FerryNodeDelegate {
     var acceptPairing = true
     var clipboardEnabled = true
     var filesEnabled = true
+    /// Odpowiedź na „Pytaj przed przyjęciem plików” (nil = nie pytaj).
+    var approveFiles: Bool?
+    var approvalRequests = 0
     var codes: [String] = []
     var clips: [String] = []
     var paired: [PairedPeer] = []
@@ -19,6 +22,12 @@ final class TestDelegate: FerryNodeDelegate {
     }
 
     func node(_ node: FerryNode, pairingEndedWith peerID: String) {}
+
+    func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer) async -> Bool {
+        guard let approveFiles else { return true }
+        approvalRequests += 1
+        return approveFiles
+    }
 
     func node(_ node: FerryNode, didPair peer: PairedPeer) { paired.append(peer) }
 
@@ -184,6 +193,27 @@ final class LoopbackTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
         }
+    }
+
+    @MainActor
+    func testFilesNeedApproval() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        let file = root.appending(path: "do-akceptacji.txt")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file)
+        delegateB.approveFiles = false
+        do {
+            try await a.sendFiles([file], to: peerB, host: "127.0.0.1", port: b.port)
+            XCTFail("Odbiorca odrzucił")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "declined", message: nil))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: b.downloads.appending(path: "do-akceptacji.txt").path))
+        delegateB.approveFiles = true
+        try await a.sendFiles([file], to: peerB, host: "127.0.0.1", port: b.port)
+        try await waitUntil { FileManager.default.fileExists(atPath: self.b.downloads.appending(path: "do-akceptacji.txt").path) }
+        XCTAssertEqual(delegateB.approvalRequests, 2)
     }
 
     @MainActor

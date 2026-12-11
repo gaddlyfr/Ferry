@@ -212,3 +212,30 @@ struct ClipHistoryList: View {
         }
     }
 }
+
+/// Prośby czekające na decyzję (przychodzące pliki, zmiany w Ferry Sync) — z odliczaniem.
+struct ApprovalBanner: View {
+    @Environment(FerryModel.self) private var model
+
+    var body: some View {
+        ForEach(model.approvals) { request in
+            HStack(alignment: .center, spacing: Theme.Spacing.s) {
+                Image(systemName: "questionmark.circle.fill").font(.title3).foregroundStyle(Theme.Colors.warning)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: request.title).font(.callout.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(verbatim: request.detail).font(.caption).foregroundStyle(Theme.Colors.textSecondary).lineLimit(2)
+                    Text(timerInterval: Date()...request.deadline, countsDown: true)
+                        .font(.caption2.monospacedDigit()).foregroundStyle(Theme.Colors.textSecondary)
+                }
+                Spacer(minLength: 4)
+                Button("Odrzuć") { model.answerApproval(request.id, accept: false) }
+                Button("Akceptuj") { model.answerApproval(request.id, accept: true) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(Theme.Spacing.m)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.warning.opacity(0.1)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Colors.warning.opacity(0.45)))
+        }
+    }
+}
