@@ -58,6 +58,14 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(GraphPalette.hex(for: custom.nodes.first { $0.kind == .received }!, in: custom), 0x112233)
         XCTAssertEqual(GraphPalette.decode(GraphPalette.encode(["pc": 0x112233])), ["pc": 0x112233])
         XCTAssertEqual(GraphPalette.decode("zepsute"), [:])
+        // Kolor komputera na stałe: nowy komputer (alfabetycznie wcześniej) nie zmienia kolorów pozostałych.
+        let slots = graph.colorSlots
+        var more = devices()
+        more.append(DeviceItem(id: "aaa", name: "Aaa nowy", platform: "mac", paired: true, online: true))
+        let later = NetworkGraph.build(meName: "Mac", devices: more, syncFolders: [], history: [], colorSlots: slots)
+        XCTAssertEqual(later.colorSlot(of: "pc"), slots["pc"])
+        XCTAssertEqual(later.colorSlot(of: "air"), slots["air"])
+        XCTAssertFalse(slots.values.contains(later.colorSlot(of: "aaa")!), "Nowy dostaje wolny kolor")
         // Poza siecią: komputer i jego pliki szare; komputer znany tylko z historii też jest (szary).
         let air = graph.nodes[graph.index(of: "dev:air")!]
         XCTAssertTrue(graph.isOffline("air"))

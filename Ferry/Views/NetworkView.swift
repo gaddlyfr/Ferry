@@ -86,11 +86,13 @@ struct NetworkView: View {
     @AppStorage("graphShowHistory") private var showHistory = true
     @AppStorage("graphSpin") private var spinning = true
     @AppStorage("graphDeviceColors") private var colorsJSON = "{}"
+    @AppStorage("graphColorSlots") private var slotsJSON = "{}"
 
     private var graph: NetworkGraph {
         let _ = model.historyVersion
         return NetworkGraph.build(meName: model.deviceName, devices: model.devices, syncFolders: syncFolders, history: model.history.all,
-                                  showSync: showSync, showHistory: showHistory, customColors: GraphPalette.decode(colorsJSON))
+                                  showSync: showSync, showHistory: showHistory, customColors: GraphPalette.decode(colorsJSON),
+                                  colorSlots: GraphPalette.decode(slotsJSON))
     }
 
     /// Urządzenia, z którymi coś się teraz przesyła (true = do nas) — po ich połączeniu lecą kulki.
@@ -120,6 +122,10 @@ struct NetworkView: View {
                 .background(Theme.Colors.surface)
         }
         .frame(minWidth: 760, minHeight: 480)
+        .onChange(of: graph.colorSlots, initial: true) { _, slots in
+            // Nowe przypisania kolorów zapamiętujemy, żeby zostały takie same.
+            if slots != GraphPalette.decode(slotsJSON) { slotsJSON = GraphPalette.encode(slots) }
+        }
         .task {
             // Listy plików folderów Ferry Sync (po jednym na komputer) — co 10 s, bez liczenia sum, w tle.
             while !Task.isCancelled {

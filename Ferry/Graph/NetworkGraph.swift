@@ -61,7 +61,10 @@ struct NetworkGraph: Equatable, Sendable {
     /// Widoczne komputery po kolei — każdy ma swój kolor, a jego pliki ten sam.
     private(set) var deviceIDs: [String] = []
 
-    func colorSlot(of deviceID: String?) -> Int? { deviceID.flatMap { deviceIDs.firstIndex(of: $0) } }
+    /// Kolor z palety na stałe przypisany komputerowi (zapamiętany) — nowy komputer w sieci nie przestawia innych.
+    private(set) var colorSlots: [String: Int] = [:]
+
+    func colorSlot(of deviceID: String?) -> Int? { deviceID.flatMap { colorSlots[$0] } }
 
     /// Komputery poza siecią — one i wszystko, co do nich należy (pliki, folder), są szare.
     private(set) var offline: Set<String> = []
@@ -100,9 +103,10 @@ struct NetworkGraph: Equatable, Sendable {
 
     static func build(meName: String, devices: [DeviceItem], syncFolders: [SyncFolderInfo],
                       history: [HistoryEntry], showSync: Bool = true, showHistory: Bool = true,
-                      customColors: [String: Int] = [:]) -> NetworkGraph {
+                      customColors: [String: Int] = [:], colorSlots: [String: Int] = [:]) -> NetworkGraph {
         var graph = NetworkGraph()
         graph.customColors = customColors
+        graph.colorSlots = colorSlots
         let me = graph.add(GraphNode(id: "me", kind: .me, label: meName), linkedTo: nil, length: 0)
         // Sparowane zawsze, niesparowane tylko w sieci; kolejność stała (po nazwie), żeby układ nie skakał.
         let visible = devices.filter { $0.paired || $0.online }.sorted(by: Self.byName)
@@ -176,6 +180,11 @@ struct NetworkGraph: Equatable, Sendable {
                                         deviceID: peerID, date: entry.date), linkedTo: device, length: 13)
                 }
             }
+        }
+        // Komputery bez przypisanego koloru: najniższy wolny numer palety (po kolei).
+        for id in graph.deviceIDs where graph.colorSlots[id] == nil {
+            let used = Set(graph.colorSlots.values)
+            graph.colorSlots[id] = (0...).first { !used.contains($0) }
         }
         return graph
     }
