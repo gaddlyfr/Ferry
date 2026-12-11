@@ -1,28 +1,5 @@
 import SwiftUI
 
-/// Okno „Historia przesyłania”.
-enum HistoryWindow {
-    private static var window: NSWindow?
-
-    @MainActor
-    static func show(model: FerryModel) {
-        if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
-                                  styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-            window.titlebarAppearsTransparent = true
-            window.title = String(localized: "Historia przesyłania")
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.minSize = NSSize(width: 420, height: 320)
-            window.contentView = NSHostingView(rootView: HistoryView().environment(model))
-            window.center()
-            self.window = window
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-    }
-}
-
 /// Ostatnie 200 wysłanych i odebranych paczek: prędkość, „Pokaż w Finderze”, „Wyślij ponownie”.
 struct HistoryView: View {
     @Environment(FerryModel.self) private var model

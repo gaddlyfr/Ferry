@@ -8,6 +8,7 @@ struct SettingsView: View {
         @Bindable var model = model
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                PageHeader(symbol: "gearshape", title: "Ustawienia")
                 section("Ten komputer") {
                     HStack {
                         Text("Nazwa")
@@ -103,6 +104,7 @@ struct SettingsView: View {
                 section("Ogólne") {
                     Toggle("Uruchamiaj przy logowaniu", isOn: $launchAtLogin)
                         .onChange(of: launchAtLogin) { _, value in model.launchAtLogin = value }
+                    Toggle("Otwieraj okno Ferry po uruchomieniu (nie przy logowaniu)", isOn: $model.showWindowAtLaunch)
                     Toggle("Skrót ⌃⌥F wysyła pliki zaznaczone w Finderze", isOn: $model.sendHotkey)
                     Toggle("Skrót ⌃⌥V wkleja schowek drugiego komputera", isOn: $model.pasteHotkey)
                     Text("Wysyłanie z Findera: przeciągnij pliki na ikonę Ferry w pasku menu, naciśnij ⌃⌥F albo prawy przycisk → Usługi → „Wyślij przez Ferry”. ⌃⌥V wkleja schowek komputera ze wspólnej myszy albo jedynego w sieci (wklejanie wymaga zgody „Dostępność”).")
@@ -112,7 +114,11 @@ struct SettingsView: View {
                     UpdateSettingsSection(checker: model.updates)
                 }
             }
-            .padding(Theme.Spacing.xl)
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.top, 34)
+            .padding(.bottom, Theme.Spacing.xl)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minWidth: 480, minHeight: 560)
         .background(Theme.Colors.background)

@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 /// Okienko z ikony w pasku menu.
 struct MenuBarView: View {
     @Environment(FerryModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         @Bindable var model = model
@@ -42,13 +41,12 @@ struct MenuBarView: View {
                 Text(model.deviceName).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             }
             Spacer()
-            Button("Sieć", systemImage: "circle.hexagongrid") { NetworkWindow.show(model: model) }
+            Button("Otwórz okno", systemImage: "macwindow") { MainWindow.show(model: model) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help(Text("Okno Ferry: komputery i ich pliki w 3D"))
+                .help(Text("Ferry jako zwykła aplikacja: urządzenia, sieć 3D, przesyłanie, schowek, telefon i ustawienia"))
             Button {
-                openWindow(id: FerryApp.settingsWindowID)
-                NSApp.activate(ignoringOtherApps: true)
+                MainWindow.show(model: model, section: .settings)
             } label: {
                 Image(systemName: "gearshape")
             }
@@ -80,9 +78,9 @@ struct MenuBarView: View {
             HStack {
                 Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
                     .buttonStyle(.borderless)
-                Button("Historia", systemImage: "clock.arrow.circlepath") { HistoryWindow.show(model: model) }
+                Button("Historia", systemImage: "clock.arrow.circlepath") { MainWindow.show(model: model, section: .transfers) }
                     .buttonStyle(.borderless)
-                Button("Telefon", systemImage: "iphone.gen3") { PhoneWindow.show(model: model) }
+                Button("Telefon", systemImage: "iphone.gen3") { MainWindow.show(model: model, section: .phone) }
                     .buttonStyle(.borderless)
                 Spacer()
                 Button("Zakończ") { NSApp.terminate(nil) }

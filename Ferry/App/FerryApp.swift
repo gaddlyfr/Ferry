@@ -3,8 +3,6 @@ import UserNotifications
 
 @main
 struct FerryApp: App {
-    static let settingsWindowID = "settings"
-
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -16,14 +14,6 @@ struct FerryApp: App {
             MenuBarLabel(model: appDelegate.model)
         }
         .menuBarExtraStyle(.window)
-
-        Window("Ustawienia Ferry", id: Self.settingsWindowID) {
-            SettingsView()
-                .environment(appDelegate.model)
-                .preferredColorScheme(.dark)
-        }
-        .windowResizability(.contentSize)
-        .defaultSize(width: 520, height: 640)
     }
 }
 
@@ -45,13 +35,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// Kliknięcie ikony w Docku (gdy okno jest schowane) albo ponowne otwarcie Ferry z Findera — okno sieci.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { NetworkWindow.show(model: model) }
+        if !flag { MainWindow.show(model: model) }
         return true
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        // Start przy logowaniu: stary znacznik zdarzenia albo świeżo po włączeniu komputera z włączonym „Uruchamiaj przy logowaniu”.
+        launchedAtLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+            || (model.launchAtLogin && ProcessInfo.processInfo.systemUptime < 300)
     }
+
+    private var launchedAtLogin = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = self
@@ -66,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if model.sendHotkey { SendHotKey.shared.register() }
         PasteHotKey.shared.action = { [weak self] in self?.model.pasteFromRemote() }
         if model.pasteHotkey { PasteHotKey.shared.register() }
+        if model.showWindowAtLaunch, !launchedAtLogin { MainWindow.show(model: model) }
     }
 
     /// Wysyła pliki: jeden komputer w sieci — od razu; kilka — menu z wyborem; żaden — komunikat.

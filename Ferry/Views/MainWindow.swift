@@ -1,0 +1,322 @@
+import AppKit
+import SwiftUI
+
+/// Sekcje głównego okna Ferry (pasek boczny jak w Sift).
+enum MainSection: String, CaseIterable, Identifiable, Hashable {
+    case devices
+    case network
+    case transfers
+    case clipboard
+    case sync
+    case phone
+    case settings
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .devices: "Urządzenia"
+        case .network: "Sieć"
+        case .transfers: "Przesyłanie"
+        case .clipboard: "Schowek"
+        case .sync: "Ferry Sync"
+        case .phone: "Telefon"
+        case .settings: "Ustawienia"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .devices: "laptopcomputer.and.iphone"
+        case .network: "circle.hexagongrid"
+        case .transfers: "arrow.left.arrow.right"
+        case .clipboard: "doc.on.clipboard"
+        case .sync: "arrow.triangle.2.circlepath"
+        case .phone: "iphone.gen3"
+        case .settings: "gearshape"
+        }
+    }
+
+    static let groups: [(title: LocalizedStringKey, sections: [MainSection])] = [
+        ("Przegląd", [.devices, .network]),
+        ("Pliki i schowek", [.transfers, .clipboard, .sync, .phone]),
+        ("Aplikacja", [.settings]),
+    ]
+}
+
+/// Wybrana sekcja — wspólna dla okna i przycisków w pasku menu (np. „Historia” otwiera „Przesyłanie”).
+@Observable
+@MainActor
+final class MainNavigation {
+    static let shared = MainNavigation()
+
+    var section: MainSection? {
+        didSet { UserDefaults.standard.set(section?.rawValue, forKey: "mainSection") }
+    }
+
+    private init() {
+        section = UserDefaults.standard.string(forKey: "mainSection").flatMap(MainSection.init(rawValue:)) ?? .devices
+    }
+}
+
+/// Główne okno: Ferry jako zwykła aplikacja (ikona w Docku, gdy okno jest otwarte), obok okienka w pasku menu.
+enum MainWindow {
+    private static var window: NSWindow?
+
+    @MainActor
+    static func show(model: FerryModel, section: MainSection? = nil) {
+        if let section { MainNavigation.shared.section = section }
+        if window == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.title = "Ferry"
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.minSize = NSSize(width: 860, height: 540)
+            window.center()
+            window.setFrameAutosaveName("FerryMain")
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    // Zamknięte okno nic nie liczy w tle (grafika, serwer telefonu); Ferry zostaje w pasku menu.
+                    MainWindow.window?.contentView = nil
+                    NSApp.setActivationPolicy(.accessory)
+                }
+            }
+            self.window = window
+        }
+        if window?.contentView == nil {
+            window?.contentView = NSHostingView(rootView: MainView().environment(model).preferredColorScheme(.dark))
+        }
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+struct MainView: View {
+    @Environment(FerryModel.self) private var model
+    @Bindable private var navigation = MainNavigation.shared
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 270)
+        } detail: {
+            detail(navigation.section ?? .devices)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.Colors.background)
+        }
+        .tint(Theme.Colors.accent)
+        .onAppear { model.refreshNow() }
+    }
+
+    private var sidebar: some View {
+        List(selection: $navigation.section) {
+            ForEach(Array(MainSection.groups.enumerated()), id: \.offset) { _, group in
+                Section {
+                    ForEach(group.sections) { section in
+                        Label {
+                            HStack {
+                                Text(section.title).foregroundStyle(Theme.Colors.textPrimary)
+                                Spacer()
+                                badge(section)
+                            }
+                        } icon: {
+                            Image(systemName: section.symbol).foregroundStyle(Theme.accentGradient)
+                        }
+                        .tag(section)
+                    }
+                } header: {
+                    Text(group.title).foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(Theme.Colors.surface)
+        .safeAreaInset(edge: .top) {
+            HStack(spacing: Theme.Spacing.s) {
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Theme.accentGradient)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Ferry").font(.title3.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(verbatim: model.deviceName).font(.caption).foregroundStyle(Theme.Colors.textSecondary).lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.top, Theme.Spacing.xl)
+            .padding(.bottom, Theme.Spacing.s)
+        }
+    }
+
+    /// Liczniki przy sekcjach: komputery w sieci, trwające przesyłanie.
+    @ViewBuilder private func badge(_ section: MainSection) -> some View {
+        switch section {
+        case .devices where !model.onlinePaired.isEmpty:
+            Text(verbatim: "\(model.onlinePaired.count)").font(.caption2.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
+        case .transfers where model.transfers.contains { $0.state == .running }:
+            Image(systemName: "arrow.left.arrow.right.circle.fill").font(.caption).foregroundStyle(Theme.Colors.accentLight)
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private func detail(_ section: MainSection) -> some View {
+        switch section {
+        case .devices: DevicesPage()
+        case .network: NetworkView()
+        case .transfers: TransfersPage()
+        case .clipboard: ClipboardPage()
+        case .sync: SyncPage()
+        case .phone: PhonePage()
+        case .settings: SettingsView()
+        }
+    }
+}
+
+/// Nagłówek strony w oknie (ikona w kafelku, tytuł, opis).
+struct PageHeader: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    var subtitle: Text?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(Theme.accentGradient)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.Colors.accent.opacity(0.14)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                if let subtitle { subtitle.font(.caption).foregroundStyle(Theme.Colors.textSecondary) }
+            }
+            Spacer()
+        }
+    }
+}
+
+/// Strona przewijana o wygodnej szerokości.
+private struct Page<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.l) { content }
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(.horizontal, Theme.Spacing.xl)
+                .padding(.top, 34)
+                .padding(.bottom, Theme.Spacing.xl)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct DevicesPage: View {
+    @Environment(FerryModel.self) private var model
+
+    var body: some View {
+        Page {
+            PageHeader(symbol: "laptopcomputer.and.iphone", title: "Urządzenia",
+                       subtitle: Text("Przeciągnij pliki na komputer, żeby je wysłać. Wszystko idzie bezpośrednio w sieci lokalnej, szyfrowane."))
+            UpdateBanner(checker: model.updates)
+            if let error = model.startError {
+                Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Theme.Colors.warning)
+            }
+            ActivityBanner()
+            if model.guestActive { GuestBanner() }
+            DeviceList()
+            HStack(spacing: Theme.Spacing.m) {
+                Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
+                if !model.guestActive {
+                    Button("Przyjmij od gościa (10 min)", systemImage: "person.badge.plus") { model.setGuestMode(true) }
+                        .help(Text("Niesparowane komputery w tej sieci mogą przez 10 minut wysłać Ci pliki"))
+                }
+            }
+        }
+    }
+}
+
+private struct TransfersPage: View {
+    @Environment(FerryModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !model.transfers.isEmpty {
+                TransferList()
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .padding(.top, 34)
+            }
+            HistoryView()
+        }
+    }
+}
+
+private struct ClipboardPage: View {
+    @Environment(FerryModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Page {
+            PageHeader(symbol: "doc.on.clipboard", title: "Schowek",
+                       subtitle: Text("Skopiowany tekst trafia na drugi komputer; ⌃⌥V wkleja jego schowek tutaj."))
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                Toggle(isOn: $model.clipboardSync) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Wspólny schowek")
+                        if let last = model.lastClipboard {
+                            Text("Ostatnio z: \(last.from), \(last.date.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                    }
+                }
+                Toggle("Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)", isOn: $model.allowClipboardPull)
+            }
+            .toggleStyle(.switch)
+            .card()
+            if model.clipHistory.isEmpty {
+                Text("Historia schowka jest pusta.").font(.callout).foregroundStyle(Theme.Colors.textSecondary)
+            } else {
+                ClipHistoryList().card()
+            }
+        }
+    }
+}
+
+private struct SyncPage: View {
+    @Environment(FerryModel.self) private var model
+
+    var body: some View {
+        Page {
+            PageHeader(symbol: "arrow.triangle.2.circlepath", title: "Ferry Sync",
+                       subtitle: Text("Folder, który jest taki sam na obu komputerach."))
+            if model.syncPeerID != nil { SyncStatusRow().card() }
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) { SyncSettings() }.card()
+            Button("Pokaż w sieci", systemImage: "circle.hexagongrid") { MainNavigation.shared.section = .network }
+                .disabled(model.syncPeerID == nil)
+        }
+    }
+}
+
+/// Telefon: serwer działa, póki ta strona jest otwarta.
+private struct PhonePage: View {
+    @Environment(FerryModel.self) private var model
+    @State private var session: PhoneSession?
+
+    var body: some View {
+        ScrollView {
+            if let session { PhoneView(session: session) }
+        }
+        .onAppear { if session == nil { session = PhoneSession(model: model) } }
+        .onDisappear {
+            session?.stop()
+            session = nil
+        }
+    }
+}

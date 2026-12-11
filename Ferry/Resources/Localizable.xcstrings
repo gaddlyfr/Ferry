@@ -438,6 +438,16 @@
         }
       }
     },
+    "Aplikacja": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        }
+      }
+    },
     "Bez aplikacji — zeskanuj kod aparatem. Telefon musi być w tej samej sieci Wi-Fi.": {
       "localizations": {
         "en": {
@@ -768,12 +778,32 @@
         }
       }
     },
+    "Ferry Sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry Sync"
+          }
+        }
+      }
+    },
     "Ferry Sync · %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Ferry Sync · %@"
+          }
+        }
+      }
+    },
+    "Ferry jako zwykła aplikacja: urządzenia, sieć 3D, przesyłanie, schowek, telefon i ustawienia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ferry as a regular app: devices, 3D network, transfers, clipboard, phone and settings"
           }
         }
       }
@@ -794,6 +824,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Synced folder"
+          }
+        }
+      }
+    },
+    "Folder, który jest taki sam na obu komputerach.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A folder that is the same on both computers."
           }
         }
       }
@@ -864,6 +904,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clipboard history"
+          }
+        }
+      }
+    },
+    "Historia schowka jest pusta.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard history is empty."
           }
         }
       }
@@ -1349,6 +1399,7 @@
       }
     },
     "Okno Ferry: komputery i ich pliki w 3D": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1364,6 +1415,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Last from: %@, %@"
+          }
+        }
+      }
+    },
+    "Otwieraj okno Ferry po uruchomieniu (nie przy logowaniu)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Ferry window on launch (not at login)"
           }
         }
       }
@@ -1394,6 +1455,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open the Ferry Sync folder"
+          }
+        }
+      }
+    },
+    "Otwórz okno": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open window"
           }
         }
       }
@@ -1505,6 +1576,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Files for the phone to download"
+          }
+        }
+      }
+    },
+    "Pliki i schowek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files and clipboard"
           }
         }
       }
@@ -1709,6 +1790,16 @@
         }
       }
     },
+    "Pokaż w sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in network"
+          }
+        }
+      }
+    },
     "Ponowne uruchamianie…": {
       "localizations": {
         "en": {
@@ -1829,6 +1920,16 @@
         }
       }
     },
+    "Przeciągnij pliki na komputer, żeby je wysłać. Wszystko idzie bezpośrednio w sieci lokalnej, szyfrowane.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag files onto a computer to send them. Everything goes directly over the local network, encrypted."
+          }
+        }
+      }
+    },
     "Przeciągnij tu pliki albo kliknij „Dodaj…” — pojawią się na stronie w telefonie.": {
       "localizations": {
         "en": {
@@ -1845,6 +1946,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dragged files saved"
+          }
+        }
+      }
+    },
+    "Przegląd": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overview"
           }
         }
       }
@@ -1895,6 +2006,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resolution"
+          }
+        }
+      }
+    },
+    "Schowek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard"
           }
         }
       }
@@ -1966,6 +2087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ferry network"
+          }
+        }
+      }
+    },
+    "Skopiowany tekst trafia na drugi komputer; ⌃⌥V wkleja jego schowek tutaj.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied text goes to the other computer; ⌃⌥V pastes its clipboard here."
           }
         }
       }
@@ -2340,6 +2471,16 @@
         }
       }
     },
+    "Urządzenia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devices"
+          }
+        }
+      }
+    },
     "Ustawienia": {
       "localizations": {
         "en": {
@@ -2351,6 +2492,7 @@
       }
     },
     "Ustawienia Ferry": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {

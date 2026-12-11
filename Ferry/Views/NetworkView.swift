@@ -2,41 +2,6 @@ import AppKit
 import SceneKit
 import SwiftUI
 
-/// Okno „Ferry” (poza paskiem menu): sieć 3D — ten Mac, komputery i ich pliki. Gdy okno jest otwarte, Ferry ma ikonę w Docku.
-enum NetworkWindow {
-    private static var window: NSWindow?
-
-    @MainActor
-    static func show(model: FerryModel) {
-        if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                                  backing: .buffered, defer: false)
-            window.titlebarAppearsTransparent = true
-            window.title = "Ferry"
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.minSize = NSSize(width: 760, height: 480)
-            window.center()
-            window.setFrameAutosaveName("FerryNetwork")
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
-                MainActor.assumeIsolated {
-                    // Zamknięte okno nie liczy grafiki w tle; Ferry wraca tylko do paska menu.
-                    NetworkWindow.window?.contentView = nil
-                    NSApp.setActivationPolicy(.accessory)
-                }
-            }
-            self.window = window
-        }
-        if window?.contentView == nil {
-            window?.contentView = NSHostingView(rootView: AnyView(NetworkView().environment(model).preferredColorScheme(.dark)))
-        }
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-    }
-}
-
 /// Kolory kulek (jak w legendzie).
 enum GraphPalette {
     static let me = 0xC9C0E6

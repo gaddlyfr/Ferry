@@ -171,6 +171,11 @@ final class FerryModel {
         }
     }
     /// Pozwól sparowanym komputerom widzieć stan tego Maca (bateria, procesor, pamięć, dysk).
+    /// Otwieranie głównego okna po ręcznym uruchomieniu Ferry (przy logowaniu — tylko pasek menu).
+    var showWindowAtLaunch: Bool {
+        didSet { defaults.set(showWindowAtLaunch, forKey: "showWindowAtLaunch") }
+    }
+
     var shareStatus: Bool {
         didSet { defaults.set(shareStatus, forKey: "shareStatus") }
     }
@@ -258,6 +263,7 @@ final class FerryModel {
         deviceName = name
         clipboardSync = defaults.object(forKey: "clipboardSync") as? Bool ?? true
         receiveFiles = defaults.object(forKey: "receiveFiles") as? Bool ?? true
+        showWindowAtLaunch = defaults.object(forKey: "showWindowAtLaunch") as? Bool ?? true
         revealReceived = defaults.object(forKey: "revealReceived") as? Bool ?? false
         shareStatus = defaults.object(forKey: "shareStatus") as? Bool ?? true
         allowClipboardPull = defaults.object(forKey: "allowClipboardPull") as? Bool ?? true

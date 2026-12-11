@@ -3,38 +3,6 @@ import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Okno „Telefon”: serwer działa, póki okno jest otwarte.
-enum PhoneWindow {
-    private static var window: NSWindow?
-    private static var session: PhoneSession?
-
-    @MainActor
-    static func show(model: FerryModel) {
-        if window == nil {
-            let session = PhoneSession(model: model)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 560),
-                                  styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-            window.titlebarAppearsTransparent = true
-            window.title = String(localized: "Telefon")
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.contentView = NSHostingView(rootView: PhoneView(session: session).environment(model))
-            window.center()
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
-                MainActor.assumeIsolated {
-                    PhoneWindow.session?.stop()
-                    PhoneWindow.session = nil
-                    PhoneWindow.window = nil
-                }
-            }
-            self.session = session
-            self.window = window
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-    }
-}
-
 /// Serwer dla telefonu + listy do okna.
 @Observable
 @MainActor
@@ -161,8 +129,8 @@ struct PhoneView: View {
         .padding(.horizontal, Theme.Spacing.xl)
         .padding(.top, 34)
         .padding(.bottom, Theme.Spacing.xl)
-        .frame(width: 640)
-        .background(Theme.Colors.background)
+        .frame(maxWidth: 680, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .tint(Theme.Colors.accent)
     }
 
