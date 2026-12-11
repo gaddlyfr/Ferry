@@ -33,6 +33,12 @@ final class SharedMouseController {
     nonisolated static let marker: Int64 = 0x4645_5259
 
     var isRunning: Bool { tap != nil }
+    /// Ten Mac jest teraz sterowany wspólną myszą drugiego komputera — sam nie przejmuje kursora.
+    var suspended = false
+    /// Kursor u drugiego komputera albo w drodze — wtedy nie przyjmujemy jego wspólnej myszy (`kvm-busy`).
+    var isBusy: Bool { activePeer != nil || connecting }
+    /// Kursor już schowany i odczepiony przy krawędzi, sesja jeszcze się łączy.
+    private var hidden = false
 
     /// Włącza nasłuch krawędzi (pasywny, zdarzenia przechodzą dalej). Zwraca false bez zgody „Dostępność”.
     @discardableResult
@@ -60,6 +66,7 @@ final class SharedMouseController {
 
     func stop() {
         release(at: nil)
+        unhide()
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         tap = nil
@@ -90,6 +97,8 @@ final class SharedMouseController {
                 pendingMove.dx += event.getDoubleValueField(.mouseEventDeltaX)
                 pendingMove.dy += event.getDoubleValueField(.mouseEventDeltaY)
             }
+            // Łączenie w toku z już schowanym kursorem: mysz należy do drugiego komputera (ruch zebrany wyżej), klawiatura jeszcze tutaj.
+            if hidden, ![.keyDown, .keyUp, .flagsChanged].contains(type) { return nil }
             if type == .mouseMoved || type == .leftMouseDragged { checkEdge(event.location, dragging: type == .leftMouseDragged) }
             return Unmanaged.passUnretained(event)
         }
@@ -105,7 +114,7 @@ final class SharedMouseController {
     }
 
     private func checkEdge(_ point: CGPoint, dragging: Bool) {
-        guard !connecting, activePeer == nil, Date() > cooldownUntil, let target = target(), let node else { return }
+        guard !suspended, !connecting, activePeer == nil, Date() > cooldownUntil, let target = target(), let node else { return }
         guard let position = target.layout.exit(x: Int(point.x.rounded(.down)), y: Int(point.y.rounded(.down))) else { return }
         // Przy krawędzi z wciśniętym przyciskiem i plikami w schowku przeciągania — łapacz pod kursorem.
         let files = dragging ? DropCatcher.draggedFiles(since: dragChangeCount) : []
@@ -116,6 +125,8 @@ final class SharedMouseController {
         connecting = true
         pendingMove = (0, 0)
         layout = target.layout
+        // Bez przeciągania kursor znika od razu (jak na Windows), a nie dopiero po połączeniu — przejście bez zatrzymania przy krawędzi.
+        if !dragging { hide(at: point) }
         Task {
             defer { connecting = false }
             do {
@@ -126,6 +137,7 @@ final class SharedMouseController {
                 if !files.isEmpty { sendDragged(files, session: session, target: target) }
             } catch {
                 if !files.isEmpty { DropCatcher.shared.hide() }
+                unhide()
                 cooldownUntil = Date().addingTimeInterval(3)
                 onError?(error.localizedDescription)
             }
@@ -136,9 +148,12 @@ final class SharedMouseController {
         self.session = session
         activePeer = peerName
         // Kursor stoi w miejscu i znika; ruchy dalej przychodzą jako przesunięcia.
-        CGAssociateMouseAndMouseCursorPosition(0)
-        CGDisplayHideCursor(CGMainDisplayID())
-        parked = CGEvent(source: nil)?.location
+        if !hidden {
+            CGAssociateMouseAndMouseCursorPosition(0)
+            CGDisplayHideCursor(CGMainDisplayID())
+            parked = CGEvent(source: nil)?.location
+        }
+        hidden = false
         // Jedna kolejka: kolejność zachowana, ruchy łączone, gdy sieć nie nadąża (bez narastającego opóźnienia).
         pump = InputPump { try await session.send($0) }
         // Ruch z czasu łączenia idzie pierwszy — szybki ruch przez krawędź nie ginie.
@@ -149,6 +164,22 @@ final class SharedMouseController {
             release(at: position)
         }
         onChange?(peerName)
+    }
+
+    private func hide(at point: CGPoint) {
+        CGAssociateMouseAndMouseCursorPosition(0)
+        CGDisplayHideCursor(CGMainDisplayID())
+        parked = point
+        hidden = true
+    }
+
+    /// Połączenie się nie udało — kursor wraca do zwykłej pracy.
+    private func unhide() {
+        guard hidden else { return }
+        hidden = false
+        parked = nil
+        CGAssociateMouseAndMouseCursorPosition(1)
+        CGDisplayShowCursor(CGMainDisplayID())
     }
 
     /// Ruch o 1 pt w głąb ekranu i z powrotem — przeciąganie zauważa łapacz pod kursorem.
