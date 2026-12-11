@@ -329,6 +329,8 @@ final class InputInjector: InputSink, @unchecked Sendable {
     private var lastClick: (date: Date, button: Int, location: CGPoint, count: Int)?
     private var shared: (edge: ScreenEdge, onLeave: @Sendable (Double) -> Void)?
     /// Wspólna mysz: ekran wjazdu (tylko przez jego krawędź `edge` kursor wraca) i wszystkie ekrany, po których chodzi.
+    /// Trwa sesja wspólnej myszy (od `beginShared` do `endShared`) — także po powrocie kursora (`shared` już nil).
+    private var sharedSession = false
     private var sharedEntry = CGRect.zero
     private var sharedDisplays: [CGRect] = []
     // Przeciąganie plików przez krawędź (PROTOCOL 7.5).
@@ -499,6 +501,7 @@ final class InputInjector: InputSink, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         shared = (edge, onLeave)
+        sharedSession = true
         let bounds = entry?.bounds ?? screen
         sharedEntry = bounds
         sharedDisplays = entry != nil ? entries.map(\.bounds) : [bounds]
@@ -517,10 +520,13 @@ final class InputInjector: InputSink, @unchecked Sendable {
 
     func endShared() {
         lock.lock()
-        let wasShared = shared != nil
+        // Po powrocie kursora `shared` jest już nil — liczy się sama sesja. Inaczej przycisk wciśnięty przy wyjeździe
+        // (np. przeciąganie przez krawędź) zostawał tu wciśnięty na zawsze.
+        let wasShared = sharedSession
+        sharedSession = false
         shared = nil
         lock.unlock()
-        // Puszczamy wszystko, co zostało wciśnięte (zerwane połączenie w trakcie przeciągania).
+        // Puszczamy wszystko, co zostało wciśnięte (powrót z wciśniętym przyciskiem, zerwane połączenie w trakcie przeciągania).
         if wasShared { releaseAll() }
     }
 
