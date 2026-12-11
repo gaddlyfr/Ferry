@@ -90,6 +90,10 @@ final class ScreenView: NSView {
     }
     private var tracking: NSTrackingArea?
     private var heldModifiers: Set<String> = []
+    /// Wciśnięte zwykłe klawisze i przyciski — puszczane, gdy okno traci fokus (inaczej zostawały wciśnięte po drugiej stronie).
+    private var heldKeys: Set<String> = []
+    private var heldButtons: Set<Int> = []
+    private var resignObserver: NSObjectProtocol?
 
     init(screen: RemoteScreen) {
         self.screen = screen
@@ -125,9 +129,7 @@ final class ScreenView: NSView {
     }
 
     private func send(_ event: InputEvent) {
-        guard screen.control else { return }
-        let screen = screen
-        Task { await screen.send(event) }
+        screen.post(event)
     }
 
     private func position(_ event: NSEvent) -> InputEvent {
@@ -139,26 +141,62 @@ final class ScreenView: NSView {
     override func mouseDragged(with event: NSEvent) { send(position(event)) }
     override func rightMouseDragged(with event: NSEvent) { send(position(event)) }
     override func otherMouseDragged(with event: NSEvent) { send(position(event)) }
-    override func mouseDown(with event: NSEvent) { send(position(event)); send(.button(0, down: true)) }
-    override func mouseUp(with event: NSEvent) { send(position(event)); send(.button(0, down: false)) }
-    override func rightMouseDown(with event: NSEvent) { send(position(event)); send(.button(1, down: true)) }
-    override func rightMouseUp(with event: NSEvent) { send(.button(1, down: false)) }
-    override func otherMouseDown(with event: NSEvent) { send(position(event)); send(.button(2, down: true)) }
-    override func otherMouseUp(with event: NSEvent) { send(.button(2, down: false)) }
+    override func mouseDown(with event: NSEvent) { press(0, event) }
+    override func mouseUp(with event: NSEvent) { release(0, event) }
+    override func rightMouseDown(with event: NSEvent) { press(1, event) }
+    override func rightMouseUp(with event: NSEvent) { release(1, event) }
+    override func otherMouseDown(with event: NSEvent) { press(2, event) }
+    override func otherMouseUp(with event: NSEvent) { release(2, event) }
+
+    private func press(_ button: Int, _ event: NSEvent) {
+        send(position(event))
+        heldButtons.insert(button)
+        send(.button(button, down: true))
+    }
+
+    private func release(_ button: Int, _ event: NSEvent) {
+        send(position(event))
+        heldButtons.remove(button)
+        send(.button(button, down: false))
+    }
 
     override func scrollWheel(with event: NSEvent) {
-        // Gładkie przewijanie gładzika: punkty → linie (~10 pt na linię).
+        // Gładkie przewijanie gładzika: punkty → ułamki linii (~10 pt na linię); druga strona sumuje ułamki.
         let factor = event.hasPreciseScrollingDeltas ? 0.1 : 1
         let dy = -event.scrollingDeltaY * factor, dx = -event.scrollingDeltaX * factor
-        if abs(dx) >= 0.5 || abs(dy) >= 0.5 { send(.scroll(dx: dx.rounded(), dy: dy.rounded())) }
+        if dx != 0 || dy != 0 { send(.scroll(dx: dx, dy: dy)) }
     }
 
     override func keyDown(with event: NSEvent) {
-        if let code = KeyMap.codeByMac[Int(event.keyCode)] { send(.key(code: code, down: true)) }
+        guard let code = KeyMap.codeByMac[Int(event.keyCode)] else { return }
+        heldKeys.insert(code)
+        send(.key(code: code, down: true))
     }
 
     override func keyUp(with event: NSEvent) {
-        if let code = KeyMap.codeByMac[Int(event.keyCode)] { send(.key(code: code, down: false)) }
+        guard let code = KeyMap.codeByMac[Int(event.keyCode)] else { return }
+        heldKeys.remove(code)
+        send(.key(code: code, down: false))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
+        guard let window else { return }
+        resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
+                                                                queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.releaseHeld() }
+        }
+    }
+
+    /// Okno straciło fokus (⌘Tab, klik obok): puszczenia trafiłyby do innego okna — wysyłamy je sami.
+    private func releaseHeld() {
+        for button in heldButtons { send(.button(button, down: false)) }
+        for code in heldKeys.union(heldModifiers) { send(.key(code: code, down: false)) }
+        heldButtons = []
+        heldKeys = []
+        heldModifiers = []
     }
 
     override func flagsChanged(with event: NSEvent) {
