@@ -19,6 +19,10 @@ public partial class ViewerWindow : Window
     private readonly AppModel _model;
     private readonly Queue<DateTime> _frames = new();
     private bool _ready;
+    // Wciśnięte klawisze i przyciski — puszczane, gdy okno traci fokus (Alt+Tab, klawisz Windows): puszczenie trafiłoby
+    // do innego okna, a druga strona trzymałaby np. Alt (⌥) i każde kliknięcie byłoby ⌥-kliknięciem.
+    private readonly HashSet<string> _heldKeys = [];
+    private readonly HashSet<int> _heldButtons = [];
 
     public ViewerWindow(RemoteScreen screen, string name, AppModel model, ScreenSettings settings)
     {
@@ -57,13 +61,16 @@ public partial class ViewerWindow : Window
             Frame.Focus();
             Frame.CaptureMouse();
             Send(Position(e));
+            _heldButtons.Add(Button(e.ChangedButton));
             Send(InputEvent.Press(Button(e.ChangedButton), true));
         };
         Frame.MouseUp += (_, e) =>
         {
+            _heldButtons.Remove(Button(e.ChangedButton));
             Send(InputEvent.Press(Button(e.ChangedButton), false));
             Frame.ReleaseMouseCapture();
         };
+        Deactivated += (_, _) => ReleaseHeld();
         Frame.MouseWheel += (_, e) => Send(InputEvent.Scroll(0, -e.Delta / 120.0));
         PreviewKeyDown += (_, e) => { Key(e, true); e.Handled = true; };
         PreviewKeyUp += (_, e) => { Key(e, false); e.Handled = true; };
@@ -244,6 +251,16 @@ public partial class ViewerWindow : Window
             System.Windows.Input.Key.LWin => "MetaLeft", System.Windows.Input.Key.RWin => "MetaRight",
             _ => KeyMap.CodeForWindows(vk, extended),
         };
-        if (code != null) Send(InputEvent.Key(code, down));
+        if (code == null) return;
+        if (down) _heldKeys.Add(code); else _heldKeys.Remove(code);
+        Send(InputEvent.Key(code, down));
+    }
+
+    private void ReleaseHeld()
+    {
+        foreach (var button in _heldButtons) Send(InputEvent.Press(button, false));
+        foreach (var code in _heldKeys) Send(InputEvent.Key(code, false));
+        _heldButtons.Clear();
+        _heldKeys.Clear();
     }
 }
