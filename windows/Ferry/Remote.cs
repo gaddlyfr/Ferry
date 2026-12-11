@@ -499,6 +499,7 @@ public sealed class SharedMouseController : IDisposable
     private KvmLayout? _layout;
     private DateTime _cooldown = DateTime.MinValue;
     private bool _ctrl, _alt;
+    private volatile bool _toMac; // drugi komputer to Mac: bez sztucznego Ctrl z AltGr (patrz KeyboardHook)
 
     [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
     [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
@@ -573,6 +574,9 @@ public sealed class SharedMouseController : IDisposable
         if ((info.flags & Win32.LLKHF_INJECTED) != 0) return Win32.CallNextHookEx(_keyboardHook, code, wParam, lParam);
         int message = (int)wParam;
         bool down = message is Win32.WM_KEYDOWN or Win32.WM_SYSKEYDOWN;
+        // AltGr (ą, ę, ś…) = sztuczny lewy Ctrl (scanCode 0x21D) + prawy Alt. Na Macu (Polski Pro) te znaki to sam ⌥,
+        // a Ctrl (po zamianie ⌘) robił z nich skrót — sztucznego Ctrl do Maca nie wysyłamy.
+        if (_toMac && info.vkCode == 0xA2 && (info.scanCode & 0x200) != 0) return 1;
         var keyCode = KeyMap.CodeForWindows((ushort)info.vkCode, (info.flags & Win32.LLKHF_EXTENDED) != 0);
         if (keyCode is "ControlLeft" or "ControlRight") _ctrl = down;
         if (keyCode is "AltLeft" or "AltRight") _alt = down;
@@ -593,6 +597,7 @@ public sealed class SharedMouseController : IDisposable
         if (target.Layout.Exit(point.X, point.Y) is not { } position) return;
         _connecting = true;
         _layout = target.Layout;
+        _toMac = target.Peer.Platform == "mac";
         _anchor = point;
         // Lewy przycisk wciśnięty przy krawędzi = coś jest przeciągane (może pliki — PROTOCOL 7.5).
         bool held = (GetAsyncKeyState(0x01) & 0x8000) != 0;

@@ -1099,7 +1099,7 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
                     WindowsH264.Available ? ScreenCodec.H264 : ScreenCodec.Jpeg);
                 await _ui.InvokeAsync(() =>
                 {
-                    var window = new ViewerWindow(screen, device.Name, this, settings);
+                    var window = new ViewerWindow(screen, device.Name, this, settings, peer.Platform == "mac");
                     TrackViewer(device.Id, window);
                     window.Show();
                 });

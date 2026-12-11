@@ -23,9 +23,15 @@ public partial class ViewerWindow : Window
     // do innego okna, a druga strona trzymałaby np. Alt (⌥) i każde kliknięcie byłoby ⌥-kliknięciem.
     private readonly HashSet<string> _heldKeys = [];
     private readonly HashSet<int> _heldButtons = [];
+    // AltGr (ą, ę, ś…) Windows zgłasza jako lewy Ctrl + prawy Alt z tym samym czasem. Na Macu (Polski Pro) te znaki
+    // to sam ⌥ + litera, a Ctrl (po zamianie ⌘) robił z nich skrót. Do Maca: lewy Ctrl czeka, aż wiadomo, czy to AltGr.
+    private readonly bool _toMac;
+    private int? _pendingCtrl;
+    private bool _altGr;
 
-    public ViewerWindow(RemoteScreen screen, string name, AppModel model, ScreenSettings settings)
+    public ViewerWindow(RemoteScreen screen, string name, AppModel model, ScreenSettings settings, bool toMac = false)
     {
+        _toMac = toMac;
         InitializeComponent();
         WindowTheme.Apply(this);
         _screen = screen;
@@ -217,7 +223,20 @@ public partial class ViewerWindow : Window
         Meter.Text = $"{_frames.Count} kl./s · {frame.Width}×{frame.Height} · {(frame.Codec == ScreenCodec.H264 ? "H.264" : "JPEG")}";
     }
 
-    private void Send(InputEvent e) => _ = _screen.SendAsync(e);
+    private void Send(InputEvent e)
+    {
+        FlushPendingCtrl();
+        _ = _screen.SendAsync(e);
+    }
+
+    /// Wstrzymany lewy Ctrl okazał się zwykłym Ctrl (za nim nie przyszedł prawy Alt) — wysyłamy go przed kolejnym zdarzeniem.
+    private void FlushPendingCtrl()
+    {
+        if (_pendingCtrl == null) return;
+        _pendingCtrl = null;
+        _heldKeys.Add("ControlLeft");
+        _ = _screen.SendAsync(InputEvent.Key("ControlLeft", true));
+    }
 
     private void OnSettingsChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
@@ -252,12 +271,29 @@ public partial class ViewerWindow : Window
             _ => KeyMap.CodeForWindows(vk, extended),
         };
         if (code == null) return;
+        if (_toMac && code == "ControlLeft")
+        {
+            // Sztuczny Ctrl z AltGr (także jego powtórzenia i puszczenie) nie trafia do Maca.
+            if (_altGr) { if (!down) _altGr = false; return; }
+            if (down && !_heldKeys.Contains(code))
+            {
+                _pendingCtrl ??= e.Timestamp;
+                return;
+            }
+        }
+        if (_toMac && code == "AltRight" && down && _pendingCtrl is { } at && at == e.Timestamp)
+        {
+            _pendingCtrl = null;
+            _altGr = true;
+        }
         if (down) _heldKeys.Add(code); else _heldKeys.Remove(code);
         Send(InputEvent.Key(code, down));
     }
 
     private void ReleaseHeld()
     {
+        _pendingCtrl = null;
+        _altGr = false;
         foreach (var button in _heldButtons) Send(InputEvent.Press(button, false));
         foreach (var code in _heldKeys) Send(InputEvent.Key(code, false));
         _heldButtons.Clear();
