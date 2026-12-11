@@ -437,6 +437,36 @@
         }
       }
     },
+    "%lld w grupie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld in group"
+          }
+        }
+      }
+    },
+    "%lld w sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld on network"
+          }
+        }
+      }
+    },
+    "(ten Mac)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(this Mac)"
+          }
+        }
+      }
+    },
     "1 dzień": {
       "localizations": {
         "en": {
@@ -758,6 +788,26 @@
         }
       }
     },
+    "Dołącz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join"
+          }
+        }
+      }
+    },
+    "Dołączył: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joined: %@"
+          }
+        }
+      }
+    },
     "Drugi komputer jest poza siecią.": {
       "localizations": {
         "en": {
@@ -1040,6 +1090,66 @@
         }
       }
     },
+    "Grupa na drugim komputerze jest zablokowana po zbyt wielu błędnych PIN-ach — tam kliknij „Odblokuj”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group on the other computer is locked after too many wrong PINs — click “Unlock” there."
+          }
+        }
+      }
+    },
+    "Grupa „%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group “%@”"
+          }
+        }
+      }
+    },
+    "Grupa „%@” zablokowana": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group “%@” locked"
+          }
+        }
+      }
+    },
+    "Grupy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups"
+          }
+        }
+      }
+    },
+    "Grupy działają między Macami z Ferry 1.8 lub nowszym. Ferry na Windows jeszcze ich nie obsługuje — z PC paruj się kodem.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups work between Macs with Ferry 1.8 or later. Ferry for Windows doesn’t support them yet — pair with a PC using the code."
+          }
+        }
+      }
+    },
+    "Grupy w sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups on the network"
+          }
+        }
+      }
+    },
     "Główny": {
       "localizations": {
         "en": {
@@ -1240,12 +1350,32 @@
         }
       }
     },
+    "Komputery sparowane tylko przez tę grupę zostaną zapomniane (po obu stronach). Sparowane kodem zostają.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Computers paired only through this group will be forgotten (on both sides). Computers paired with a code stay."
+          }
+        }
+      }
+    },
     "Kopiuj adres": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Copy address"
+          }
+        }
+      }
+    },
+    "Ktoś podał zły PIN.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Someone entered a wrong PIN."
           }
         }
       }
@@ -1401,6 +1531,16 @@
         }
       }
     },
+    "Nazwa, np. Biuro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, e.g. Office"
+          }
+        }
+      }
+    },
     "Nie można połączyć się z urządzeniem. Sprawdź, czy oba komputery są w tej samej sieci.": {
       "localizations": {
         "en": {
@@ -1531,6 +1671,16 @@
         }
       }
     },
+    "Nowa grupa": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New group"
+          }
+        }
+      }
+    },
     "Nowa wersja pobiera się w tle, a aplikacja uruchamia się ponownie na sekundę — nic nie musisz klikać. Sprawdzanie łączy się tylko z publicznym API GitHuba; stara wersja trafia do Kosza.": {
       "localizations": {
         "en": {
@@ -1587,6 +1737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Receiving"
+          }
+        }
+      }
+    },
+    "Odblokuj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock"
           }
         }
       }
@@ -1760,6 +1920,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open window"
+          }
+        }
+      }
+    },
+    "PIN": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PIN"
+          }
+        }
+      }
+    },
+    "PIN to od 4 do 8 cyfr.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The PIN must be 4 to 8 digits."
+          }
+        }
+      }
+    },
+    "PIN:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PIN:"
+          }
+        }
+      }
+    },
+    "PIN: 4–8 cyfr. Podaj go tylko osobom, które mają dołączyć — kto go zna, łączy się ze wszystkimi w grupie. Po 10 błędnych PIN-ach grupa się blokuje.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PIN: 4–8 digits. Share it only with people who should join — anyone who knows it connects with everyone in the group. After 10 wrong PINs the group locks."
           }
         }
       }
@@ -2046,6 +2246,16 @@
         }
       }
     },
+    "Podaj nazwę grupy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a group name."
+          }
+        }
+      }
+    },
     "Podfolder wspólnego folderu": {
       "localizations": {
         "en": {
@@ -2082,6 +2292,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show this Mac's status to paired computers (battery, CPU, memory, disk)"
+          }
+        }
+      }
+    },
+    "Pokaż": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show"
           }
         }
       }
@@ -2870,6 +3090,16 @@
         }
       }
     },
+    "Ten komputer nie należy już do tej grupy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This computer is no longer in this group."
+          }
+        }
+      }
+    },
     "Ten komputer przyjmuje teraz pliki od gości — bez parowania": {
       "localizations": {
         "en": {
@@ -2936,6 +3166,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Share"
+          }
+        }
+      }
+    },
+    "Ukryj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide"
           }
         }
       }
@@ -3107,6 +3347,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove from list"
+          }
+        }
+      }
+    },
+    "Utwórz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create"
+          }
+        }
+      }
+    },
+    "Utwórz grupę i podaj jej PIN innym. Kto go wpisze, połączy się ze wszystkimi w grupie — bez porównywania kodów.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a group and share its PIN. Whoever enters it connects with everyone in the group — no code comparison needed."
           }
         }
       }
@@ -3374,6 +3634,36 @@
         }
       }
     },
+    "Wyjdź": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave"
+          }
+        }
+      }
+    },
+    "Wyjdź z grupy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave group"
+          }
+        }
+      }
+    },
+    "Wyjść z grupy „%@”?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave group “%@”?"
+          }
+        }
+      }
+    },
     "Wysoka": {
       "localizations": {
         "en": {
@@ -3517,6 +3807,16 @@
         }
       }
     },
+    "Wyślij pliki do grupy…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send files to group…"
+          }
+        }
+      }
+    },
     "Wyślij pliki…": {
       "localizations": {
         "en": {
@@ -3584,6 +3884,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Data too large."
+          }
+        }
+      }
+    },
+    "Za dużo błędnych PIN-ów. Nikt nie dołączy, dopóki nie klikniesz „Odblokuj” (Ferry → Grupy).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many wrong PINs. Nobody can join until you click “Unlock” (Ferry → Groups)."
+          }
+        }
+      }
+    },
+    "Zablokowana po zbyt wielu błędnych PIN-ach — nikt nie dołączy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked after too many wrong PINs — nobody can join."
           }
         }
       }
@@ -3769,6 +4089,26 @@
         }
       }
     },
+    "Zły PIN grupy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wrong group PIN."
+          }
+        }
+      }
+    },
+    "Zły PIN.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wrong PIN."
+          }
+        }
+      }
+    },
     "dolną": {
       "localizations": {
         "en": {
@@ -3869,6 +4209,16 @@
         }
       }
     },
+    "poza siecią": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "offline"
+          }
+        }
+      }
+    },
     "prawą": {
       "localizations": {
         "en": {
@@ -3899,6 +4249,16 @@
         }
       }
     },
+    "w sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "online"
+          }
+        }
+      }
+    },
     "zostało %@": {
       "localizations": {
         "en": {
@@ -3925,6 +4285,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connecting…"
+          }
+        }
+      }
+    },
+    "łączenie…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "connecting…"
           }
         }
       }
