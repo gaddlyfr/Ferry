@@ -114,7 +114,19 @@ struct DeviceRow: View {
                     }
                 }
                 Spacer()
-                if device.paired {
+                if device.paired, device.disconnected {
+                    Button("Połącz") { model.connect(device) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .help(Text("Wznów wymianę plików, schowka i synchronizację z tym komputerem"))
+                    Menu {
+                        connectionItems
+                        Divider()
+                        Button("Zapomnij to urządzenie", role: .destructive) { model.forget(device) }
+                    } label: { Image(systemName: "ellipsis") }
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                } else if device.paired {
                     if model.busyDevices.contains(device.id) { ProgressView().controlSize(.small) }
                     Button { chooseFiles() } label: { Image(systemName: "paperclip") }
                         .help(Text("Wyślij pliki…"))
@@ -142,6 +154,9 @@ struct DeviceRow: View {
                             Divider()
                             Button("Usuń stały adres (\(device.manualHost ?? ""))", systemImage: "network.slash") { model.clearManualAddress(device) }
                         }
+                        Divider()
+                        Button("Rozłącz (bez zapominania)", systemImage: "pause.circle") { model.disconnect(device) }
+                        connectionItems
                         Divider()
                         Button("Zapomnij to urządzenie", role: .destructive) { model.forget(device) }
                     } label: { Image(systemName: "ellipsis") }
@@ -202,7 +217,12 @@ struct DeviceRow: View {
         .animation(Theme.spring, value: targeted)
     }
 
+    @ViewBuilder private var connectionItems: some View {
+        Toggle("Łącz automatycznie", isOn: Binding(get: { model.autoConnects(device) }, set: { model.setAutoConnect($0, for: device) }))
+    }
+
     private var status: String {
+        if device.disconnected { return device.nearby ? String(localized: "Rozłączony · w sieci") : String(localized: "Rozłączony") }
         if !device.paired, device.acceptsGuests { return String(localized: "W pobliżu · przyjmuje pliki od gości") }
         if !device.paired { return String(localized: "W pobliżu · niesparowane") }
         if device.online, device.direct { return device.host.map { String(localized: "Po adresie · \($0)") } ?? String(localized: "W sieci") }

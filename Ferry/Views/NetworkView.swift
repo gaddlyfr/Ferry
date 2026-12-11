@@ -286,6 +286,7 @@ private struct NodeDetail: View {
             if platform.isEmpty { return String(localized: "Znany z historii przesyłek (nie jest już sparowany)") }
             let system = platform == "windows" ? "Windows" : platform == "mac" ? "Mac" : platform
             if !paired { return String(localized: "\(system) · niesparowany") }
+            if device?.disconnected == true { return String(localized: "\(system) · rozłączony") }
             return online ? String(localized: "\(system) · w sieci") : String(localized: "\(system) · poza siecią")
         case .folder(top: true): return String(localized: "Wspólny folder z: \(name)")
         case .folder: return String(localized: "Podfolder wspólnego folderu")
@@ -315,8 +316,11 @@ private struct NodeDetail: View {
             }
         case .device:
             colorChooser
-            if let device, device.paired {
+            if let device, device.paired, device.disconnected {
+                Button("Połącz", systemImage: "play.circle") { model.connect(device) }
+            } else if let device, device.paired {
                 VStack(alignment: .leading, spacing: 6) {
+                    Button("Rozłącz (bez zapominania)", systemImage: "pause.circle") { model.disconnect(device) }
                     Button("Wyślij pliki…", systemImage: "paperplane") { choose(for: device) }
                     if device.online {
                         Button("Podgląd ekranu", systemImage: "display") { model.openScreen(of: device, control: false) }

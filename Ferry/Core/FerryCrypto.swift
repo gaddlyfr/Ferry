@@ -127,6 +127,7 @@ enum FerryError: LocalizedError, Equatable {
         case "missing": String(localized: "Pliku już nie ma.")
         case "no-control": String(localized: "Drugi komputer nie pozwala na sterowanie.")
         case "empty": String(localized: "Schowek drugiego komputera jest pusty.")
+        case "paused": String(localized: "Drugi komputer jest z Tobą rozłączony — na nim kliknij „Połącz”.")
         case "declined": String(localized: "Drugi komputer nie przyjął plików (odrzucone albo brak odpowiedzi).")
         case "guest-off": String(localized: "Drugi komputer nie przyjmuje teraz plików od gości (tryb gościa wyłączony).")
         case "not-paired": String(localized: "Ta funkcja wymaga sparowania.")

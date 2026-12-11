@@ -181,6 +181,16 @@
         }
       }
     },
+    "%@ · rozłączony": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · disconnected"
+          }
+        }
+      }
+    },
     "%@ · w sieci": {
       "localizations": {
         "en": {
@@ -714,6 +724,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The other computer is offline."
+          }
+        }
+      }
+    },
+    "Drugi komputer jest z Tobą rozłączony — na nim kliknij „Połącz”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer has disconnected from you — click “Connect” on it."
           }
         }
       }
@@ -2377,6 +2397,46 @@
         }
       }
     },
+    "Rozłącz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect"
+          }
+        }
+      }
+    },
+    "Rozłącz (bez zapominania)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect (keep paired)"
+          }
+        }
+      }
+    },
+    "Rozłączony": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnected"
+          }
+        }
+      }
+    },
+    "Rozłączony · w sieci": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnected · on the network"
+          }
+        }
+      }
+    },
     "Schowek": {
       "localizations": {
         "en": {
@@ -3386,6 +3446,16 @@
         }
       }
     },
+    "Wznów wymianę plików, schowka i synchronizację z tym komputerem": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume files, clipboard and sync with this computer"
+          }
+        }
+      }
+    },
     "Własny kolor": {
       "localizations": {
         "en": {
@@ -3717,6 +3787,16 @@
         }
       }
     },
+    "Łącz automatycznie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect automatically"
+          }
+        }
+      }
+    },
     "Łączenie…": {
       "localizations": {
         "en": {
@@ -3743,6 +3823,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No paired computer is on the network right now."
+          }
+        }
+      }
+    },
+    "„Rozłącz” wstrzymuje wymianę z komputerem bez zapominania go. Bez „Łącz automatycznie” komputer po uruchomieniu Ferry czeka na „Połącz”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Disconnect” pauses everything with a computer without forgetting it. Without “Connect automatically”, the computer waits for “Connect” after Ferry starts."
           }
         }
       }

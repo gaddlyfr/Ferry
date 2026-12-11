@@ -10,6 +10,8 @@ final class TestDelegate: FerryNodeDelegate {
     /// Odpowiedź na „Pytaj przed przyjęciem plików” (nil = nie pytaj).
     var approveFiles: Bool?
     var approvalRequests = 0
+    /// Komputery „rozłączone” — ich połączenia są odrzucane.
+    var blocked: Set<String> = []
     /// Odpowiedź na „Pytaj przed zmianą plików w Ferry Sync” (nil = nie pytaj).
     var approveSync: Bool?
     var codes: [String] = []
@@ -24,6 +26,8 @@ final class TestDelegate: FerryNodeDelegate {
     }
 
     func node(_ node: FerryNode, pairingEndedWith peerID: String) {}
+
+    func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { !blocked.contains(peerID) }
 
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         approveSync ?? true
@@ -248,6 +252,24 @@ final class LoopbackTests: XCTestCase {
         try await a.sendFiles([file], to: peerB, host: "127.0.0.1", port: b.port)
         try await waitUntil { FileManager.default.fileExists(atPath: self.b.downloads.appending(path: "dlugo.txt").path) }
         XCTAssertEqual(delegateB.approvalTimeouts, [FerryNode.longApprovalTimeout], "Mac ↔ Mac: 2 minuty na decyzję")
+    }
+
+    @MainActor
+    func testDisconnectedDeviceIsRefusedButStaysPaired() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        delegateB.blocked = ["aaaa"]
+        do {
+            try await a.sendClipboard("rozłączony", to: peerB, host: "127.0.0.1", port: b.port)
+            XCTFail("B jest rozłączony z A")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "paused", message: nil))
+        }
+        XCTAssertNotNil(b.store.peer("aaaa"), "Rozłączenie nie zapomina urządzenia")
+        XCTAssertFalse(delegateB.clips.contains("rozłączony"))
+        delegateB.blocked = []
+        try await a.sendClipboard("znowu połączony", to: peerB, host: "127.0.0.1", port: b.port)
+        try await waitUntil { self.delegateB.clips.contains("znowu połączony") }
     }
 
     @MainActor

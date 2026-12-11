@@ -93,12 +93,24 @@ struct SettingsView: View {
                     let paired = model.devices.filter(\.paired)
                     if paired.isEmpty {
                         Text("Brak. Sparuj komputer z menu w pasku.").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                    } else {
+                        Text("„Rozłącz” wstrzymuje wymianę z komputerem bez zapominania go. Bez „Łącz automatycznie” komputer po uruchomieniu Ferry czeka na „Połącz”.")
+                            .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(paired) { device in
                         HStack {
                             Image(systemName: device.symbol).foregroundStyle(Theme.accentGradient)
                             Text(device.name)
                             Spacer()
+                            Toggle("Łącz automatycznie", isOn: Binding(get: { model.autoConnects(device) },
+                                                                      set: { model.setAutoConnect($0, for: device) }))
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                            if device.disconnected {
+                                Button("Połącz") { model.connect(device) }
+                            } else {
+                                Button("Rozłącz") { model.disconnect(device) }
+                            }
                             Button("Zapomnij", role: .destructive) { model.forget(device) }
                         }
                     }

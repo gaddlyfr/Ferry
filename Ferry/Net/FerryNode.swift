@@ -59,11 +59,14 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, dragReceived batch: String, urls: [URL])
     /// „Pytaj przed przyjęciem plików”: decyzja użytkownika (najwyżej `FerryNode.approvalTimeout`, potem odmowa).
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
+    /// false = ten komputer jest rozłączony (sparowany, ale nic z nim nie wymieniamy) — połączenie dostaje błąd `paused`.
+    func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool
     /// „Pytaj przed zmianą plików w Ferry Sync”: drugi komputer (prowadzący) chce nadpisać albo usunąć plik.
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
 }
 
 extension FerryNodeDelegate {
+    func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { true }
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool { true }
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer,
               timeout: TimeInterval) async -> Bool { true }
@@ -219,6 +222,16 @@ final class FerryNode: @unchecked Sendable {
                 try await serve(session, guest: guest)
             } else {
                 store.touch(id: session.peer.id, name: session.peer.name, host: channel.remoteHost, port: nil)
+                let peerID = session.peer.id
+                let allowed = await MainActor.run { self.delegate?.node(self, allowsSessionFrom: peerID) ?? true }
+                guard allowed else {
+                    // Rozłączony: odpowiedź na pierwszą prośbę to błąd, potem koniec rozmowy.
+                    session.channel.channel.setTimeout(10)
+                    _ = try? await session.channel.receive()
+                    try? await session.channel.send(["t": "error", "code": "paused"])
+                    channel.close()
+                    return
+                }
                 try await serve(session)
             }
         } catch {

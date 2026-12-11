@@ -18,6 +18,9 @@ struct DeviceItem: Identifiable, Equatable {
     var manualHost: String?
     /// Niesparowane z włączonym trybem gościa — można mu wysłać pliki.
     var acceptsGuests = false
+    /// Rozłączony (sparowany, ale nic z nim nie wymieniamy) — wtedy `online` jest false, a `nearby` mówi, czy jest w sieci.
+    var disconnected = false
+    var nearby = false
 
     var symbol: String { platform == "windows" ? "desktopcomputer" : "laptopcomputer" }
 }
@@ -316,6 +319,8 @@ final class FerryModel {
         updates = UpdateChecker(repository: "Ferry")
         paired = store.all
         welcomeDone = defaults.object(forKey: "welcomeDone") as? Bool ?? !paired.isEmpty
+        autoConnectOff = Set(defaults.stringArray(forKey: "autoConnectOff") ?? [])
+        disconnectedIDs = autoConnectOff
         injector.swapCommandControl = swapCommandControl
         node.delegate = self
         updates.canRestartNow = { [weak self] in
@@ -378,8 +383,11 @@ final class FerryModel {
             let beacon = beacons[peer.id]
             let heard = beacon.map { now.timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
             let reached = heard ? nil : self.reached[peer.id].flatMap { now.timeIntervalSince($0.at) < Self.reachWindow ? $0 : nil }
+            let disconnected = disconnectedIDs.contains(peer.id)
             var item = DeviceItem(id: peer.id, name: beacon?.name ?? peer.name, platform: peer.platform, paired: true,
-                                  online: heard || reached != nil)
+                                  online: (heard || reached != nil) && !disconnected)
+            item.disconnected = disconnected
+            item.nearby = heard || reached != nil
             item.direct = reached != nil
             item.manualHost = peer.manualHost
             if heard {
@@ -412,6 +420,31 @@ final class FerryModel {
     }
 
     var onlinePaired: [DeviceItem] { devices.filter { $0.paired && $0.online } }
+
+    // MARK: Rozłączanie (bez zapominania)
+
+    /// Rozłączone komputery: zostają sparowane, ale nic z nimi nie wymieniamy (ich połączenia są odrzucane).
+    private(set) var disconnectedIDs: Set<String> = []
+    /// Komputery bez „Łącz automatycznie” — po uruchomieniu Ferry są rozłączone, dopóki nie klikniesz „Połącz”.
+    private(set) var autoConnectOff: Set<String> = [] {
+        didSet { defaults.set(Array(autoConnectOff).sorted(), forKey: "autoConnectOff") }
+    }
+
+    func disconnect(_ device: DeviceItem) {
+        disconnectedIDs.insert(device.id)
+        deviceErrors[device.id] = nil
+    }
+
+    func connect(_ device: DeviceItem) {
+        disconnectedIDs.remove(device.id)
+        refreshNow()
+    }
+
+    func autoConnects(_ device: DeviceItem) -> Bool { !autoConnectOff.contains(device.id) }
+
+    func setAutoConnect(_ on: Bool, for device: DeviceItem) {
+        if on { autoConnectOff.remove(device.id) } else { autoConnectOff.insert(device.id) }
+    }
 
     private func heard(_ beacon: Beacon) {
         let wasOnline = beacons[beacon.id].map { Date().timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
@@ -1169,6 +1202,8 @@ final class FerryModel {
 }
 
 extension FerryModel: FerryNodeDelegate {
+    func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { !disconnectedIDs.contains(peerID) }
+
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         guard confirmIncomingFiles else { return true }
         let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)

@@ -223,3 +223,6 @@ Każda para komputerów synchronizuje osobny folder; protokół się nie zmienia
 ### 8.4 Podtrzymanie czekania na decyzję (`wait`, funkcja `wait`)
 Gdy obie strony mają w `hello` funkcję `wait`, odbiorca czekający na decyzję użytkownika (8.1, 8.2) wysyła co ok. 10 s `{"t":"wait"}`. Nadawca czekający na `ok` pomija `wait` i liczy swój limit (30 s; przy `sync-put`/`sync-delete` 60 s) od nowa po każdym. Czas na decyzję rośnie wtedy do **2 minut**. Ostatnie `wait` zawsze wychodzi przed właściwą odpowiedzią. Bez funkcji `wait` po którejś stronie — limity z 8.1/8.2 (25 s / 55 s).
 
+### 8.5 Rozłączony komputer (bez nowej funkcji)
+Użytkownik może rozłączyć sparowany komputer bez zapominania go. Połączenia od niego przechodzą uzgadnianie, a na pierwszą wiadomość dostają `{"t":"error","code":"paused"}` i rozmowa się kończy. Strona rozłączona pokazuje „Drugi komputer jest z Tobą rozłączony”. Parowanie i klucze zostają.
+
