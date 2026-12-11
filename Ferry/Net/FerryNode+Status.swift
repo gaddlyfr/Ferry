@@ -87,4 +87,15 @@ extension FerryNode {
         try? await session.channel.send(["t": "bye"])
         return PeerStatus(json: reply)
     }
+
+    /// Daje znać drugiej stronie, że ją rozłączyliśmy (`pause`) albo połączyliśmy z powrotem (`resume`) — PROTOCOL 8.5.
+    func notifyPause(_ paused: Bool, to peer: PairedPeer, host: String, port: UInt16) async throws {
+        let session = try await openSession(to: peer, host: host, port: port)
+        defer { session.channel.close() }
+        guard session.has(Caps.pause) else { return }
+        session.channel.channel.setTimeout(10)
+        try await session.channel.send(["t": paused ? "pause" : "resume"])
+        _ = try await session.channel.expect("ok")
+        try? await session.channel.send(["t": "bye"])
+    }
 }

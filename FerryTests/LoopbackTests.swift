@@ -29,6 +29,10 @@ final class TestDelegate: FerryNodeDelegate {
 
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { !blocked.contains(peerID) }
 
+    var pausedBy: [String: Bool] = [:]
+
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) { pausedBy[peerID] = pausedUs }
+
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         approveSync ?? true
     }
@@ -270,6 +274,11 @@ final class LoopbackTests: XCTestCase {
         delegateB.blocked = []
         try await a.sendClipboard("znowu połączony", to: peerB, host: "127.0.0.1", port: b.port)
         try await waitUntil { self.delegateB.clips.contains("znowu połączony") }
+        // Druga strona dowiaduje się od razu o rozłączeniu i ponownym połączeniu.
+        try await a.notifyPause(true, to: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(delegateB.pausedBy["aaaa"], true)
+        try await a.notifyPause(false, to: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(delegateB.pausedBy["aaaa"], false)
     }
 
     @MainActor

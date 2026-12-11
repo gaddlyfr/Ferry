@@ -61,12 +61,15 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
     /// false = ten komputer jest rozłączony (sparowany, ale nic z nim nie wymieniamy) — połączenie dostaje błąd `paused`.
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool
+    /// Druga strona nas rozłączyła (`pause`) albo połączyła z powrotem (`resume`).
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool)
     /// „Pytaj przed zmianą plików w Ferry Sync”: drugi komputer (prowadzący) chce nadpisać albo usunąć plik.
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
 }
 
 extension FerryNodeDelegate {
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { true }
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) {}
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool { true }
     func node(_ node: FerryNode, approveSyncChange path: String, deletion: Bool, from peer: PairedPeer,
               timeout: TimeInterval) async -> Bool { true }
@@ -358,6 +361,11 @@ final class FerryNode: @unchecked Sendable {
                         await report(receiver.transferID, peer, .incoming, .finished(receiver.saved))
                     }
                     return
+                case "pause", "resume":
+                    try await channel.send(["t": "ok"])
+                    let paused = json["t"] as? String == "pause"
+                    let peerID = peer.id
+                    await MainActor.run { delegate?.node(self, peer: peerID, pausedUs: paused) }
                 case let type?:
                     // Rozszerzenia z osobnych plików (sync, ekran, wspólna mysz) przejmują połączenie.
                     if try await serveExtension(type, json: json, session: session, peer: peer) { return }

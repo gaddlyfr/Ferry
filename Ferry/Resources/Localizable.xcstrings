@@ -191,6 +191,16 @@
         }
       }
     },
+    "%@ · rozłączył ten Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · disconnected this Mac"
+          }
+        }
+      }
+    },
     "%@ · w sieci": {
       "localizations": {
         "en": {
@@ -2417,12 +2427,32 @@
         }
       }
     },
+    "Rozłącz też z tej strony": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect from this side too"
+          }
+        }
+      }
+    },
     "Rozłączony": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Disconnected"
+          }
+        }
+      }
+    },
+    "Rozłączony przez drugi komputer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnected by the other computer"
           }
         }
       }

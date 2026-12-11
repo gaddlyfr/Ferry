@@ -26,7 +26,9 @@ enum Caps {
     static let kvmDrag = "kvm-drag"
     // 1.7 (PROTOCOL 8.4): odbiorca może podtrzymywać czekanie na decyzję użytkownika wiadomościami `wait`.
     static let wait = "wait"
-    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait]
+    // 1.7.1 (PROTOCOL 8.5): powiadomienie „rozłączyłem Cię / połączyłem z powrotem”.
+    static let pause = "pause"
+    static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait, pause]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).

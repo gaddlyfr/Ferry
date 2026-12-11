@@ -20,6 +20,8 @@ struct DeviceItem: Identifiable, Equatable {
     var acceptsGuests = false
     /// Rozłączony (sparowany, ale nic z nim nie wymieniamy) — wtedy `online` jest false, a `nearby` mówi, czy jest w sieci.
     var disconnected = false
+    /// Druga strona rozłączyła ten Mac (tu nie da się „Połączyć” — decyzja jest po tamtej stronie).
+    var pausedByPeer = false
     var nearby = false
 
     var symbol: String { platform == "windows" ? "desktopcomputer" : "laptopcomputer" }
@@ -384,9 +386,11 @@ final class FerryModel {
             let heard = beacon.map { now.timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
             let reached = heard ? nil : self.reached[peer.id].flatMap { now.timeIntervalSince($0.at) < Self.reachWindow ? $0 : nil }
             let disconnected = disconnectedIDs.contains(peer.id)
+            let pausedByPeer = remotePausedIDs.contains(peer.id)
             var item = DeviceItem(id: peer.id, name: beacon?.name ?? peer.name, platform: peer.platform, paired: true,
-                                  online: (heard || reached != nil) && !disconnected)
+                                  online: (heard || reached != nil) && !disconnected && !pausedByPeer)
             item.disconnected = disconnected
+            item.pausedByPeer = pausedByPeer
             item.nearby = heard || reached != nil
             item.direct = reached != nil
             item.manualHost = peer.manualHost
@@ -430,14 +434,32 @@ final class FerryModel {
         didSet { defaults.set(Array(autoConnectOff).sorted(), forKey: "autoConnectOff") }
     }
 
+    /// Komputery, które rozłączyły ten Mac (powiadomienie `pause` albo odmowa `paused`); sprawdzane co 20 s.
+    private(set) var remotePausedIDs: Set<String> = []
+
     func disconnect(_ device: DeviceItem) {
         disconnectedIDs.insert(device.id)
         deviceErrors[device.id] = nil
+        peerStatus[device.id] = nil
+        tellPeer(device, paused: true)
     }
 
     func connect(_ device: DeviceItem) {
         disconnectedIDs.remove(device.id)
+        tellPeer(device, paused: false)
         refreshNow()
+    }
+
+    /// Druga strona od razu wie, że jest rozłączona (i nie próbuje synchronizować ani wysyłać).
+    private func tellPeer(_ device: DeviceItem, paused: Bool) {
+        guard let (peer, host, port) = address(of: device) else { return }
+        Task { try? await node.notifyPause(paused, to: peer, host: host, port: port) }
+    }
+
+    /// Odmowa `paused` przy czymkolwiek = druga strona nas rozłączyła.
+    func notePausedByPeer(_ peerID: String) {
+        guard remotePausedIDs.insert(peerID).inserted else { return }
+        peerStatus[peerID] = nil
     }
 
     func autoConnects(_ device: DeviceItem) -> Bool { !autoConnectOff.contains(device.id) }
@@ -476,7 +498,9 @@ final class FerryModel {
     private func pollStatus() {
         let now = Date()
         for device in devices where device.paired {
-            guard device.online else {
+            // Rozłączony przez drugą stronę, ale w sieci: dalej pytamy (co 20 s), żeby zauważyć ponowne połączenie.
+            let probePaused = device.pausedByPeer && device.nearby && !device.disconnected
+            guard device.online || probePaused else {
                 peerStatus[device.id] = nil
                 continue
             }
@@ -486,6 +510,7 @@ final class FerryModel {
             Task {
                 do {
                     let status = try await node.status(of: peer, host: host, port: port)
+                    remotePausedIDs.remove(device.id)
                     peerStatus[device.id] = status
                     if let battery = status.battery, battery < 0.15, !status.charging {
                         if lowBatteryWarned.insert(device.id).inserted {
@@ -495,8 +520,14 @@ final class FerryModel {
                     } else if status.charging || (status.battery ?? 1) > 0.2 {
                         lowBatteryWarned.remove(device.id)
                     }
+                } catch FerryError.remote(code: "paused", _) {
+                    notePausedByPeer(device.id)
                 } catch FerryError.remote(code: "unsupported", _) {
                     statusUnsupported.insert(device.id)
+                    peerStatus[device.id] = nil
+                } catch FerryError.remote(code: _, _) {
+                    // Odpowiedział (np. udostępnianie stanu wyłączone) — więc nas nie rozłączył.
+                    remotePausedIDs.remove(device.id)
                     peerStatus[device.id] = nil
                 } catch {
                     peerStatus[device.id] = nil
@@ -1005,6 +1036,9 @@ final class FerryModel {
                 syncSignatures[peerID] = folder.signature()
             } catch let needs as FerryNode.SyncNeedsApproval {
                 askSyncApproval(peerID: peerID, name: device.name, actions: needs.actions)
+            } catch FerryError.remote(code: "paused", _) {
+                notePausedByPeer(peerID)
+                syncStates[peerID]?.state = FerryError.describe("paused")
             } catch FerryError.remote(code: "disabled", _) {
                 syncStates[peerID]?.state = String(localized: "Na drugim komputerze wybierz ten komputer do synchronizacji.")
             } catch FerryError.remote(code: "unsupported", _) {
@@ -1203,6 +1237,10 @@ final class FerryModel {
 
 extension FerryModel: FerryNodeDelegate {
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { !disconnectedIDs.contains(peerID) }
+
+    func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) {
+        if pausedUs { notePausedByPeer(peerID) } else { remotePausedIDs.remove(peerID) }
+    }
 
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool {
         guard confirmIncomingFiles else { return true }
