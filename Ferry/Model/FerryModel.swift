@@ -24,6 +24,8 @@ struct DeviceItem: Identifiable, Equatable {
     var pausedByPeer = false
     /// Widać go w sieci, ale ostatnie połączenie nie wyszło pod żadnym znanym adresem.
     var unreachable = false
+    /// Przyczyna, gdy `unreachable` (do porady, co sprawdzić).
+    var failure: ConnectFailure?
     /// …bo zamknęła Ferry (wróci samo, gdy go uruchomi, jeśli obie strony łączą się automatycznie).
     var peerQuit = false
     var nearby = false
@@ -400,6 +402,7 @@ final class FerryModel {
             item.disconnected = disconnected
             item.pausedByPeer = pausedByPeer
             item.unreachable = item.online && node.addresses.isUnreachable(peer.id)
+            item.failure = item.unreachable ? node.addresses.failureReason(peer.id) : nil
             item.peerQuit = pausedByPeer && peerQuitIDs.contains(peer.id)
             item.nearby = heard || reached != nil
             item.direct = reached != nil
@@ -485,6 +488,12 @@ final class FerryModel {
             sharedMouse.stop()
             updateSharedMouse()
         }
+    }
+
+    /// Komunikat błędu z poradą: przy braku połączenia — co sprawdzić (odmowa, brak odpowiedzi, brak trasy, sieć lokalna).
+    func describe(_ error: Error, peerID: String) -> String {
+        if case FerryError.unreachable = error, let reason = node.addresses.failureReason(peerID) { return reason.advice }
+        return error.localizedDescription
     }
 
     /// Druga strona od razu wie, że jest rozłączona (i nie próbuje synchronizować ani wysyłać).
@@ -763,7 +772,7 @@ final class FerryModel {
                 do {
                     try await node.sendFiles(urls, to: guest, host: host, port: port)
                 } catch {
-                    deviceErrors[device.id] = error.localizedDescription
+                    deviceErrors[device.id] = describe(error, peerID: device.id)
                 }
             }
             return
@@ -786,7 +795,7 @@ final class FerryModel {
                 queueHold[device.id] = Date().addingTimeInterval(60)
                 enqueue(urls, for: device)
             } catch {
-                deviceErrors[device.id] = error.localizedDescription
+                deviceErrors[device.id] = describe(error, peerID: device.id)
             }
         }
     }
@@ -855,7 +864,7 @@ final class FerryModel {
             } catch FerryError.remote(code: "paused", _) {
                 notePausedByPeer(device.id)
             } catch {
-                deviceErrors[device.id] = error.localizedDescription
+                deviceErrors[device.id] = describe(error, peerID: device.id)
             }
         }
     }
@@ -1016,7 +1025,7 @@ final class FerryModel {
             } catch FerryError.remote(code: "paused", _) {
                 notePausedByPeer(device.id)
             } catch {
-                deviceErrors[device.id] = error.localizedDescription
+                deviceErrors[device.id] = describe(error, peerID: device.id)
             }
         }
     }

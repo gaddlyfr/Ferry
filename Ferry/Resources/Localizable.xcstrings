@@ -568,6 +568,16 @@
         }
       }
     },
+    "Brak odpowiedzi — sieć może izolować urządzenia (Wi-Fi dla gości, sieć szkolna), blokuje zapora albo komputery są w różnych sieciach. Spróbuj „Połącz po adresie IP” albo Tailscale.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No response — the network may isolate devices (guest or school Wi-Fi), a firewall may block it, or the computers are on different networks. Try “Connect by IP address” or Tailscale."
+          }
+        }
+      }
+    },
     "Brak połączenia z siecią — podłącz Maca do Wi-Fi albo kabla.": {
       "localizations": {
         "en": {
@@ -594,6 +604,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No paired computers — pair one from the Ferry menu bar."
+          }
+        }
+      }
+    },
+    "Brak trasy do komputera — jest w innej sieci albo VPN (np. Tailscale) jest rozłączony.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No route to the computer — it is on another network or the VPN (e.g. Tailscale) is disconnected."
           }
         }
       }
@@ -1206,6 +1226,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Color"
+          }
+        }
+      }
+    },
+    "Komputer odrzuca połączenie — Ferry jest tam zamknięty albo blokuje go zapora (na Windows: Zapora Windows → zezwól Ferry).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The computer refuses the connection — Ferry is closed there or a firewall blocks it (on Windows: Windows Firewall → allow Ferry)."
           }
         }
       }
@@ -3183,6 +3213,16 @@
         }
       }
     },
+    "W sieci, ale nie można się połączyć": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the network, but cannot connect"
+          }
+        }
+      }
+    },
     "We wspólnym folderze z: %@": {
       "localizations": {
         "en": {
@@ -3765,6 +3805,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "left"
+          }
+        }
+      }
+    },
+    "macOS blokuje Ferry dostęp do sieci lokalnej — włącz Ferry w Ustawieniach systemowych → Prywatność i ochrona → Sieć lokalna.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS blocks Ferry from the local network — enable Ferry in System Settings → Privacy & Security → Local Network."
           }
         }
       }

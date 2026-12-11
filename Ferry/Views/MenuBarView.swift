@@ -194,6 +194,10 @@ struct DeviceRow: View {
                 }
                 .foregroundStyle(Theme.Colors.accentLight)
             }
+            if device.unreachable, model.deviceErrors[device.id] == nil {
+                Text((device.failure ?? .other).advice).font(.caption).foregroundStyle(Theme.Colors.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let error = model.deviceErrors[device.id] {
                 Text(error).font(.caption).foregroundStyle(Theme.Colors.error).fixedSize(horizontal: false, vertical: true)
             }
@@ -227,7 +231,7 @@ struct DeviceRow: View {
         if device.disconnected { return device.nearby ? String(localized: "Rozłączony · w sieci") : String(localized: "Rozłączony") }
         if !device.paired, device.acceptsGuests { return String(localized: "W pobliżu · przyjmuje pliki od gości") }
         if !device.paired { return String(localized: "W pobliżu · niesparowane") }
-        if device.unreachable { return String(localized: "W sieci, ale nie można się połączyć — sprawdź zaporę, sieć gościnną albo połącz po adresie IP") }
+        if device.unreachable { return String(localized: "W sieci, ale nie można się połączyć") }
         if device.online, device.direct { return device.host.map { String(localized: "Po adresie · \($0)") } ?? String(localized: "W sieci") }
         if device.online { return device.host.map { String(localized: "W sieci · \($0)") } ?? String(localized: "W sieci") }
         return String(localized: "Poza siecią")
