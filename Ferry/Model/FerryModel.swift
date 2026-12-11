@@ -438,8 +438,21 @@ final class FerryModel {
     private(set) var remotePausedIDs: Set<String> = []
 
     func disconnect(_ device: DeviceItem) {
+        // Moja decyzja (nie skutek rozłączenia przez drugą stronę) — trzyma się, dopóki nie kliknę „Połącz”.
+        remotePausedIDs.remove(device.id)
         tellPeer(device, paused: true)
         applyDisconnect(device.id)
+    }
+
+    /// Co zrobić z połączeniem od tego komputera (PROTOCOL 8.5).
+    enum SessionDecision: Equatable { case allow, refuse, reconnect }
+
+    /// Rozłączony tylko dlatego, że druga strona nas rozłączyła, a ona znowu normalnie się odzywa → połączyła się
+    /// z powrotem (np. „resume” nie dotarło albo stara wersja go nie wysyła) — łączymy się też. Moje własne rozłączenie
+    /// (albo „Łącz automatycznie” wyłączone) trzyma się do „Połącz”.
+    nonisolated static func sessionDecision(disconnected: Bool, pausedByPeer: Bool, autoConnectOff: Bool) -> SessionDecision {
+        guard disconnected else { return .allow }
+        return pausedByPeer && !autoConnectOff ? .reconnect : .refuse
     }
 
     /// „Połącz” po którejkolwiek stronie łączy obie (druga dostaje „resume”).
@@ -513,7 +526,7 @@ final class FerryModel {
         let now = Date()
         for device in devices where device.paired {
             // Rozłączony przez drugą stronę, ale w sieci: dalej pytamy (co 20 s), żeby zauważyć ponowne połączenie.
-            let probePaused = device.pausedByPeer && device.nearby && !device.disconnected
+            let probePaused = device.pausedByPeer && device.nearby
             guard device.online || probePaused else {
                 peerStatus[device.id] = nil
                 continue
@@ -524,7 +537,8 @@ final class FerryModel {
             Task {
                 do {
                     let status = try await node.status(of: peer, host: host, port: port)
-                    remotePausedIDs.remove(device.id)
+                    // Odpowiedział normalnie — już nas nie rozłącza; jeśli byliśmy rozłączeni tylko przez niego, łączymy się.
+                    if remotePausedIDs.remove(device.id) != nil, !autoConnectOff.contains(device.id) { disconnectedIDs.remove(device.id) }
                     peerStatus[device.id] = status
                     if let battery = status.battery, battery < 0.15, !status.charging {
                         if lowBatteryWarned.insert(device.id).inserted {
@@ -541,7 +555,7 @@ final class FerryModel {
                     peerStatus[device.id] = nil
                 } catch FerryError.remote(code: _, _) {
                     // Odpowiedział (np. udostępnianie stanu wyłączone) — więc nas nie rozłączył.
-                    remotePausedIDs.remove(device.id)
+                    if remotePausedIDs.remove(device.id) != nil, !autoConnectOff.contains(device.id) { disconnectedIDs.remove(device.id) }
                     peerStatus[device.id] = nil
                 } catch {
                     peerStatus[device.id] = nil
@@ -1287,7 +1301,18 @@ final class FerryModel {
 }
 
 extension FerryModel: FerryNodeDelegate {
-    func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { !disconnectedIDs.contains(peerID) }
+    func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool {
+        switch Self.sessionDecision(disconnected: disconnectedIDs.contains(peerID), pausedByPeer: remotePausedIDs.contains(peerID),
+                                    autoConnectOff: autoConnectOff.contains(peerID)) {
+        case .allow: return true
+        case .refuse: return false
+        case .reconnect:
+            remotePausedIDs.remove(peerID)
+            disconnectedIDs.remove(peerID)
+            refreshNow()
+            return true
+        }
+    }
 
     func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool) {
         if pausedUs {

@@ -286,6 +286,17 @@ final class LoopbackTests: XCTestCase {
         XCTAssertEqual(delegateB.pausedBy["aaaa"], false)
     }
 
+    func testSessionDecisionHealsOneSidedDisconnect() {
+        // Połączony — wpuszczamy.
+        XCTAssertEqual(FerryModel.sessionDecision(disconnected: false, pausedByPeer: false, autoConnectOff: false), .allow)
+        // Sam się rozłączyłem — odrzucam, dopóki nie kliknę „Połącz”.
+        XCTAssertEqual(FerryModel.sessionDecision(disconnected: true, pausedByPeer: false, autoConnectOff: false), .refuse)
+        // Rozłączony tylko przez drugą stronę, a ona znowu się odzywa — połączyła się z powrotem, łączymy się też.
+        XCTAssertEqual(FerryModel.sessionDecision(disconnected: true, pausedByPeer: true, autoConnectOff: false), .reconnect)
+        // „Łącz automatycznie” wyłączone — czeka na moje „Połącz”.
+        XCTAssertEqual(FerryModel.sessionDecision(disconnected: true, pausedByPeer: true, autoConnectOff: true), .refuse)
+    }
+
     @MainActor
     func testForgottenDeviceReportsUnknown() async throws {
         let peerB = try await pairAB()
