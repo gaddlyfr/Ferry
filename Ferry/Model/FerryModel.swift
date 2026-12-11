@@ -648,7 +648,18 @@ final class FerryModel {
         pairingContinuation = nil
     }
 
+    /// Zapomina urządzenie i wszystko, co było z nim związane (Sync, wspólna mysz, kolejka, rozłączenie, trwające rozmowy).
     func forget(_ device: DeviceItem) {
+        if isSyncing(with: device.id) { setSync(false, with: device) }
+        if sharedPeerID == device.id { sharedPeerID = nil }
+        disconnectedIDs.remove(device.id)
+        remotePausedIDs.remove(device.id)
+        autoConnectOff.remove(device.id)
+        queue.clear(device.id)
+        queueVersion += 1
+        peerStatus[device.id] = nil
+        node.dropSessions(of: device.id)
+        ScreenViewerWindow.close(peerID: device.id)
         store.remove(device.id)
         paired = store.all
     }
@@ -941,6 +952,8 @@ final class FerryModel {
             syncPeerIDs.removeAll { $0 == device.id }
             syncStates[device.id] = nil
             syncSignatures[device.id] = nil
+            // Po ponownym włączeniu pierwsza runda zaczyna od zera (bez starej bazy nic nie jest usuwane).
+            try? FileManager.default.removeItem(at: basePath(device.id))
         }
     }
 
@@ -1033,12 +1046,13 @@ final class FerryModel {
         lastSyncRounds[peerID] = Date()
         let base = loadBase(peerID)
         let folder = syncFolder(for: peerID)
-        var approval: (@Sendable ([SyncAction]) async -> Bool?)?
-        if confirmSyncChanges {
-            approval = { [weak self] _ in
-                guard let self else { return nil }
-                return await self.syncDecision(for: peerID)
-            }
+        // Pytanie: przy „Pytaj…” o każdą zmianę moich plików, a zawsze — gdy runda usunęłaby naraz wiele moich plików.
+        let askAlways = confirmSyncChanges
+        let approval: @Sendable ([SyncAction]) async -> Bool? = { [weak self] actions in
+            let deletions = actions.count { if case .deleteLocal = $0 { true } else { false } }
+            guard askAlways || deletions >= Self.massDeletion else { return true }
+            guard let self else { return nil }
+            return await self.syncDecision(for: peerID)
         }
         Task {
             defer { syncStates[peerID]?.syncing = false }
@@ -1070,6 +1084,8 @@ final class FerryModel {
     }
 
     private var askingSync: Set<String> = []
+    /// Tyle usunięć moich plików w jednej rundzie = zawsze pytanie (zabezpieczenie przed masowym usunięciem).
+    static let massDeletion = 20
 
     /// Prowadzący znalazł zmiany nadpisujące/usuwające moje pliki: pytanie (2 min), potem runda z decyzją.
     private func askSyncApproval(peerID: String, name: String, actions: [SyncAction]) {
