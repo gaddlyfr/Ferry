@@ -647,7 +647,8 @@ final class GraphScene: NSObject {
     }
 
     private func tick() {
-        guard view.window != nil else { return }
+        // Okno zminimalizowane albo całkiem zasłonięte — nic nie liczymy (bateria).
+        guard let window = view.window, window.occlusionState.contains(.visible) else { return }
         if layout.step() {
             layout.step() // dwa kroki na klatkę (30 kl./s) — układ ustala się tak szybko jak wcześniej
             applyPositions()
