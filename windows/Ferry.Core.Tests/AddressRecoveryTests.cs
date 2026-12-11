@@ -40,10 +40,25 @@ public sealed class AddressRecoveryTests : IDisposable
         book.Note("pc", "100.64.0.2", 47800, PeerAddresses.Source.Success, now.AddSeconds(-50));
         var order = book.Candidates("pc", A("10.0.0.5"), A("100.64.0.9"), A("10.9.9.9"), now);
         Assert.Equal(["10.0.0.5", "100.64.0.2", "192.168.1.9", "100.64.0.9", "10.9.9.9"], order.Select(a => a.Host));
-        book.NoteFailure("pc", "10.0.0.5", 47800, now);
+        book.NoteFailure("pc", "10.0.0.5", 47800, at: now);
         var after = book.Candidates("pc", A("10.0.0.5"), now: now);
         Assert.Equal("100.64.0.2", after[0].Host);
         Assert.Equal("10.0.0.5", after[^1].Host);
+    }
+
+    [Fact]
+    public async Task ConnectFailureClassified()
+    {
+        // Nikt nie słucha na porcie: odmowa (Ferry zamknięty / zapora), a nie ogólny błąd.
+        var port = FreePort();
+        await Assert.ThrowsAsync<FerryException>(() => FrameChannel.ConnectAsync("127.0.0.1", port, TimeSpan.FromSeconds(3)));
+        Assert.Equal(ConnectFailure.Refused, ConnectDiagnostics.Take("127.0.0.1", port));
+        var book = new PeerAddresses();
+        book.NoteFailure("pc", "127.0.0.1", port, ConnectFailure.Timeout);
+        Assert.Equal(ConnectFailure.Timeout, book.FailureReason("pc"));
+        book.Note("pc", "127.0.0.1", 47800, PeerAddresses.Source.Success);
+        Assert.Null(book.FailureReason("pc"));
+        Assert.Contains("zapora", ConnectAdvice.For(ConnectFailure.Refused));
     }
 
     [Fact]

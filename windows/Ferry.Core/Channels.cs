@@ -37,9 +37,16 @@ public sealed class FrameChannel : IDisposable
         {
             await client.ConnectAsync(host, port, cts.Token);
         }
-        catch (Exception)
+        catch (Exception e)
         {
             client.Dispose();
+            ConnectDiagnostics.Record(host, port, e switch
+            {
+                SocketException { SocketErrorCode: SocketError.ConnectionRefused } => ConnectFailure.Refused,
+                SocketException { SocketErrorCode: SocketError.TimedOut } or OperationCanceledException => ConnectFailure.Timeout,
+                SocketException { SocketErrorCode: SocketError.HostUnreachable or SocketError.NetworkUnreachable or SocketError.NetworkDown or SocketError.HostDown or SocketError.AddressNotAvailable } => ConnectFailure.NoRoute,
+                _ => ConnectFailure.Other,
+            });
             throw new FerryException(FerryError.Unreachable);
         }
         return new FrameChannel(client);

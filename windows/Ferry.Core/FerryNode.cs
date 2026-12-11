@@ -156,6 +156,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     private void RestartListener(TcpListener old)
     {
         if (Interlocked.Exchange(ref _restarting, 1) == 1) return;
+        Log?.Invoke($"Nasłuch na porcie {Port} nie działa — ponowne uruchomienie");
         _ = Task.Run(async () =>
         {
             try
@@ -475,6 +476,9 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
 
     // ------------------------------------------------------------------ klient (sparowany)
 
+    /// <summary>Dziennik diagnostyczny (Windows: %APPDATA%\Ferry\ferry.log) — etapy i przyczyny awarii, bez adresów i treści.</summary>
+    public static Action<string>? Log { get; set; }
+
     /// <summary>Znane adresy sparowanych komputerów (odzyskiwanie łączności po zmianie IP).</summary>
     public PeerAddresses Addresses { get; } = new();
 
@@ -518,10 +522,14 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             catch (Exception e)
             {
                 if (e is FerryException { Error: FerryError.UnknownDevice }) unknownSeen = true;
-                Addresses.NoteFailure(peer.Id, address.Host, address.Port);
+                var reason = ConnectDiagnostics.Take(address.Host, address.Port);
+                Addresses.NoteFailure(peer.Id, address.Host, address.Port, reason);
+                // Dziennik bez adresu i treści: urządzenie (4 znaki id), etap, przyczyna.
+                Log?.Invoke($"Połączenie z {peer.Id[..Math.Min(4, peer.Id.Length)]}: {(reason == null ? "uzgadnianie" : "nawiązanie")} nieudane ({reason?.ToString() ?? e.GetType().Name})");
                 first ??= e;
             }
         }
+        Log?.Invoke($"Połączenie z {peer.Id[..Math.Min(4, peer.Id.Length)]}: żaden z {candidates.Count} adresów nie zadziałał");
         Addresses.NoteAllFailed(peer.Id);
         // Pod którymś adresem odpowiedziało Ferry, które nas nie zna → to sprawa parowania, nie sieci.
         if (unknownSeen) throw new FerryException(FerryError.UnknownDevice);

@@ -1,5 +1,35 @@
 namespace Ferry.Core;
 
+/// <summary>Dlaczego nie udało się nawiązać połączenia (do porady, co sprawdzić).</summary>
+public enum ConnectFailure { Refused, Timeout, NoRoute, Other }
+
+public static class ConnectAdvice
+{
+    public static string For(ConnectFailure failure) => failure switch
+    {
+        ConnectFailure.Refused => "Komputer odrzuca połączenie — Ferry jest tam zamknięty albo blokuje go zapora.",
+        ConnectFailure.Timeout => "Brak odpowiedzi — sieć może izolować urządzenia (Wi-Fi dla gości, sieć szkolna), blokuje zapora albo komputery są w różnych sieciach. Spróbuj „Połącz po adresie IP” albo Tailscale. Na Macu sprawdź też: Ustawienia systemowe → Prywatność i ochrona → Sieć lokalna → Ferry.",
+        ConnectFailure.NoRoute => "Brak trasy do komputera — jest w innej sieci albo VPN (np. Tailscale) jest rozłączony.",
+        _ => "Nie można połączyć się z urządzeniem. Sprawdź, czy oba komputery są w tej samej sieci.",
+    };
+}
+
+/// <summary>Przyczyny ostatnich nieudanych połączeń pod danym adresem (odczytywane przez OpenSessionAsync).</summary>
+public static class ConnectDiagnostics
+{
+    private static readonly Dictionary<string, ConnectFailure> Failures = [];
+
+    public static void Record(string host, int port, ConnectFailure failure)
+    {
+        lock (Failures) Failures[$"{host}:{port}"] = failure;
+    }
+
+    public static ConnectFailure? Take(string host, int port)
+    {
+        lock (Failures) return Failures.Remove($"{host}:{port}", out var f) ? f : null;
+    }
+}
+
 /// <summary>Znane adresy sparowanych komputerów ze wszystkich źródeł — do odzyskania łączności po zmianie IP, przy kilku
 /// interfejsach albo gdy rozgłoszenia nie docierają. Każdy adres jest potwierdzany uzgadnianiem z kluczem parowania
 /// (w <c>OpenSessionAsync</c>), więc obce urządzenie pod starym adresem nie zostanie użyte. Odpowiednik Ferry/Net/PeerAddresses.swift.</summary>
@@ -25,6 +55,13 @@ public sealed class PeerAddresses
     private readonly Dictionary<string, Dictionary<Address, Entry>> _entries = [];
     private readonly Dictionary<string, DateTime> _lastSuccess = [];
     private readonly Dictionary<string, DateTime> _lastAllFailed = [];
+    private readonly Dictionary<string, ConnectFailure> _lastReason = [];
+
+    /// <summary>Przyczyna ostatniej nieudanej próby (do porady w statusie i komunikacie błędu).</summary>
+    public ConnectFailure? FailureReason(string peerId)
+    {
+        lock (_lock) return _lastReason.TryGetValue(peerId, out var r) ? r : null;
+    }
 
     public void Note(string peerId, string host, int port, Source source, DateTime? at = null)
     {
@@ -43,15 +80,17 @@ public sealed class PeerAddresses
                 entry.Source = Source.Success;
                 _lastSuccess[peerId] = date;
                 _lastAllFailed.Remove(peerId);
+                _lastReason.Remove(peerId);
             }
         }
     }
 
-    public void NoteFailure(string peerId, string host, int port, DateTime? at = null)
+    public void NoteFailure(string peerId, string host, int port, ConnectFailure? reason = null, DateTime? at = null)
     {
         var date = at ?? DateTime.UtcNow;
         lock (_lock)
         {
+            if (reason is { } r) _lastReason[peerId] = r;
             if (!_entries.TryGetValue(peerId, out var map)) _entries[peerId] = map = [];
             var address = new Address(host, port);
             if (!map.TryGetValue(address, out var entry))
@@ -86,6 +125,7 @@ public sealed class PeerAddresses
         lock (_lock)
         {
             _entries.Remove(peerId);
+            _lastReason.Remove(peerId);
             _lastSuccess.Remove(peerId);
             _lastAllFailed.Remove(peerId);
         }

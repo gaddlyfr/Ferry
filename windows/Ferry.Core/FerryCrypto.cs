@@ -132,6 +132,8 @@ public sealed class FerryException(FerryError error, string? code = null, string
         "guest-off" => "Drugi komputer nie przyjmuje teraz plików od gości (tryb gościa wyłączony).",
         "not-paired" => "Ta funkcja wymaga sparowania.",
         "unsupported" => "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.",
+        "paused" => "Drugi komputer jest z Tobą rozłączony — na nim kliknij „Połącz”.",
+        "declined" => "Drugi komputer nie przyjął plików (odrzucone albo brak odpowiedzi).",
         _ => $"Błąd drugiego komputera: {code}",
     };
 }
