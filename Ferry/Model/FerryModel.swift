@@ -697,6 +697,10 @@ final class FerryModel {
         Task {
             do {
                 try await node.sendFiles(urls, to: peer, host: host, port: port)
+            } catch FerryError.remote(code: "paused", _) {
+                // Druga strona nas rozłączyła: pliki czekają w kolejce, aż ktoś kliknie „Połącz”.
+                notePausedByPeer(device.id)
+                enqueue(urls, for: device)
             } catch let error as FerryError where error.isTransient {
                 // Rozgłoszenie jest, a połączenia nie ma — do kolejki, następna próba za minutę (inaczej pętla).
                 queueHold[device.id] = Date().addingTimeInterval(60)
@@ -768,6 +772,8 @@ final class FerryModel {
                 // Druga strona ma wyłączony wspólny schowek — przy automatycznym wysyłaniu to nie błąd.
             } catch FerryError.remote(code: "unsupported", _) where !manual {
                 // Starsza wersja po drugiej stronie nie zna obrazków — tekst nadal działa.
+            } catch FerryError.remote(code: "paused", _) {
+                notePausedByPeer(device.id)
             } catch {
                 deviceErrors[device.id] = error.localizedDescription
             }
@@ -837,6 +843,8 @@ final class FerryModel {
                 if paste { await PasteHotKey.paste() }
             } catch FerryError.remote(code: "disabled", _) {
                 report(String(localized: "\(device.name) nie pozwala pobierać schowka (ustawienia Ferry)."), for: device, notifyToo: paste)
+            } catch FerryError.remote(code: "paused", _) {
+                notePausedByPeer(device.id)
             } catch {
                 report(error.localizedDescription, for: device, notifyToo: paste)
             }
@@ -925,6 +933,8 @@ final class FerryModel {
                 ScreenViewerWindow.show(screen, title: device.name, peerID: device.id)
             } catch FerryError.remote(code: "disabled", _) {
                 deviceErrors[device.id] = String(localized: "Na drugim komputerze włącz „Pozwól oglądać ekran” w ustawieniach Ferry.")
+            } catch FerryError.remote(code: "paused", _) {
+                notePausedByPeer(device.id)
             } catch {
                 deviceErrors[device.id] = error.localizedDescription
             }
