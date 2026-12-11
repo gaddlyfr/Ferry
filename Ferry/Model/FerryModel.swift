@@ -22,6 +22,8 @@ struct DeviceItem: Identifiable, Equatable {
     var disconnected = false
     /// Druga strona rozłączyła ten Mac.
     var pausedByPeer = false
+    /// Widać go w sieci, ale ostatnie połączenie nie wyszło pod żadnym znanym adresem.
+    var unreachable = false
     /// …bo zamknęła Ferry (wróci samo, gdy go uruchomi, jeśli obie strony łączą się automatycznie).
     var peerQuit = false
     var nearby = false
@@ -393,6 +395,7 @@ final class FerryModel {
                                   online: (heard || reached != nil) && !disconnected && !pausedByPeer)
             item.disconnected = disconnected
             item.pausedByPeer = pausedByPeer
+            item.unreachable = item.online && node.addresses.isUnreachable(peer.id)
             item.peerQuit = pausedByPeer && peerQuitIDs.contains(peer.id)
             item.nearby = heard || reached != nil
             item.direct = reached != nil
@@ -543,6 +546,7 @@ final class FerryModel {
         let wasOnline = beacons[beacon.id].map { Date().timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
         beacons[beacon.id] = beacon
         if store.peer(beacon.id) != nil {
+            node.addresses.note(beacon.id, host: beacon.host, port: beacon.port, source: .beacon)
             store.touch(id: beacon.id, name: beacon.name, host: beacon.host, port: beacon.port)
             if !wasOnline { flushQueues() }
         }
@@ -625,11 +629,11 @@ final class FerryModel {
         for peer in paired {
             if let beacon = beacons[peer.id], now.timeIntervalSince(beacon.seen) < Self.onlineWindow { continue }
             guard !probing.contains(peer.id) else { continue }
-            var candidates: [(String, UInt16)] = []
-            if let host = peer.manualHost { candidates.append((host, peer.manualPort ?? FerryNode.defaultPort)) }
-            if let host = peer.lastHost, host != peer.manualHost || peer.lastPort != peer.manualPort {
-                candidates.append((host, peer.lastPort ?? FerryNode.defaultPort))
-            }
+            // Wszystkie znane adresy (ręczny, ostatni, przychodzące, rozgłoszenia z innych interfejsów), sprawdzone uzgadnianiem.
+            let candidates = node.addresses.candidates(
+                for: peer.id, preferred: nil,
+                manual: peer.manualHost.map { .init(host: $0, port: peer.manualPort ?? FerryNode.defaultPort) },
+                last: peer.lastHost.map { .init(host: $0, port: peer.lastPort ?? FerryNode.defaultPort) }).map { ($0.host, $0.port) }
             guard !candidates.isEmpty else { continue }
             probing.insert(peer.id)
             let node = node
@@ -642,7 +646,11 @@ final class FerryModel {
                     }
                 }
                 probing.remove(peer.id)
-                if let found { reached[peer.id] = (found.0, found.1, Date()) }
+                if let found {
+                    reached[peer.id] = (found.0, found.1, Date())
+                } else {
+                    for candidate in candidates { node.addresses.noteFailure(peer.id, host: candidate.0, port: candidate.1) }
+                }
                 paired = store.all
             }
         }
@@ -718,6 +726,7 @@ final class FerryModel {
         queueVersion += 1
         peerStatus[device.id] = nil
         node.dropSessions(of: device.id)
+        node.addresses.forget(device.id)
         ScreenViewerWindow.close(peerID: device.id)
         store.remove(device.id)
         paired = store.all
