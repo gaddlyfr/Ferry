@@ -50,6 +50,9 @@ public sealed class DeviceVM(string id) : Observable
     public string Glyph => _platform == "windows" ? "" : "";
 
     private bool _direct;
+    private bool _unreachable;
+    /// <summary>Widać go w sieci, ale ostatnie połączenie nie wyszło pod żadnym znanym adresem.</summary>
+    public bool Unreachable { get => _unreachable; set { if (Set(ref _unreachable, value)) Raise(nameof(Status)); } }
     private string? _manualHost;
 
     /// <summary>Osiągalne po adresie (bez rozgłoszeń — np. Tailscale/VPN).</summary>
@@ -74,6 +77,7 @@ public sealed class DeviceVM(string id) : Observable
     public bool LowBattery { get => _lowBattery; set => Set(ref _lowBattery, value); }
 
     public string Status => !_paired ? "W pobliżu · niesparowane"
+        : _online && _unreachable ? "W sieci, ale nie można się połączyć — sprawdź zaporę Windows, sieć gościnną albo połącz po adresie IP"
         : _online ? (_host != null ? $"{(_direct ? "Po adresie" : "W sieci")} · {_host}" : "W sieci")
         : "Poza siecią";
 }
@@ -302,7 +306,11 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     private void Heard(Beacon beacon)
     {
         _beacons[beacon.Id] = beacon;
-        if (Store.Get(beacon.Id) != null) Store.Touch(beacon.Id, beacon.Name, beacon.Host, beacon.Port);
+        if (Store.Get(beacon.Id) != null)
+        {
+            Store.Touch(beacon.Id, beacon.Name, beacon.Host, beacon.Port);
+            Node.Addresses.Note(beacon.Id, beacon.Host, beacon.Port, PeerAddresses.Source.Beacon);
+        }
         Refresh();
     }
 
@@ -323,6 +331,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             vm.Paired = true;
             vm.Online = heard || reached.Host != null;
             vm.Direct = !heard && reached.Host != null;
+            vm.Unreachable = vm.Online && Node.Addresses.IsUnreachable(peer.Id);
             vm.ManualHost = peer.ManualHost;
             vm.Host = heard ? beacon!.Host : reached.Host ?? peer.ManualHost ?? peer.LastHost;
             vm.Port = heard ? beacon!.Port : reached.Host != null ? reached.Port : peer.ManualHost != null ? peer.ManualPort : peer.LastPort;
@@ -378,9 +387,12 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         {
             if (_beacons.TryGetValue(peer.Id, out var b) && now - b.Seen < OnlineWindow) continue;
             if (!_probing.Add(peer.Id)) continue;
-            var candidates = new List<(string Host, int Port)>();
-            if (peer.ManualHost != null) candidates.Add((peer.ManualHost, peer.ManualPort ?? FerryNode.DefaultPort));
-            if (peer.LastHost != null) candidates.Add((peer.LastHost, peer.LastPort ?? FerryNode.DefaultPort));
+            // Wszystkie znane adresy (ręczny, ostatni, przychodzące, rozgłoszenia z innych interfejsów), sprawdzone uzgadnianiem.
+            var candidates = Node.Addresses.Candidates(peer.Id, null,
+                    peer.ManualHost != null ? new PeerAddresses.Address(peer.ManualHost, peer.ManualPort ?? FerryNode.DefaultPort) : null,
+                    peer.LastHost != null ? new PeerAddresses.Address(peer.LastHost, peer.LastPort ?? FerryNode.DefaultPort) : null)
+                .Select(a => (a.Host, a.Port)).ToList();
+            if (candidates.Count == 0) { _probing.Remove(peer.Id); continue; }
             _ = Task.Run(async () =>
             {
                 (string Host, int Port)? found = null;
@@ -392,6 +404,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
                 {
                     _probing.Remove(peer.Id);
                     if (found is { } f) _reached[peer.Id] = (f.Host, f.Port, DateTime.UtcNow);
+                    else foreach (var c in candidates) Node.Addresses.NoteFailure(peer.Id, c.Host, c.Port);
                     Refresh();
                 });
             });
@@ -526,6 +539,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
 
     public void Forget(DeviceVM device)
     {
+        Node.Addresses.Forget(device.Id);
         Store.Remove(device.Id);
         Refresh();
     }
