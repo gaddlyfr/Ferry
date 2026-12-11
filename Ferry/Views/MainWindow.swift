@@ -131,6 +131,10 @@ struct MainView: View {
         }
         .tint(Theme.Colors.accent)
         .onAppear { model.refreshNow() }
+        // Wybór sekcji w pasku bocznym przy ekranie powitalnym = przejście do Ferry (inaczej klik nic nie zmieniał).
+        .onChange(of: navigation.section) { _, _ in
+            if !model.welcomeDone { model.welcomeDone = true }
+        }
     }
 
     private var sidebar: some View {
