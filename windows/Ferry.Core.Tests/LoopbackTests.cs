@@ -44,6 +44,30 @@ public sealed class TestHost : IFerryHost
     public RemoteAccess? RemoteAccessFor(PairedPeer peer) => Access;
     public void RemoteSession(PairedPeer peer, RemoteKind kind, bool active) => Sessions.Enqueue((kind, active));
 
+    /// <summary>Decyzja o przychodzących plikach / zmianach w Sync (null = zgoda) i opóźnienie decyzji.</summary>
+    public bool? ApproveFiles, ApproveSync;
+    public TimeSpan DecisionDelay = TimeSpan.Zero;
+    public int FileQuestions, SyncQuestions;
+    public bool Allows = true;
+    public readonly ConcurrentQueue<(string Peer, bool Paused, string? Reason)> Pauses = new();
+
+    public async Task<bool> ApproveFilesAsync(int count, long bytes, PairedPeer from, TimeSpan timeout)
+    {
+        Interlocked.Increment(ref FileQuestions);
+        if (DecisionDelay > TimeSpan.Zero) await Task.Delay(DecisionDelay);
+        return ApproveFiles ?? true;
+    }
+
+    public async Task<bool> ApproveSyncChangeAsync(string path, bool deletion, PairedPeer from, TimeSpan timeout)
+    {
+        Interlocked.Increment(ref SyncQuestions);
+        if (DecisionDelay > TimeSpan.Zero) await Task.Delay(DecisionDelay);
+        return ApproveSync ?? true;
+    }
+
+    public bool AllowsSessionFrom(string peerId) => Allows;
+    public void PeerPaused(string peerId, bool paused, string? reason) => Pauses.Enqueue((peerId, paused, reason));
+
     public void Transfer(TransferUpdate update)
     {
         if (update is { Incoming: true, Phase: TransferPhase.Finished, Paths: { } paths }) Finished.Enqueue(paths);
