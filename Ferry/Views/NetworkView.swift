@@ -6,6 +6,8 @@ import SwiftUI
 /// (odebrane — pełny, wysłane — jaśniejszy, we wspólnym folderze — lekko rozjaśniony).
 enum GraphPalette {
     static let me = 0xFFE7A8
+    /// Klucz własnego koloru tego Maca w zapisanych kolorach.
+    static let meKey = "me"
     static let other = 0x8E8E93
     static let folder = 0x5BC0EB
     static let packet = 0xFFF1C4
@@ -37,7 +39,7 @@ enum GraphPalette {
     static func hex(for node: GraphNode, in graph: NetworkGraph) -> Int {
         let base = deviceHex(node.deviceID, in: graph) ?? other
         switch node.kind {
-        case .me: return me
+        case .me: return graph.customColors[meKey] ?? me
         case .folder: return folder
         case .device, .received: return base
         case .sent: return lighter(base, 0.4)
@@ -143,8 +145,8 @@ struct NetworkView: View {
                 Divider()
                 if let id = selectedID, let node = graph.nodes.first(where: { $0.id == id }) {
                     NodeDetail(node: node, hex: GraphPalette.hex(for: node, in: graph),
-                               customColor: node.deviceID.flatMap { graph.customColors[$0] },
-                               setColor: { setColor($0, for: node.deviceID) }) { selectedID = nil }
+                               customColor: colorKey(node).flatMap { graph.customColors[$0] },
+                               setColor: { setColor($0, for: colorKey(node)) }) { selectedID = nil }
                 } else {
                     Text("Kliknij kulkę, żeby zobaczyć szczegóły. Przeciągnij, żeby obrócić; przewiń, żeby przybliżyć.")
                         .font(.callout)
@@ -159,6 +161,15 @@ struct NetworkView: View {
         }
     }
 
+    /// Pod jakim kluczem zapisać kolor kulki: ten Mac albo id komputera (pliki i foldery — brak wyboru).
+    private func colorKey(_ node: GraphNode) -> String? {
+        switch node.kind {
+        case .me: GraphPalette.meKey
+        case .device: node.deviceID
+        default: nil
+        }
+    }
+
     private func setColor(_ hex: Int?, for deviceID: String?) {
         guard let deviceID else { return }
         var colors = GraphPalette.decode(colorsJSON)
@@ -168,7 +179,11 @@ struct NetworkView: View {
 
     private func legend(_ graph: NetworkGraph) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            LegendRow(hex: GraphPalette.me) { Text("Ten Mac") }
+            Button { selectedID = "me" } label: {
+                LegendRow(hex: graph.customColors[GraphPalette.meKey] ?? GraphPalette.me) { Text("Ten Mac") }
+            }
+            .buttonStyle(.plain)
+            .help(Text("Szczegóły i kolor komputera"))
             ForEach(graph.nodes.filter { if case .device = $0.kind { true } else { false } }) { node in
                 // Klik w komputer w legendzie = jego szczegóły (tam też zmiana koloru).
                 Button { selectedID = node.id } label: {
@@ -289,6 +304,7 @@ private struct NodeDetail: View {
                 }
             }
         case .me:
+            colorChooser
             Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
         }
     }
@@ -298,7 +314,7 @@ private struct NodeDetail: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Kolor").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
             HStack(spacing: 6) {
-                ForEach(GraphPalette.devices, id: \.self) { option in
+                ForEach(node.kind == .me ? [GraphPalette.me] + GraphPalette.devices.prefix(7) : GraphPalette.devices, id: \.self) { option in
                     Button { setColor(option) } label: {
                         Circle()
                             .fill(Color(nsColor: NSColor(hex: option)))

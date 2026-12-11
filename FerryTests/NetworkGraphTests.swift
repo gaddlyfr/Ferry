@@ -53,6 +53,10 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(GraphPalette.hex(for: custom.nodes.first { $0.kind == .received }!, in: custom), 0x112233)
         XCTAssertEqual(GraphPalette.decode(GraphPalette.encode(["pc": 0x112233])), ["pc": 0x112233])
         XCTAssertEqual(GraphPalette.decode("zepsute"), [:])
+        let sun = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: nil, syncRoot: root, syncFiles: [], history: [],
+                                     customColors: [GraphPalette.meKey: 0x445566])
+        XCTAssertEqual(GraphPalette.hex(for: sun.nodes[0], in: sun), 0x445566)
+        XCTAssertEqual(GraphPalette.hex(for: graph.nodes[0], in: graph), GraphPalette.me)
         XCTAssertEqual(graph.links.count, graph.nodes.count) // drzewo (n−1) + dodatkowe połączenie folderu z PC
     }
 
