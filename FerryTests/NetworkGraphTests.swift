@@ -1,0 +1,79 @@
+import XCTest
+import simd
+@testable import Ferry
+
+/// Okno „Sieć”: budowa grafu i układ na siłach.
+final class NetworkGraphTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/tmp/Ferry Sync")
+
+    private func devices() -> [DeviceItem] {
+        [DeviceItem(id: "pc", name: "PC", platform: "windows", paired: true, online: true),
+         DeviceItem(id: "air", name: "Air", platform: "mac", paired: true, online: false),
+         DeviceItem(id: "obcy", name: "Obcy", platform: "windows", paired: false, online: false)]
+    }
+
+    private func entry(_ peer: String, incoming: Bool, _ paths: [String], ok: Bool = true, minutes: Double = 0) -> HistoryEntry {
+        HistoryEntry(id: UUID(), date: Date(timeIntervalSince1970: 1_000_000 + minutes * 60), peerID: peer, peerName: peer, incoming: incoming,
+                     files: paths.count, bytes: 1, paths: paths, ok: ok, error: nil, seconds: 1)
+    }
+
+    func testBuildsDevicesSyncFolderAndHistory() {
+        let files = [NetworkGraph.SyncFile(path: "a.txt", size: 10), NetworkGraph.SyncFile(path: "Zdjęcia/1.jpg", size: 2000),
+                     NetworkGraph.SyncFile(path: "Zdjęcia/2.jpg", size: 3000)]
+        let history = [entry("pc", incoming: true, ["/d/raport.pdf", "/d/raport.pdf"]), entry("pc", incoming: false, ["/x/wyslany.zip"]),
+                       entry("pc", incoming: true, ["/d/zly.bin"], ok: false), entry("nieznany", incoming: true, ["/d/z.txt"])]
+        let graph = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: "pc", syncRoot: root, syncFiles: files, history: history)
+        XCTAssertEqual(graph.nodes.first?.kind, .me)
+        // Niesparowany poza siecią nie jest pokazywany.
+        XCTAssertEqual(graph.nodes.compactMap { if case .device = $0.kind { $0.label } else { nil } }, ["Air", "PC"])
+        XCTAssertEqual(graph.deviceCount, 2)
+        XCTAssertNotNil(graph.index(of: "sync"))
+        XCTAssertNotNil(graph.index(of: "sync/Zdjęcia"))
+        XCTAssertEqual(graph.nodes.filter { $0.kind == .syncFile }.count, 3)
+        // Plik w podfolderze wisi na podfolderze, wspólny folder łączy Maca i PC.
+        let photo = graph.index(of: "sync:Zdjęcia/1.jpg")!, sub = graph.index(of: "sync/Zdjęcia")!
+        XCTAssertEqual(graph.parent(of: photo), sub)
+        let sync = graph.index(of: "sync")!, pc = graph.index(of: "dev:pc")!
+        XCTAssertTrue(graph.links.contains { ($0.a == pc && $0.b == sync) || ($0.a == sync && $0.b == pc) })
+        // Historia: tylko udane, bez powtórek, tylko znane urządzenia.
+        XCTAssertEqual(graph.nodes.filter { $0.kind == .received }.map(\.label), ["raport.pdf"])
+        XCTAssertEqual(graph.nodes.filter { $0.kind == .sent }.map(\.label), ["wyslany.zip"])
+        XCTAssertEqual(graph.fileCount, 5)
+        XCTAssertEqual(graph.links.count, graph.nodes.count) // drzewo (n−1) + dodatkowe połączenie folderu z PC
+    }
+
+    func testTogglesAndLimits() {
+        let many = (0..<500).map { NetworkGraph.SyncFile(path: "f\($0).txt", size: 1) }
+        let history = (0..<60).map { entry("pc", incoming: true, ["/d/\($0).txt"], minutes: Double($0)) }
+        let full = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: "pc", syncRoot: root, syncFiles: many, history: history)
+        XCTAssertEqual(full.nodes.filter { $0.kind == .syncFile }.count, NetworkGraph.syncFileLimit)
+        let received = full.nodes.filter { $0.kind == .received }
+        XCTAssertEqual(received.count, NetworkGraph.historyPerDevice)
+        XCTAssertEqual(received.first?.label, "59.txt", "Najnowsze pierwsze")
+        let bare = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: "pc", syncRoot: root, syncFiles: many, history: history,
+                                      showSync: false, showHistory: false)
+        XCTAssertEqual(bare.nodes.count, 3)
+        let noSync = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: "air-nie-ma", syncRoot: root, syncFiles: many, history: [])
+        XCTAssertNil(noSync.index(of: "sync"))
+    }
+
+    func testLayoutSettlesAndKeepsPositions() {
+        let files = (0..<40).map { NetworkGraph.SyncFile(path: "f\($0).txt", size: 100) }
+        let graph = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: "pc", syncRoot: root, syncFiles: files, history: [])
+        var layout = ForceLayout()
+        layout.update(graph)
+        layout.settle(steps: 2000)
+        XCTAssertFalse(layout.isMoving)
+        XCTAssertEqual(layout.positions[0], .zero)
+        XCTAssertFalse(layout.positions.contains { !$0.x.isFinite || !$0.y.isFinite || !$0.z.isFinite })
+        // Pliki blisko swojego folderu, komputery dalej od środka niż pliki od folderu.
+        let folder = layout.position(of: "sync")!, file = layout.position(of: "sync:f3.txt")!, pc = layout.position(of: "dev:pc")!
+        XCTAssertLessThan(simd_distance(folder, file), simd_distance(.zero, pc))
+        // Ten sam graf z jednym plikiem więcej: znane kulki zostają tam, gdzie były.
+        let more = NetworkGraph.build(meName: "Mac", devices: devices(), syncPeerID: "pc", syncRoot: root,
+                                      syncFiles: files + [NetworkGraph.SyncFile(path: "nowy.txt", size: 1)], history: [])
+        layout.update(more)
+        XCTAssertEqual(layout.position(of: "dev:pc"), pc)
+        XCTAssertNotNil(layout.position(of: "sync:nowy.txt"))
+    }
+}

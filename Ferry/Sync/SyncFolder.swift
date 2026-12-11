@@ -66,6 +66,25 @@ final class SyncFolder: @unchecked Sendable {
         return result
     }
 
+    /// Pliki do pokazania w oknie „Sieć”: ścieżka i rozmiar, bez liczenia sum (szybko), najwyżej `limit`.
+    func list(limit: Int = 2000) -> [NetworkGraph.SyncFile] {
+        var result: [NetworkGraph.SyncFile] = []
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+        guard let enumerator = fileManager.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
+        let rootPath = root.standardizedFileURL.path
+        for case let url as URL in enumerator {
+            if Self.isIgnored(url.lastPathComponent) {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+            let path = String(url.standardizedFileURL.path.dropFirst(rootPath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            result.append(NetworkGraph.SyncFile(path: path, size: Int64(values.fileSize ?? 0)))
+            if result.count >= limit { break }
+        }
+        return result
+    }
+
     /// Szybki „odcisk” stanu (bez sum): zmienia się, gdy coś dodano, usunięto albo zmieniono.
     func signature() -> String {
         var parts: [String] = []

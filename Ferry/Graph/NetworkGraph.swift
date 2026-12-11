@@ -1,0 +1,134 @@
+import Foundation
+
+/// Kulka w oknie „Sieć”: ten Mac, drugi komputer, wspólny folder albo plik.
+struct GraphNode: Identifiable, Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case me
+        case device(platform: String, online: Bool, paired: Bool)
+        /// Wspólny folder (`~/Ferry Sync`) i jego podfoldery.
+        case folder(top: Bool)
+        case syncFile
+        case received
+        case sent
+    }
+
+    let id: String
+    var kind: Kind
+    var label: String
+    var url: URL?
+    var size: Int64 = 0
+    /// Urządzenie, do którego kulka należy (plik z historii, wspólny folder).
+    var deviceID: String?
+    var date: Date?
+
+    var isFile: Bool {
+        switch kind {
+        case .syncFile, .received, .sent: true
+        default: false
+        }
+    }
+}
+
+/// Połączenie dwóch kulek; `length` — długość sprężyny w układzie sił.
+struct GraphLink: Equatable, Sendable {
+    let a: Int
+    let b: Int
+    var length: Float
+}
+
+/// Graf sieci: ten Mac w środku, komputery wokół, przy każdym jego pliki (wspólny folder, odebrane, wysłane).
+struct NetworkGraph: Equatable, Sendable {
+    struct SyncFile: Equatable, Sendable {
+        let path: String
+        let size: Int64
+    }
+
+    static let syncFileLimit = 400
+    static let historyPerDevice = 40
+
+    private(set) var nodes: [GraphNode] = []
+    private(set) var links: [GraphLink] = []
+
+    var fileCount: Int { nodes.count { $0.isFile } }
+    var deviceCount: Int { nodes.count { if case .device = $0.kind { true } else { false } } }
+
+    func index(of id: String) -> Int? { nodes.firstIndex { $0.id == id } }
+
+    @discardableResult
+    private mutating func add(_ node: GraphNode, linkedTo parent: Int?, length: Float) -> Int {
+        nodes.append(node)
+        let index = nodes.count - 1
+        if let parent { links.append(GraphLink(a: parent, b: index, length: length)) }
+        return index
+    }
+
+    /// Rodzic węzła = drugi koniec pierwszego połączenia do węzła dodanego wcześniej (układ startowy kładzie dziecko obok).
+    func parent(of index: Int) -> Int? {
+        for link in links {
+            if link.b == index, link.a < index { return link.a }
+            if link.a == index, link.b < index { return link.b }
+        }
+        return nil
+    }
+
+    private static func byName(_ a: DeviceItem, _ b: DeviceItem) -> Bool {
+        let order = a.name.localizedStandardCompare(b.name)
+        return order == .orderedSame ? a.id < b.id : order == .orderedAscending
+    }
+
+    static func build(meName: String, devices: [DeviceItem], syncPeerID: String?, syncRoot: URL, syncFiles: [SyncFile],
+                      history: [HistoryEntry], showSync: Bool = true, showHistory: Bool = true) -> NetworkGraph {
+        var graph = NetworkGraph()
+        let me = graph.add(GraphNode(id: "me", kind: .me, label: meName), linkedTo: nil, length: 0)
+        // Sparowane zawsze, niesparowane tylko w sieci; kolejność stała (po nazwie), żeby układ nie skakał.
+        let visible = devices.filter { $0.paired || $0.online }.sorted(by: Self.byName)
+        var deviceIndex: [String: Int] = [:]
+        for device in visible {
+            deviceIndex[device.id] = graph.add(GraphNode(id: "dev:" + device.id,
+                                                         kind: .device(platform: device.platform, online: device.online, paired: device.paired),
+                                                         label: device.name, deviceID: device.id), linkedTo: me, length: 70)
+        }
+
+        if showSync, let syncPeerID, let device = deviceIndex[syncPeerID] {
+            // Wspólny folder wisi między tym Makiem a komputerem, z którym się synchronizuje.
+            let folder = graph.add(GraphNode(id: "sync", kind: .folder(top: true), label: "Ferry Sync", url: syncRoot, deviceID: syncPeerID),
+                                   linkedTo: me, length: 45)
+            graph.links.append(GraphLink(a: device, b: folder, length: 45))
+            var subfolders: [String: Int] = [:]
+            for file in syncFiles.sorted(by: { $0.path < $1.path }).prefix(syncFileLimit) {
+                let parts = file.path.split(separator: "/").map(String.init)
+                var parent = folder
+                if parts.count > 1 {
+                    let top = parts[0]
+                    if let existing = subfolders[top] {
+                        parent = existing
+                    } else {
+                        parent = graph.add(GraphNode(id: "sync/" + top, kind: .folder(top: false), label: top,
+                                                     url: syncRoot.appending(path: top), deviceID: syncPeerID), linkedTo: folder, length: 20)
+                        subfolders[top] = parent
+                    }
+                }
+                graph.add(GraphNode(id: "sync:" + file.path, kind: .syncFile, label: parts.last ?? file.path,
+                                    url: syncRoot.appending(path: file.path), size: file.size, deviceID: syncPeerID),
+                          linkedTo: parent, length: 9)
+            }
+        }
+
+        if showHistory {
+            var seen: Set<String> = []
+            var counts: [String: Int] = [:]
+            for entry in history.sorted(by: { $0.date > $1.date }) where entry.ok {
+                guard let peerID = entry.peerID, let device = deviceIndex[peerID] else { continue }
+                for path in entry.paths {
+                    let id = (entry.incoming ? "in:" : "out:") + peerID + ":" + path
+                    guard counts[peerID, default: 0] < historyPerDevice, seen.insert(id).inserted else { continue }
+                    counts[peerID, default: 0] += 1
+                    let url = URL(fileURLWithPath: path)
+                    graph.add(GraphNode(id: id, kind: entry.incoming ? .received : .sent, label: url.lastPathComponent, url: url,
+                                        deviceID: peerID, date: entry.date), linkedTo: device, length: 13)
+                }
+            }
+        }
+        return graph
+    }
+}
