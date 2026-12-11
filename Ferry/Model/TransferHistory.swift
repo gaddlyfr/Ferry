@@ -13,6 +13,8 @@ struct HistoryEntry: Codable, Identifiable, Equatable, Sendable {
     var ok: Bool
     var error: String?
     var seconds: Double
+    /// Przesyłka w grupie (PROTOCOL 9.6); nil = zwykła.
+    var groupID: String?
 
     var urls: [URL] { paths.map { URL(fileURLWithPath: $0) } }
 

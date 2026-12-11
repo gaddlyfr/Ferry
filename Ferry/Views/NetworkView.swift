@@ -55,6 +55,10 @@ enum GraphPalette {
 
     private static func liveHex(for node: GraphNode, in graph: NetworkGraph) -> Int {
         let base = deviceHex(node.deviceID, in: graph) ?? other
+        // Przesyłki w grupie: kolor grupy (wysłane jaśniejsze).
+        if node.groupID != nil, node.isFile {
+            return node.kind == .sent ? lighter(group, 0.35) : group
+        }
         switch node.kind {
         case .me: return graph.customColors[meKey] ?? me
         case .folder: return folder
@@ -296,6 +300,17 @@ private struct NodeDetail: View {
 
     private var kindText: String {
         let name = device?.name ?? ""
+        if let groupID = node.groupID, node.kind != .group(locked: true), node.kind != .group(locked: false) {
+            let group = model.group(groupID)?.name ?? ""
+            switch node.kind {
+            case .received: return String(localized: "Odebrany w grupie „\(group)” od: \(name)")
+            case .sent: return String(localized: "Wysłany do grupy „\(group)”")
+            case .folder(top: true): return String(localized: "Wspólny folder grupy „\(group)”")
+            case .folder: return String(localized: "Podfolder wspólnego folderu grupy")
+            case .syncFile: return String(localized: "We wspólnym folderze grupy „\(group)”")
+            default: break
+            }
+        }
         switch node.kind {
         case .me: return String(localized: "Ten Mac")
         case let .device(platform, online, paired):

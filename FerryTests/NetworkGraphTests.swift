@@ -95,6 +95,25 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertNil(hidden.index(of: "group:g1"))
     }
 
+    func testGroupHistoryHangsOnGroup() throws {
+        var toPC = entry("pc", incoming: false, ["/x/raport.pdf"])
+        toPC.groupID = "g1"
+        var toAir = entry("air", incoming: false, ["/x/raport.pdf"])
+        toAir.groupID = "g1"
+        let plain = entry("pc", incoming: true, ["/x/zwykly.txt"])
+        let group = NetworkGraph.GroupInfo(id: "g1", name: "Biuro", memberIDs: ["pc", "air"])
+        let graph = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [], history: [toPC, toAir, plain], groups: [group])
+        let groupIndex = try XCTUnwrap(graph.index(of: "group:g1"))
+        let file = try XCTUnwrap(graph.index(of: "gout:g1:/x/raport.pdf"))
+        XCTAssertEqual(graph.parent(of: file), groupIndex, "Plik wysłany do grupy wisi przy grupie")
+        XCTAssertEqual(graph.nodes.count { $0.label == "raport.pdf" }, 1, "Jedna kulka, choć poszło do dwóch członków")
+        XCTAssertNotNil(graph.index(of: "in:pc:/x/zwykly.txt"), "Zwykła przesyłka dalej przy komputerze")
+        // Grupy ukryte — przesyłki wracają do komputerów.
+        let hidden = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [], history: [toPC, toAir], groups: [group],
+                                        showGroups: false)
+        XCTAssertNotNil(hidden.index(of: "out:pc:/x/raport.pdf"))
+    }
+
     func testTogglesAndLimits() {
         let many = (0..<500).map { NetworkGraph.SyncFile(path: "f\($0).txt", size: 1) }
         let history = (0..<60).map { entry("pc", incoming: true, ["/d/\($0).txt"], minutes: Double($0)) }

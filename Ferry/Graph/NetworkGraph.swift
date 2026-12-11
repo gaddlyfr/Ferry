@@ -24,6 +24,8 @@ struct GraphNode: Identifiable, Equatable, Sendable {
     var date: Date?
     /// Podfolder wspólnego folderu: ile plików ma w środku (cały podfolder = jedna kulka).
     var itemCount = 0
+    /// Grupa, do której kulka należy (przesyłka albo folder grupy) — wtedy ma kolor grupy.
+    var groupID: String?
 
     var isFile: Bool {
         switch kind {
@@ -131,11 +133,13 @@ struct NetworkGraph: Equatable, Sendable {
                                                          label: device.name, deviceID: device.id), linkedTo: me, length: 70)
         }
 
+        var groupIndex: [String: Int] = [:]
         if showGroups {
             // Grupa wisi między tym Makiem a swoimi członkami (jak wspólny folder między dwoma komputerami).
             for info in groups.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
                 let group = graph.add(GraphNode(id: "group:" + info.id, kind: .group(locked: info.locked), label: info.name,
-                                                itemCount: info.memberIDs.count + 1), linkedTo: me, length: 50)
+                                                itemCount: info.memberIDs.count + 1, groupID: info.id), linkedTo: me, length: 50)
+                groupIndex[info.id] = group
                 for member in info.memberIDs {
                     guard let device = deviceIndex[member] else { continue }
                     graph.links.append(GraphLink(a: device, b: group, length: 50))
@@ -186,6 +190,19 @@ struct NetworkGraph: Equatable, Sendable {
             var counts: [String: Int] = [:]
             for entry in history.sorted(by: { $0.date > $1.date }) where entry.ok {
                 guard let peerID = entry.peerID else { continue }
+                // Przesyłka w grupie: przy kulce grupy (ta sama paczka do kilku członków = jedna kulka na plik).
+                if let groupID = entry.groupID, let group = groupIndex[groupID] {
+                    for path in entry.paths {
+                        let id = (entry.incoming ? "gin:" : "gout:") + groupID + ":" + path
+                        guard counts["group:" + groupID, default: 0] < historyPerDevice, seen.insert(id).inserted else { continue }
+                        counts["group:" + groupID, default: 0] += 1
+                        let url = URL(fileURLWithPath: path)
+                        graph.add(GraphNode(id: id, kind: entry.incoming ? .received : .sent, label: url.lastPathComponent, url: url,
+                                            deviceID: entry.incoming ? peerID : nil, date: entry.date, groupID: groupID),
+                                  linkedTo: group, length: 13)
+                    }
+                    continue
+                }
                 // Cała sieć „z pamięci”: komputer znany tylko z historii (np. usunięty z parowania) też jest — na szaro.
                 let device = deviceIndex[peerID] ?? {
                     let index = graph.add(GraphNode(id: "dev:" + peerID, kind: .device(platform: "", online: false, paired: false),

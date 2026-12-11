@@ -140,7 +140,7 @@ extension FerryModel {
     func sendFiles(_ urls: [URL], toGroup group: FerryGroup) {
         for member in members(of: group) where !member.isMe && !member.pending {
             guard let device = devices.first(where: { $0.id == member.id }), device.paired else { continue }
-            sendFiles(urls, to: device)
+            sendFiles(urls, to: device, group: group.id)
         }
     }
 

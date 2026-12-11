@@ -218,4 +218,23 @@ final class GroupTests: XCTestCase {
         XCTAssertFalse(FerryModel.shouldAutoJoin(me: "a", them: "b", attempt: (now.addingTimeInterval(-600), FerryModel.groupAttemptLimit),
                                                  now: now), "Po kilku nieudanych — koniec")
     }
+
+    @MainActor
+    func testGroupTransferTaggedOnBothSides() async throws {
+        let da = TestDelegate(), db = TestDelegate()
+        let a = try node("a7", delegate: da, group: "482915")
+        let b = try node("b7", delegate: db)
+        let join = try await b.joinGroup(groupID, pin: "482915", host: "127.0.0.1", port: a.port)
+        b.groups?.save(FerryGroup(id: groupID, name: "Biuro", pin: "482915"))
+        let file = root.appending(path: "raport.txt")
+        try Data("dla grupy".utf8).write(to: file)
+        try await b.sendFiles([file], to: join.peer, host: "127.0.0.1", port: a.port, group: groupID)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(db.transferGroups, [groupID], "Wysłane w grupie")
+        XCTAssertEqual(da.transferGroups, [groupID], "Odebrane w grupie")
+        // Zwykła wysyłka — bez grupy.
+        try await b.sendFiles([file], to: join.peer, host: "127.0.0.1", port: a.port)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(da.transferGroups.last, .some(nil))
+    }
 }

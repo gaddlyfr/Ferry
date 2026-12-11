@@ -59,6 +59,8 @@ struct Transfer: Identifiable, Equatable {
     var bytesPerSecond: Double = 0
     /// Numer próby po zerwaniu połączenia (0 = pierwsza).
     var retry = 0
+    /// Przesyłka w grupie.
+    var groupID: String?
     fileprivate var sample: (date: Date, bytes: Int64)?
 
     var progress: Double { totalBytes > 0 ? min(1, Double(doneBytes) / Double(totalBytes)) : (state == .running ? 0 : 1) }
@@ -778,7 +780,7 @@ final class FerryModel {
         return (peer, host, device.port ?? FerryNode.defaultPort)
     }
 
-    func sendFiles(_ urls: [URL], to device: DeviceItem) {
+    func sendFiles(_ urls: [URL], to device: DeviceItem, group: String? = nil) {
         guard !urls.isEmpty else { return }
         // Niesparowane z trybem gościa — wysyłka bez parowania (PROTOCOL 7.4).
         if !device.paired {
@@ -803,7 +805,7 @@ final class FerryModel {
         deviceErrors[device.id] = nil
         Task {
             do {
-                try await node.sendFiles(urls, to: peer, host: host, port: port)
+                try await node.sendFiles(urls, to: peer, host: host, port: port, group: group)
             } catch FerryError.remote(code: "paused", _) {
                 // Druga strona nas rozłączyła: pliki czekają w kolejce, aż ktoś kliknie „Połącz”.
                 notePausedByPeer(device.id)
@@ -1526,6 +1528,7 @@ extension FerryModel: FerryNodeDelegate {
         var transfer = transfers.first { $0.id == update.id }
             ?? Transfer(id: update.id, peerName: update.peerName, incoming: update.direction == .incoming)
         if transfer.peerID == nil { transfer.peerID = update.peerID }
+        if transfer.groupID == nil { transfer.groupID = update.groupID }
         switch update.phase {
         case let .started(files, bytes):
             transfer.files = files
@@ -1557,7 +1560,8 @@ extension FerryModel: FerryNodeDelegate {
             }
             history.add(HistoryEntry(id: transfer.id, date: Date(), peerID: transfer.peerID, peerName: transfer.peerName,
                                      incoming: transfer.incoming, files: transfer.files, bytes: transfer.totalBytes,
-                                     paths: transfer.urls.map(\.path), ok: ok, error: message, seconds: Date().timeIntervalSince(transfer.date)))
+                                     paths: transfer.urls.map(\.path), ok: ok, error: message, seconds: Date().timeIntervalSince(transfer.date),
+                                     groupID: transfer.groupID))
             historyVersion += 1
         default:
             break

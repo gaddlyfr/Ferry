@@ -96,7 +96,9 @@ final class TestDelegate: FerryNodeDelegate {
     var pull: ClipboardPull = .disabled
     func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull { pull }
 
+    var transferGroups: [String?] = []
     func node(_ node: FerryNode, transfer: TransferUpdate) {
+        if case .finished = transfer.phase { transferGroups.append(transfer.groupID) }
         switch transfer.phase {
         case let .finished(urls) where transfer.direction == .incoming: finished.append(urls)
         case let .failed(message): failures.append(message)
