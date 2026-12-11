@@ -97,6 +97,15 @@
                                 <CheckBox Style="{StaticResource Switch}" Content="Pozwól członkom grupy oglądać i sterować tym komputerem" IsChecked="{Binding AllowControl}" Margin="0,10,0,0"/>
                                 <TextBlock Text="Nadawanie: członkowie dostają „Oglądaj” i widzą Twój ekran (bez sterowania), do wyłączenia albo zamknięcia Ferry. Każde oglądanie i sterowanie widać w Ferry."
                                            Style="{StaticResource Hint}"/>
+                                <Border Background="{StaticResource WarningSoft}" CornerRadius="8" Padding="10,7" Margin="0,10,0,0"
+                                        Visibility="{Binding GlobalAccess, Converter={StaticResource Show}}">
+                                    <Grid>
+                                        <TextBlock Text="{Binding GlobalAccessText}" Foreground="{StaticResource Warning}" FontSize="12" TextWrapping="Wrap"
+                                                   VerticalAlignment="Center" Margin="0,0,96,0"/>
+                                        <Button Style="{StaticResource PlainButton}" Content="Wyłącz" Padding="12,5" HorizontalAlignment="Right"
+                                                VerticalAlignment="Center" Click="OnDisableGlobal" ToolTip="Wyłącza „Pozwól oglądać ten ekran” i „Pozwól sterować” w Ustawieniach"/>
+                                    </Grid>
+                                </Border>
                                 <Border Style="{StaticResource Divider}"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>

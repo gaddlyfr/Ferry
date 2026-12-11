@@ -23,6 +23,12 @@ public sealed class GroupCardVM(AppModel model, FerryGroup group) : Observable
 
     public bool Streaming { get => model.IsStreaming(Group.Id); set => model.SetStreaming(Group, value); }
     public bool AllowControl { get => model.AllowsGroupControl(Group.Id); set => model.SetGroupControl(Group, value); }
+
+    /// <summary>Ogólna zgoda z Ustawień i tak pozwala każdemu sparowanemu komputerowi oglądać/sterować — przełączniki grupy tylko dokładają.</summary>
+    public bool GlobalAccess => model.AllowScreenView || model.AllowControl;
+    public string GlobalAccessText => model.AllowControl
+        ? "Ustawienia pozwalają każdemu sparowanemu komputerowi oglądać ten ekran i sterować nim — także bez tych przełączników."
+        : "Ustawienia pozwalają każdemu sparowanemu komputerowi oglądać ten ekran — także bez tych przełączników.";
     public bool SyncEnabled { get => model.IsGroupSyncing(Group.Id); set { model.SetGroupSync(Group, value); Raise(nameof(SyncEnabled), nameof(SyncText)); } }
 
     public string SyncText => SyncEnabled
@@ -80,6 +86,14 @@ public partial class GroupsPage : UserControl
     private void OnCopyPin(object sender, RoutedEventArgs e)
     {
         if (Of<GroupCardVM>(sender) is { } card) Clipboard.SetText(card.Group.Pin);
+    }
+
+    /// <summary>Wyłącza ogólną zgodę na podgląd i sterowanie — zostaje tylko dostęp z grup (jeśli włączony).</summary>
+    private void OnDisableGlobal(object sender, RoutedEventArgs e)
+    {
+        _model.AllowScreenView = false;
+        _model.AllowControl = false;
+        Reload();
     }
 
     private void OnUnlock(object sender, RoutedEventArgs e) { if (Of<GroupCardVM>(sender) is { } c) _model.UnlockGroup(c.Group); }
