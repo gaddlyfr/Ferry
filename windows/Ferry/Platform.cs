@@ -20,8 +20,35 @@ public sealed class Settings
     public bool CheckUpdates { get; set; } = true;
     /// <summary>Instaluj aktualizacje samodzielnie (pobranie w tle, ponowne uruchomienie na sekundę).</summary>
     public bool AutoInstallUpdates { get; set; } = true;
-    /// <summary>Urządzenie, z którym synchronizujemy folder Ferry Sync (null = wyłączone).</summary>
+    /// <summary>Do 1.7: jedno urządzenie i cały folder Ferry Sync — przy starcie przenoszone do <see cref="SyncPeerIds"/>.</summary>
     public string? SyncPeerId { get; set; }
+    /// <summary>Komputery, z którymi synchronizujemy — każdy ma swój folder Ferry Sync\&lt;nazwa&gt; (PROTOCOL 8.3).</summary>
+    public List<string> SyncPeerIds { get; set; } = [];
+    /// <summary>Nazwa folderu w Ferry Sync dla komputera albo „group:&lt;id&gt;” — ustalona raz (zmiana nazwy nie przenosi plików).</summary>
+    public Dictionary<string, string> SyncFolderNames { get; set; } = new();
+    /// <summary>Grupy z włączonym wspólnym folderem (PROTOCOL 9.7).</summary>
+    public List<string> SyncGroupIds { get; set; } = [];
+    /// <summary>Grupy, których członkowie mogą oglądać i sterować tym komputerem (PROTOCOL 9.8).</summary>
+    public List<string> GroupControlIds { get; set; } = [];
+    /// <summary>„Pytaj przed przyjęciem plików” (PROTOCOL 8.1).</summary>
+    public bool ConfirmIncomingFiles { get; set; }
+    /// <summary>„Pytaj, zanim drugi komputer zmieni albo usunie moje pliki” w Ferry Sync (PROTOCOL 8.2).</summary>
+    public bool ConfirmSyncChanges { get; set; }
+    /// <summary>Komputery bez „Łącz automatycznie” — po uruchomieniu Ferry są rozłączone, dopóki nie klikniesz „Połącz”.</summary>
+    public List<string> AutoConnectOff { get; set; } = [];
+    /// <summary>Główne okno po ręcznym uruchomieniu Ferry (nie przy starcie z Windows).</summary>
+    public bool OpenWindowOnLaunch { get; set; } = true;
+    /// <summary>Ekran powitalny zamknięty; null = pokaż, jeśli nie ma sparowanych komputerów.</summary>
+    public bool? WelcomeDone { get; set; }
+    /// <summary>Ostatnio wybrana sekcja głównego okna.</summary>
+    public string MainSection { get; set; } = "devices";
+    /// <summary>Okno „Sieć”: przełączniki i kolory (id komputera albo „me” → 0xRRGGBB), stałe numery kolorów.</summary>
+    public bool GraphShowSync { get; set; } = true;
+    public bool GraphShowHistory { get; set; } = true;
+    public bool GraphShowGroups { get; set; } = true;
+    public bool GraphSpin { get; set; } = true;
+    public Dictionary<string, int> GraphDeviceColors { get; set; } = new();
+    public Dictionary<string, int> GraphColorSlots { get; set; } = new();
     /// <summary>Pozwól sparowanym komputerom oglądać ten ekran / sterować myszą i klawiaturą.</summary>
     public bool AllowScreenView { get; set; }
     public bool AllowControl { get; set; }
@@ -46,7 +73,9 @@ public sealed class Settings
     /// <summary>Skrót Ctrl+Alt+V: wklej schowek drugiego komputera.</summary>
     public bool PasteHotkey { get; set; } = true;
 
-    public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ferry");
+    /// <summary>%APPDATA%\Ferry; zmienna FERRY_DATA = osobny folder (druga kopia do testów na jednym komputerze, zrzuty okien).</summary>
+    public static string Folder { get; } = Environment.GetEnvironmentVariable("FERRY_DATA") is { Length: > 0 } custom ? Path.GetFullPath(custom)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Ferry");
     private static string File => Path.Combine(Folder, "settings.json");
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
