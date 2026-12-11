@@ -95,6 +95,27 @@ final class AddressRecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testListenerComesBackAfterFailure() async throws {
+        let (da, db) = (TestDelegate(), TestDelegate())
+        let a = try node("aaaa", "Mac", delegate: da), b = try node("bbbb", "PC", delegate: db)
+        let peerB = try await a.pair(host: "127.0.0.1", port: b.port)
+        for _ in 0..<100 where b.store.peer("aaaa") == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        // Nasłuch B pada (jak po zmianie sieci) — sprawdzanie co kilka sekund uruchamia go ponownie na tym samym porcie.
+        let port = b.port
+        b.breakListenerForTests()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(b.ensureListening(), "Wykryte: nasłuch nie działa")
+        var delivered = false
+        for _ in 0..<40 where !delivered {
+            try await Task.sleep(nanoseconds: 150_000_000)
+            delivered = (try? await a.sendClipboard("po awarii nasłuchu", to: peerB, host: "127.0.0.1", port: port)) != nil
+        }
+        XCTAssertTrue(delivered, "B znowu przyjmuje połączenia")
+        XCTAssertEqual(b.port, port, "Ten sam port (jest w rozgłoszeniach)")
+        XCTAssertTrue(b.ensureListening())
+    }
+
+    @MainActor
     func testAllAddressesDeadReportsUnreachable() async throws {
         let (da, db) = (TestDelegate(), TestDelegate())
         let a = try node("aaaa", "Mac", delegate: da), b = try node("bbbb", "PC", delegate: db)

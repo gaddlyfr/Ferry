@@ -175,8 +175,8 @@ final class FerryNode: @unchecked Sendable {
                 let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: candidate)!)
                 let ready = try waitUntilReady(listener)
                 guard ready else { listener.cancel(); continue }
-                self.listener = listener
                 port = candidate
+                adopt(listener)
                 return
             } catch {
                 lastError = error
@@ -207,8 +207,72 @@ final class FerryNode: @unchecked Sendable {
     }
 
     func stop() {
-        listener?.cancel()
-        listener = nil
+        listenerLock.withLock { stopped = true }
+        let current = listenerLock.withLock { () -> NWListener? in
+            defer { listener = nil }
+            return listener
+        }
+        current?.cancel()
+    }
+
+    // MARK: Nasłuch odporny na zmiany sieci
+
+    private let listenerLock = NSLock()
+    nonisolated(unsafe) private var stopped = false
+    nonisolated(unsafe) private var restarting = false
+
+    /// Nasłuch ze stałym obserwatorem stanu: przejście w `failed`/`waiting` (zmiana sieci, uśpienie) = ponowne uruchomienie
+    /// na tym samym porcie (wcześniej nasłuch cicho przestawał przyjmować połączenia — „oni do mnie nie, ja do nich tak”).
+    private func adopt(_ listener: NWListener) {
+        listenerLock.withLock { self.listener = listener }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard let self, let listener else { return }
+            switch state {
+            case .failed, .waiting: self.restartListener(replacing: listener)
+            default: break
+            }
+        }
+    }
+
+    /// Test: nasłuch „pada” jak po zmianie sieci (anulowany bez wiedzy węzła).
+    func breakListenerForTests() {
+        listenerLock.withLock { listener }?.cancel()
+    }
+
+    /// Czy nasłuch działa; jeśli nie — uruchamia go ponownie (wołane co kilka sekund i po wybudzeniu).
+    @discardableResult
+    func ensureListening() -> Bool {
+        guard let current = listenerLock.withLock({ listener }) else { return false }
+        if case .ready = current.state { return true }
+        restartListener(replacing: current)
+        return false
+    }
+
+    private func restartListener(replacing old: NWListener, attempt: Int = 0) {
+        let proceed = listenerLock.withLock { () -> Bool in
+            guard !stopped, listener === old, attempt > 0 || !restarting else { return false }
+            restarting = true
+            return true
+        }
+        guard proceed else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + (attempt == 0 ? 0.5 : 5)) { [weak self] in
+            guard let self else { return }
+            old.stateUpdateHandler = nil
+            old.cancel()
+            let parameters = NWParameters.tcp
+            parameters.allowLocalEndpointReuse = true
+            if let port = NWEndpoint.Port(rawValue: self.port), let fresh = try? NWListener(using: parameters, on: port),
+               (try? self.waitUntilReady(fresh)) == true {
+                let keep = self.listenerLock.withLock { () -> Bool in
+                    self.restarting = false
+                    return !self.stopped && self.listener === old
+                }
+                if keep { self.adopt(fresh) } else { fresh.cancel() }
+            } else {
+                // Port chwilowo zajęty / brak sieci — próbujemy dalej co 5 s (port zostaje ten sam, bo jest w rozgłoszeniach).
+                self.restartListener(replacing: old, attempt: attempt + 1)
+            }
+        }
     }
 
     private func beginPairing() -> Bool {
