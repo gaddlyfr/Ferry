@@ -997,12 +997,17 @@ final class FerryModel {
         guard let legacy = defaults.string(forKey: "syncPeerID") else { return }
         defaults.removeObject(forKey: "syncPeerID")
         if !syncPeerIDs.contains(legacy) { syncPeerIDs.append(legacy) }
-        let fileManager = FileManager.default
-        let target = syncFolder(for: legacy).root
+        Self.moveLegacySyncContents(root: syncRoot, into: syncFolder(for: legacy).root)
+    }
+
+    /// Wszystko z `root` (poza folderem docelowym i .DS_Store) trafia do `target`; nic nie jest nadpisywane.
+    nonisolated static func moveLegacySyncContents(root: URL, into target: URL, fileManager: FileManager = .default) {
         try? fileManager.createDirectory(at: target, withIntermediateDirectories: true)
-        let items = (try? fileManager.contentsOfDirectory(at: syncRoot, includingPropertiesForKeys: nil)) ?? []
+        let items = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         for item in items where item.lastPathComponent != target.lastPathComponent && item.lastPathComponent != ".DS_Store" {
-            try? fileManager.moveItem(at: item, to: target.appending(path: item.lastPathComponent))
+            let destination = target.appending(path: item.lastPathComponent)
+            guard !fileManager.fileExists(atPath: destination.path) else { continue }
+            try? fileManager.moveItem(at: item, to: destination)
         }
     }
 

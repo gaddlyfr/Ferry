@@ -84,7 +84,9 @@ enum MainWindow {
                 MainActor.assumeIsolated {
                     // Zamknięte okno nic nie liczy w tle (grafika, serwer telefonu); Ferry zostaje w pasku menu.
                     MainWindow.window?.contentViewController = nil
-                    NSApp.setActivationPolicy(.accessory)
+                    // Ikona w Docku znika dopiero, gdy nie ma innych okien (np. podglądu ekranu).
+                    let others = NSApp.windows.contains { $0 !== MainWindow.window && $0.isVisible && $0.styleMask.contains(.titled) }
+                    if !others { NSApp.setActivationPolicy(.accessory) }
                 }
             }
             self.window = window

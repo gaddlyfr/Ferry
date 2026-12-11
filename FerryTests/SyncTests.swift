@@ -163,6 +163,24 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(Set(folderA.scan().keys), Set(folderB.scan().keys))
     }
 
+    func testLegacyContentsMoveIntoDeviceFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ferry-legacy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appending(path: "Zdjęcia"), withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: root.appending(path: "a.txt"))
+        try Data("b".utf8).write(to: root.appending(path: "Zdjęcia/b.jpg"))
+        try Data("x".utf8).write(to: root.appending(path: ".DS_Store"))
+        let target = root.appending(path: "PC")
+        FerryModel.moveLegacySyncContents(root: root, into: target)
+        XCTAssertEqual(try String(contentsOf: target.appending(path: "a.txt"), encoding: .utf8), "a")
+        XCTAssertEqual(try String(contentsOf: target.appending(path: "Zdjęcia/b.jpg"), encoding: .utf8), "b")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "a.txt").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: ".DS_Store").path))
+        // Drugie wywołanie nic nie psuje (nic nie nadpisuje, nie przenosi folderu samego w siebie).
+        FerryModel.moveLegacySyncContents(root: root, into: target)
+        XCTAssertEqual(try String(contentsOf: target.appending(path: "a.txt"), encoding: .utf8), "a")
+    }
+
     func testRiskyAndKeepLocal() {
         let actions: [SyncAction] = [.pull("nowy.txt"), .pull("moj.txt"), .deleteLocal("stary.txt"), .push("a.txt"), .deleteRemote("b.txt")]
         let local: Set<String> = ["moj.txt", "stary.txt", "a.txt"]

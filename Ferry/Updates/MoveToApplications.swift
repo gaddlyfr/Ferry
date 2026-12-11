@@ -42,10 +42,10 @@ enum MoveToApplications {
     }
 
     /// Kopia do Aplikacji (stara wersja tam — do Kosza), bez znacznika kwarantanny; oryginał z Pobranych do Kosza.
-    static func move(_ bundle: URL) throws -> URL {
+    static func move(_ bundle: URL, to destination: URL? = nil) throws -> URL {
         let fileManager = FileManager.default
         let original = originalLocation(of: bundle)
-        let target = UpdateInstaller.applicationsTarget(named: bundle.lastPathComponent)
+        let target = destination ?? UpdateInstaller.applicationsTarget(named: bundle.lastPathComponent)
         let work = fileManager.temporaryDirectory.appending(path: "move-\(UUID().uuidString)")
         try fileManager.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: work) }
@@ -54,7 +54,7 @@ enum MoveToApplications {
         _ = try? UpdateInstaller.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", copy.path])
         let installed = try UpdateInstaller.replace(target: target, with: copy)
         if let original, original.standardizedFileURL != target.standardizedFileURL {
-            try? fileManager.trashItem(at: original, resultingItemURL: nil)
+            Trash.move(original)
         }
         return installed
     }

@@ -36,4 +36,22 @@ final class UpdateInstallerTests: XCTestCase {
         XCTAssertFalse(MoveToApplications.needsMove(URL(fileURLWithPath: "/Users/test/Library/Developer/Xcode/DerivedData/F/Build/Products/Debug/Ferry.app"), home: home))
         XCTAssertEqual(MoveToApplications.originalLocation(of: URL(fileURLWithPath: "/Users/test/Downloads/Ferry.app"))?.path, "/Users/test/Downloads/Ferry.app")
     }
+
+    func testMoveCopiesToTargetAndTrashesOriginal() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ferry-move-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appending(path: "Pobrane/Test.app"), target = root.appending(path: "Aplikacje/Test.app")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("app".utf8).write(to: source.appending(path: "v"))
+        let saved = Trash.move
+        var trashed: [URL] = []
+        Trash.move = { trashed.append($0); try? FileManager.default.removeItem(at: $0) }
+        defer { Trash.move = saved }
+        let moved = try MoveToApplications.move(source, to: target)
+        XCTAssertEqual(moved, target)
+        XCTAssertEqual(try String(contentsOf: target.appending(path: "v"), encoding: .utf8), "app")
+        XCTAssertEqual(trashed.map(\.lastPathComponent), ["Test.app"], "Oryginał z Pobranych do Kosza")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+    }
 }
