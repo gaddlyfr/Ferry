@@ -20,6 +20,10 @@ final class SharedMouseController {
     private var connecting = false
     private var cooldownUntil = Date.distantPast
     private var layout: KvmLayout?
+    /// Ruch zebrany w trakcie łączenia (kursor stoi przy krawędzi, ale delty płyną) — wysyłany na start sesji.
+    private var pendingMove = (dx: 0.0, dy: 0.0)
+    /// Gdzie stoi schowany kursor podczas sterowania — macOS potrafi go znów „przyczepić” do myszy, wtedy wraca tutaj.
+    private var parked: CGPoint?
     /// Przeciąganie plików przez krawędź (PROTOCOL 7.5): licznik schowka przeciągania przy wciśnięciu przycisku
     /// i czy łapacz pod kursorem czeka na puszczenie.
     private var dragChangeCount = NSPasteboard(name: .drag).changeCount
@@ -82,6 +86,10 @@ final class SharedMouseController {
         if event.getIntegerValueField(.eventSourceUserData) == Self.marker { return Unmanaged.passUnretained(event) }
         guard activePeer != nil else {
             if type == .leftMouseDown { dragChangeCount = NSPasteboard(name: .drag).changeCount }
+            if connecting, type == .mouseMoved || type == .leftMouseDragged {
+                pendingMove.dx += event.getDoubleValueField(.mouseEventDeltaX)
+                pendingMove.dy += event.getDoubleValueField(.mouseEventDeltaY)
+            }
             if type == .mouseMoved || type == .leftMouseDragged { checkEdge(event.location, dragging: type == .leftMouseDragged) }
             return Unmanaged.passUnretained(event)
         }
@@ -106,6 +114,7 @@ final class SharedMouseController {
             wiggle(at: point, edge: target.layout.edge)
         }
         connecting = true
+        pendingMove = (0, 0)
         layout = target.layout
         Task {
             defer { connecting = false }
@@ -129,8 +138,12 @@ final class SharedMouseController {
         // Kursor stoi w miejscu i znika; ruchy dalej przychodzą jako przesunięcia.
         CGAssociateMouseAndMouseCursorPosition(0)
         CGDisplayHideCursor(CGMainDisplayID())
+        parked = CGEvent(source: nil)?.location
         // Jedna kolejka: kolejność zachowana, ruchy łączone, gdy sieć nie nadąża (bez narastającego opóźnienia).
         pump = InputPump { try await session.send($0) }
+        // Ruch z czasu łączenia idzie pierwszy — szybki ruch przez krawędź nie ginie.
+        if pendingMove.dx != 0 || pendingMove.dy != 0 { pump?.push(.relative(dx: pendingMove.dx, dy: pendingMove.dy)) }
+        pendingMove = (0, 0)
         Task {
             let position = await session.waitForLeave()
             release(at: position)
@@ -181,6 +194,7 @@ final class SharedMouseController {
         session?.close()
         session = nil
         activePeer = nil
+        parked = nil
         CGAssociateMouseAndMouseCursorPosition(1)
         CGDisplayShowCursor(CGMainDisplayID())
         let back = layout ?? KvmLayout.whole(Box(Self.desktop), edge: .right)
@@ -196,6 +210,11 @@ final class SharedMouseController {
         switch type {
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             send(.relative(dx: event.getDoubleValueField(.mouseEventDeltaX), dy: event.getDoubleValueField(.mouseEventDeltaY)))
+            // Kursor Maca ruszył się mimo odczepienia (macOS czasem je cofa, np. przy zmianie aplikacji) — z powrotem na miejsce.
+            if let parked, abs(event.location.x - parked.x) > 2 || abs(event.location.y - parked.y) > 2 {
+                CGWarpMouseCursorPosition(parked)
+                CGAssociateMouseAndMouseCursorPosition(0) // po przeniesieniu: znów odczepione (i bez przerwy po przeniesieniu)
+            }
         case .leftMouseDown: send(.button(0, down: true))
         case .leftMouseUp: send(.button(0, down: false))
         case .rightMouseDown: send(.button(1, down: true))
