@@ -201,7 +201,7 @@ public interface IInputSink
 {
     void Apply(InputEvent e, PairedPeer from);
     /// <summary>Wspólna mysz: kursor wjeżdża przez <paramref name="edge"/>; onLeave — wyjechał z powrotem (pozycja 0…1).</summary>
-    void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave);
+    void BeginShared(ScreenEdge edge, double position, int? display, PairedPeer from, Action<double> onLeave);
     void EndShared();
     /// <summary>Wspólna mysz: kursor wjechał z przeciąganymi plikami (PROTOCOL 7.5) — przycisk jest wciśnięty, pliki w drodze.</summary>
     void Drag(string batch, IReadOnlyList<string> names) { }
@@ -267,7 +267,26 @@ public static class KeyMap
 /// <summary>Ekran do wyboru w podglądzie (PROTOCOL 7.3). Id = numer przekazywany w <see cref="ScreenSettings.Display"/>.</summary>
 public sealed record DisplayInfo(int Id, string Name, int Width, int Height, bool Main)
 {
-    public JsonObject ToJson() => new() { ["id"] = Id, ["name"] = Name, ["w"] = Width, ["h"] = Height, ["main"] = Main };
+    /// <summary>Położenie i rozmiar w układzie pulpitu (Windows — piksele, Mac — punkty; PROTOCOL 7.3). null = starsza wersja.</summary>
+    public Box? Frame { get; init; }
+
+    public JsonObject ToJson()
+    {
+        var json = new JsonObject { ["id"] = Id, ["name"] = Name, ["w"] = Width, ["h"] = Height, ["main"] = Main };
+        if (Frame is { } f) json["frame"] = new JsonArray(f.X, f.Y, f.W, f.H);
+        return json;
+    }
+
+    private static Box? ParseFrame(JsonNode? node)
+    {
+        if (node is not JsonArray { Count: 4 } a) return null;
+        var v = new int[4];
+        for (int i = 0; i < 4; i++)
+        {
+            if (a[i] is not JsonValue value || !value.TryGetValue<int>(out v[i]) || Math.Abs(v[i]) > 1_000_000) return null;
+        }
+        return v[2] > 0 && v[3] > 0 ? new Box(v[0], v[1], v[2], v[3]) : null;
+    }
 
     public static List<DisplayInfo> ParseList(JsonObject json)
     {
@@ -278,7 +297,8 @@ public sealed record DisplayInfo(int Id, string Name, int Width, int Height, boo
             var id = FerryNode.Long(item, "id");
             if (id is < 0 or > 15) continue;
             list.Add(new DisplayInfo((int)id, FerryNode.Str(item, "name") ?? $"Ekran {id + 1}", (int)Math.Max(0, FerryNode.Long(item, "w")),
-                (int)Math.Max(0, FerryNode.Long(item, "h")), item["main"] is JsonValue m && m.TryGetValue<bool>(out var main) && main));
+                (int)Math.Max(0, FerryNode.Long(item, "h")), item["main"] is JsonValue m && m.TryGetValue<bool>(out var main) && main)
+            { Frame = ParseFrame(item["frame"]) });
         }
         return list;
     }

@@ -306,9 +306,9 @@ sealed class TestScreen(RecordedH264? recorded) : IScreenSource, IInputSink
         }
     }
 
-    public void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave)
+    public void BeginShared(ScreenEdge edge, double position, int? display, PairedPeer from, Action<double> onLeave)
     {
-        Console.WriteLine($"SHARED {edge.Name()} {position.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}");
+        Console.WriteLine($"SHARED {edge.Name()} {position.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}{(display is { } d ? $" display={d}" : "")}");
         _x = 0;
         _leave = onLeave;
     }

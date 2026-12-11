@@ -30,9 +30,12 @@ public sealed class FakeScreen : IScreenSource, IInputSink
         }
     }
 
-    public void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave)
+    public int? SharedDisplay { get; private set; }
+
+    public void BeginShared(ScreenEdge edge, double position, int? display, PairedPeer from, Action<double> onLeave)
     {
         Shared = (edge, position);
+        SharedDisplay = display;
         _leave = onLeave;
     }
 
@@ -180,6 +183,16 @@ public sealed class RemoteTests : IDisposable
         var peerB = await Make(view: false, control: false);
         var e = await Assert.ThrowsAsync<FerryException>(() => _a.OpenScreenAsync(peerB, "127.0.0.1", _b.Port));
         Assert.Equal("disabled", e.Code);
+    }
+
+    [Fact]
+    public async Task SharedMouseCarriesDisplay()
+    {
+        var peerB = await Make();
+        using var shared = await _a.OpenSharedAsync(peerB, "127.0.0.1", _b.Port, ScreenEdge.Right, 0.5, display: 1);
+        for (int i = 0; i < 100 && _screen.Shared == null; i++) await Task.Delay(20);
+        Assert.Equal(ScreenEdge.Right, _screen.Shared?.Edge);
+        Assert.Equal(1, _screen.SharedDisplay);
     }
 
     [Fact]

@@ -56,4 +56,69 @@ public sealed class KvmLayoutTests
         Assert.Equal(0.25, layout.Exit(0, 640)!.Value, 3);
         Assert.Equal((40, 1280), layout.Entry(0.5, 40));
     }
+
+    // ---- Kilka ekranów drugiego komputera (1.8.7) — te same przypadki co w KvmLayoutTests.swift
+
+    private static readonly DisplayInfo[] Pc =
+    [
+        new(0, "Główny", 1920, 1080, true) { Frame = new Box(0, 0, 1920, 1080) },
+        new(1, "Ekran 2", 1920, 1080, false) { Frame = new Box(1920, 0, 1920, 1080) },
+    ];
+
+    [Fact]
+    public void GroupSnapsWithItsNearestMonitorAndKeepsShape()
+    {
+        Box[] mac = [new(0, 0, 1440, 900)];
+        var group = KvmLayout.Group(Pc, 900, null, 1500, 0)!;
+        Assert.Equal([new Box(1500, 0, 1600, 900), new Box(3100, 0, 1600, 900)], group.Select(g => g.Box));
+        var snapped = KvmLayout.SnapGroup(mac, group)!.Value;
+        Assert.Equal(ScreenEdge.Right, snapped.Layout.Edge);
+        Assert.Equal(0, snapped.Layout.Display);
+        Assert.Equal(new Box(1440, 0, 1600, 900), snapped.Layout.Remote);
+        Assert.Equal(-60, snapped.Dx);
+        var left = KvmLayout.SnapGroup(mac, KvmLayout.Group(Pc, 900, 1, -1700, 50)!)!.Value;
+        Assert.Equal(ScreenEdge.Left, left.Layout.Edge);
+        Assert.Equal(1, left.Layout.Display);
+        Assert.Equal(0, left.Layout.Remote.Right);
+    }
+
+    [Fact]
+    public void GroupNeverOverlapsLocalMonitors()
+    {
+        Box[] monitors = [new(0, 0, 1440, 900), new(1440, 0, 1920, 1080)];
+        (int?, Box)[] group = [(0, new Box(1000, 950, 1600, 900)), (1, new Box(2600, 950, 1600, 900))];
+        var snapped = KvmLayout.SnapGroup(monitors, group)!.Value;
+        var moved = group.Select(g => g.Item2 with { X = g.Item2.X + snapped.Dx, Y = g.Item2.Y + snapped.Dy }).ToList();
+        Assert.DoesNotContain(moved, r => monitors.Any(m => m.Overlaps(r)));
+        Assert.Contains(snapped.Layout.Remote, moved);
+    }
+
+    [Fact]
+    public void GroupNeedsFrames() =>
+        Assert.Null(KvmLayout.Group([new DisplayInfo(0, "A", 1920, 1080, true)], 900, null, 0, 0));
+
+    [Fact]
+    public void DisplayFrameRoundTripAndOldLayoutDecodes()
+    {
+        var info = new DisplayInfo(1, "Ekran 2", 3840, 2160, false) { Frame = new Box(-1920, -200, 1920, 1080) };
+        // Jak w prawdziwej rozmowie: zapis do tekstu i odczyt.
+        var sent = new System.Text.Json.Nodes.JsonObject { ["list"] = new System.Text.Json.Nodes.JsonArray(info.ToJson()) }.ToJsonString();
+        Assert.Equal(info, DisplayInfo.ParseList(System.Text.Json.Nodes.JsonNode.Parse(sent)!.AsObject()).Single());
+        var bad = System.Text.Json.Nodes.JsonNode.Parse("""{"list":[{"id":0,"name":"A","w":1,"h":1,"main":true,"frame":[0,0,0,5]}]}""")!.AsObject();
+        Assert.Null(DisplayInfo.ParseList(bad).Single().Frame);
+        var old = System.Text.Json.JsonSerializer.Deserialize<KvmLayout>("""{"Monitor":{"X":0,"Y":0,"W":1440,"H":900},"Edge":1,"Remote":{"X":1440,"Y":0,"W":1600,"H":900}}""");
+        Assert.Null(old!.Display);
+    }
+
+    [Fact]
+    public void SharedGeometryWithTwoDisplays()
+    {
+        Box entry = new(0, 0, 1920, 1080), second = new(1920, 200, 1280, 720);
+        Box[] displays = [entry, second];
+        Assert.Null(SharedGeometry.Leave(ScreenEdge.Right, entry, displays, 2000, 500));
+        Assert.Equal(0.25, SharedGeometry.Leave(ScreenEdge.Left, entry, displays, -1, 270)!.Value, 3);
+        Assert.Null(SharedGeometry.Leave(ScreenEdge.Left, entry, displays, 500, 500));
+        Assert.Equal((1919, 100), SharedGeometry.Clamp(1950, 100, 1910, 100, displays));
+        Assert.Equal((1950, 300), SharedGeometry.Clamp(1950, 300, 1910, 300, displays));
+    }
 }

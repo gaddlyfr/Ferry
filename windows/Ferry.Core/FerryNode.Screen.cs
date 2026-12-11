@@ -187,7 +187,9 @@ public sealed partial class FerryNode
         await channel.SendAsync(Ok());
         host.RemoteSession(peer, RemoteKind.Shared, true);
         double position = FerryNode.Double(message, "pos") ?? 0.5;
-        sink.BeginShared(edge.Value, position, peer, pos =>
+        // Ekran, przez którego krawędź wjeżdża kursor (od 1.8.7); brak = jak wcześniej (cały pulpit).
+        int? display = message["display"] is JsonValue d && d.TryGetValue<int>(out var id) && id is >= 0 and <= 15 ? id : null;
+        sink.BeginShared(edge.Value, position, display, peer, pos =>
         {
             _ = channel.SendAsync(new JsonObject { ["t"] = "kvm-leave", ["pos"] = pos }).ContinueWith(_ => { });
         });
@@ -279,7 +281,7 @@ public sealed partial class FerryNode
     }
 
     /// <summary>Wspólna mysz: kursor wjeżdża na ekran drugiego komputera.</summary>
-    public async Task<SharedInput> OpenSharedAsync(PairedPeer peer, string remoteHost, int port, ScreenEdge edge, double position)
+    public async Task<SharedInput> OpenSharedAsync(PairedPeer peer, string remoteHost, int port, ScreenEdge edge, double position, int? display = null)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         if (!session.Has(Caps.Kvm))
@@ -290,7 +292,9 @@ public sealed partial class FerryNode
         session.Channel.Frames.SetTimeout(TimeSpan.FromSeconds(10));
         try
         {
-            await session.Channel.SendAsync(new JsonObject { ["t"] = "kvm-start", ["edge"] = edge.Name(), ["pos"] = position });
+            var start = new JsonObject { ["t"] = "kvm-start", ["edge"] = edge.Name(), ["pos"] = position };
+            if (display is { } id) start["display"] = id; // ekran drugiej strony, przez którego krawędź wjeżdża kursor
+            await session.Channel.SendAsync(start);
             await session.Channel.ExpectAsync("ok");
             return new SharedInput(session.Channel) { CanDrag = session.Has(Caps.KvmDrag) };
         }
