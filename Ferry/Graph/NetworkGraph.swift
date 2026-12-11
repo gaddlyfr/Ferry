@@ -61,6 +61,11 @@ struct NetworkGraph: Equatable, Sendable {
 
     func colorSlot(of deviceID: String?) -> Int? { deviceID.flatMap { deviceIDs.firstIndex(of: $0) } }
 
+    /// Komputery poza siecią — one i wszystko, co do nich należy (pliki, folder), są szare.
+    private(set) var offline: Set<String> = []
+
+    func isOffline(_ deviceID: String?) -> Bool { deviceID.map(offline.contains) ?? false }
+
     /// Kolory wybrane przez użytkownika (id komputera → 0xRRGGBB); reszta z palety wg kolejności.
     private(set) var customColors: [String: Int] = [:]
 
@@ -101,6 +106,7 @@ struct NetworkGraph: Equatable, Sendable {
         let visible = devices.filter { $0.paired || $0.online }.sorted(by: Self.byName)
         var deviceIndex: [String: Int] = [:]
         graph.deviceIDs = visible.map(\.id)
+        graph.offline = Set(visible.filter { !$0.online }.map(\.id))
         for device in visible {
             deviceIndex[device.id] = graph.add(GraphNode(id: "dev:" + device.id,
                                                          kind: .device(platform: device.platform, online: device.online, paired: device.paired),
@@ -112,7 +118,7 @@ struct NetworkGraph: Equatable, Sendable {
             for info in syncFolders.sorted(by: { $0.deviceID < $1.deviceID }) {
                 guard let device = deviceIndex[info.deviceID] else { continue }
                 let dev = info.deviceID
-                let folder = graph.add(GraphNode(id: "sync:" + dev, kind: .folder(top: true), label: info.name, url: info.root, deviceID: dev),
+                let folder = graph.add(GraphNode(id: "sync:" + dev, kind: .folder(top: true), label: "Ferry Sync/" + info.name, url: info.root, deviceID: dev),
                                        linkedTo: me, length: 45)
                 graph.links.append(GraphLink(a: device, b: folder, length: 45))
                 var subfolders: [String: Int] = [:]
@@ -140,7 +146,16 @@ struct NetworkGraph: Equatable, Sendable {
             var seen: Set<String> = []
             var counts: [String: Int] = [:]
             for entry in history.sorted(by: { $0.date > $1.date }) where entry.ok {
-                guard let peerID = entry.peerID, let device = deviceIndex[peerID] else { continue }
+                guard let peerID = entry.peerID else { continue }
+                // Cała sieć „z pamięci”: komputer znany tylko z historii (np. usunięty z parowania) też jest — na szaro.
+                let device = deviceIndex[peerID] ?? {
+                    let index = graph.add(GraphNode(id: "dev:" + peerID, kind: .device(platform: "", online: false, paired: false),
+                                                    label: entry.peerName, deviceID: peerID), linkedTo: me, length: 70)
+                    deviceIndex[peerID] = index
+                    graph.deviceIDs.append(peerID)
+                    graph.offline.insert(peerID)
+                    return index
+                }()
                 for path in entry.paths {
                     let id = (entry.incoming ? "in:" : "out:") + peerID + ":" + path
                     guard counts[peerID, default: 0] < historyPerDevice, seen.insert(id).inserted else { continue }

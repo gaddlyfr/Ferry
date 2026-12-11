@@ -36,7 +36,23 @@ enum GraphPalette {
         return (max(0, min(255, r)) << 16) | (max(0, min(255, g)) << 8) | max(0, min(255, b))
     }
 
+    static let offlineGray = 0x5C5F70
+
     static func hex(for node: GraphNode, in graph: NetworkGraph) -> Int {
+        let color = liveHex(for: node, in: graph)
+        // Poza siecią: szary z odrobiną koloru komputera (widać, czyje to pliki).
+        return graph.isOffline(node.deviceID) ? mix(color, offlineGray, 0.78) : color
+    }
+
+    static func mix(_ a: Int, _ b: Int, _ amount: Double) -> Int {
+        let channel = { (shift: Int) -> Int in
+            let x = Double((a >> shift) & 0xFF), y = Double((b >> shift) & 0xFF)
+            return Int((x + (y - x) * amount).rounded()) << shift
+        }
+        return channel(16) | channel(8) | channel(0)
+    }
+
+    private static func liveHex(for node: GraphNode, in graph: NetworkGraph) -> Int {
         let base = deviceHex(node.deviceID, in: graph) ?? other
         switch node.kind {
         case .me: return graph.customColors[meKey] ?? me
@@ -194,6 +210,7 @@ struct NetworkView: View {
             }
             LegendRow(hex: GraphPalette.folder) { Text("Wspólny folder") }
             LegendRow(hex: GraphPalette.packet) { Text("Przesyłanie w toku") }
+            LegendRow(hex: GraphPalette.offlineGray) { Text("Poza siecią (ostatnio znane pliki)") }
             Text("Pliki mają kolor swojego komputera: odebrane — pełny, wysłane — jaśniejszy.")
                 .font(.caption2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -263,6 +280,7 @@ private struct NodeDetail: View {
         switch node.kind {
         case .me: return String(localized: "Ten Mac")
         case let .device(platform, online, paired):
+            if platform.isEmpty { return String(localized: "Znany z historii przesyłek (nie jest już sparowany)") }
             let system = platform == "windows" ? "Windows" : platform == "mac" ? "Mac" : platform
             if !paired { return String(localized: "\(system) · niesparowany") }
             return online ? String(localized: "\(system) · w sieci") : String(localized: "\(system) · poza siecią")
@@ -475,15 +493,16 @@ final class GraphScene: NSObject {
     }
 
     private func style(_ node: SCNNode, _ item: GraphNode) {
-        var alpha: CGFloat = 1
-        if case let .device(_, online, _) = item.kind, !online { alpha = 0.35 }
+        let offline = graph.isOffline(item.deviceID)
+        let alpha: CGFloat = offline ? 0.6 : 1
         let hex = GraphPalette.hex(for: item, in: graph)
-        let glow: CGFloat = switch item.kind {
+        let liveGlow: CGFloat = switch item.kind {
         case .me: 1.6
-        case .device: alpha < 1 ? 0.5 : 1.25
+        case .device: 1.25
         case .folder: 1.15
         default: 1.05
         }
+        let glow = offline ? 0.55 : liveGlow
         node.geometry = sphere(radius: radius(item), hex: hex, alpha: alpha, glow: glow)
         node.childNodes.forEach { $0.removeFromParentNode() }
         // Korona w kolorze kulki (miękka tarcza zawsze zwrócona do kamery) — świeci jak słońce.

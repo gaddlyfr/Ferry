@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "pl",
   "strings": {
+    " i %lld innych": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " and %lld more"
+          }
+        }
+      }
+    },
     "%@ %@ %@ · wspólny fragment: %lld pt": {
       "localizations": {
         "en": {
@@ -37,6 +47,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ wants to connect"
+          }
+        }
+      }
+    },
+    "%@ chce wysłać pliki": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wants to send files"
+          }
+        }
+      }
+    },
+    "%@ chce zmienić pliki w Ferry Sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wants to change files in Ferry Sync"
           }
         }
       }
@@ -418,6 +448,16 @@
         }
       }
     },
+    "Akceptuj": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept"
+          }
+        }
+      }
+    },
     "Aktualizacje": {
       "localizations": {
         "en": {
@@ -564,6 +604,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Whole desktop edge"
+          }
+        }
+      }
+    },
+    "Czekam na Twoją decyzję…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for your decision…"
           }
         }
       }
@@ -728,6 +778,16 @@
         }
       }
     },
+    "Drugi komputer nie przyjął plików (odrzucone albo brak odpowiedzi).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The other computer did not accept the files (declined or no answer)."
+          }
+        }
+      }
+    },
     "Drugi komputer nie zna już tego urządzenia — sparuj je ponownie.": {
       "localizations": {
         "en": {
@@ -818,6 +878,16 @@
         }
       }
     },
+    "Folder główny: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main folder: %@"
+          }
+        }
+      }
+    },
     "Folder synchronizowany": {
       "localizations": {
         "en": {
@@ -829,6 +899,7 @@
       }
     },
     "Folder, który jest taki sam na obu komputerach.": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -839,6 +910,7 @@
       }
     },
     "Folder: %@": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -964,6 +1036,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nothing transferred yet"
+          }
+        }
+      }
+    },
+    "Każdy komputer ma własny folder w Ferry Sync, a jego zawartość jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Odrzucona zmiana nie ginie — Twoja wersja zostaje. Na drugim komputerze wybierz ten komputer.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each computer has its own folder in Ferry Sync, and its contents are the same on both computers. Deleted files go to the Trash, and when both sides change a file at once, both versions are kept. A declined change is not lost — your version stays. On the other computer, choose this computer."
           }
         }
       }
@@ -1165,6 +1247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Screen Recording (for viewing)"
+          }
+        }
+      }
+    },
+    "Najpierw sparuj komputer.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair a computer first."
           }
         }
       }
@@ -1421,6 +1513,16 @@
         }
       }
     },
+    "Osobny folder dla każdego komputera — taki sam po obu stronach.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A separate folder for each computer — the same on both sides."
+          }
+        }
+      }
+    },
     "Ostatnio z: %@, %@": {
       "localizations": {
         "en": {
@@ -1462,11 +1564,22 @@
       }
     },
     "Otwórz folder Ferry Sync": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Open the Ferry Sync folder"
+          }
+        }
+      }
+    },
+    "Otwórz folder tego komputera": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this computer's folder"
           }
         }
       }
@@ -1629,6 +1742,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The file no longer exists."
+          }
+        }
+      }
+    },
+    "Plików: %lld · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files: %lld · %@"
           }
         }
       }
@@ -1843,6 +1966,16 @@
         }
       }
     },
+    "Poza siecią (ostatnio znane pliki)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline (last known files)"
+          }
+        }
+      }
+    },
     "Pozwól sparowanym komputerom oglądać ten ekran": {
       "localizations": {
         "en": {
@@ -2029,6 +2162,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Restore default"
+          }
+        }
+      }
+    },
+    "Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — %lld s na decyzję)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before accepting files (Accept / Decline — %lld s to decide)"
+          }
+        }
+      }
+    },
+    "Pytaj, zanim drugi komputer zmieni albo usunie moje pliki (Akceptuj / Odrzuć)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before the other computer changes or deletes my files (Accept / Decline)"
           }
         }
       }
@@ -2265,6 +2418,7 @@
       }
     },
     "Synchronizuj z": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2561,6 +2715,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Set up…"
+          }
+        }
+      }
+    },
+    "Usunięcie: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletion: %@"
           }
         }
       }
@@ -3112,6 +3276,7 @@
       }
     },
     "Zawartość folderu Ferry Sync jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Na drugim komputerze wybierz ten komputer.": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3127,6 +3292,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Allow…"
+          }
+        }
+      }
+    },
+    "Zmiana lub usunięcie: %@%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change or deletion: %@%@"
+          }
+        }
+      }
+    },
+    "Zmiana: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change: %@"
+          }
+        }
+      }
+    },
+    "Zmiana: %@%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change: %@%@"
+          }
+        }
+      }
+    },
+    "Znany z historii przesyłek (nie jest już sparowany)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Known from transfer history (no longer paired)"
           }
         }
       }

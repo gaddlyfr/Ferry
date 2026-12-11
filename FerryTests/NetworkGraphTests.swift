@@ -25,8 +25,8 @@ final class NetworkGraphTests: XCTestCase {
         let graph = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [.init(deviceID: "pc", name: "PC", root: root, files: files)], history: history)
         XCTAssertEqual(graph.nodes.first?.kind, .me)
         // Niesparowany poza siecią nie jest pokazywany.
-        XCTAssertEqual(graph.nodes.compactMap { if case .device = $0.kind { $0.label } else { nil } }, ["Air", "PC"])
-        XCTAssertEqual(graph.deviceCount, 2)
+        XCTAssertEqual(graph.nodes.compactMap { if case .device = $0.kind { $0.label } else { nil } }, ["Air", "PC", "nieznany"])
+        XCTAssertEqual(graph.deviceCount, 3)
         XCTAssertNotNil(graph.index(of: "sync:pc"))
         XCTAssertNotNil(graph.index(of: "sync:pc/Zdjęcia"))
         XCTAssertEqual(graph.nodes.filter { $0.kind == .syncFile }.count, 3)
@@ -35,12 +35,14 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(graph.parent(of: photo), sub)
         let sync = graph.index(of: "sync:pc")!, pc = graph.index(of: "dev:pc")!
         XCTAssertTrue(graph.links.contains { ($0.a == pc && $0.b == sync) || ($0.a == sync && $0.b == pc) })
-        // Historia: tylko udane, bez powtórek, tylko znane urządzenia.
-        XCTAssertEqual(graph.nodes.filter { $0.kind == .received }.map(\.label), ["raport.pdf"])
+        // Historia: tylko udane, bez powtórek; komputer spoza listy („nieznany”) pojawia się z historii, na szaro.
+        XCTAssertNotNil(graph.index(of: "dev:nieznany"))
+        XCTAssertTrue(graph.isOffline("nieznany"))
+        XCTAssertEqual(graph.nodes.filter { $0.kind == .received }.map(\.label), ["raport.pdf", "z.txt"])
         XCTAssertEqual(graph.nodes.filter { $0.kind == .sent }.map(\.label), ["wyslany.zip"])
-        XCTAssertEqual(graph.fileCount, 5)
+        XCTAssertEqual(graph.fileCount, 6)
         // Każdy komputer ma swój kolor, pliki — kolor swojego komputera (wysłane jaśniejsze).
-        XCTAssertEqual(graph.deviceIDs, ["air", "pc"])
+        XCTAssertEqual(graph.deviceIDs, ["air", "pc", "nieznany"])
         let pcColor = GraphPalette.hex(for: graph.nodes[pc], in: graph)
         XCTAssertNotEqual(pcColor, GraphPalette.hex(for: graph.nodes[graph.index(of: "dev:air")!], in: graph))
         XCTAssertEqual(GraphPalette.hex(for: graph.nodes.first { $0.kind == .received }!, in: graph), pcColor)
@@ -53,6 +55,11 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(GraphPalette.hex(for: custom.nodes.first { $0.kind == .received }!, in: custom), 0x112233)
         XCTAssertEqual(GraphPalette.decode(GraphPalette.encode(["pc": 0x112233])), ["pc": 0x112233])
         XCTAssertEqual(GraphPalette.decode("zepsute"), [:])
+        // Poza siecią: komputer i jego pliki szare; komputer znany tylko z historii też jest (szary).
+        let air = graph.nodes[graph.index(of: "dev:air")!]
+        XCTAssertTrue(graph.isOffline("air"))
+        XCTAssertNotEqual(GraphPalette.hex(for: air, in: graph), GraphPalette.deviceHex("air", in: graph))
+        XCTAssertFalse(graph.isOffline("pc"))
         let sun = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [], history: [],
                                      customColors: [GraphPalette.meKey: 0x445566])
         XCTAssertEqual(GraphPalette.hex(for: sun.nodes[0], in: sun), 0x445566)
