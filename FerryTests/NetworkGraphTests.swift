@@ -29,10 +29,13 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(graph.deviceCount, 3)
         XCTAssertNotNil(graph.index(of: "sync:pc"))
         XCTAssertNotNil(graph.index(of: "sync:pc/Zdjęcia"))
-        XCTAssertEqual(graph.nodes.filter { $0.kind == .syncFile }.count, 3)
-        // Plik w podfolderze wisi na podfolderze, wspólny folder łączy Maca i PC.
-        let photo = graph.index(of: "syncf:pc:Zdjęcia/1.jpg")!, sub = graph.index(of: "sync:pc/Zdjęcia")!
-        XCTAssertEqual(graph.parent(of: photo), sub)
+        // Jedna kulka na element: plik „a.txt” i podfolder „Zdjęcia” (2 pliki, 5000 B) — bez kulek plików z podfolderu.
+        XCTAssertEqual(graph.nodes.filter { $0.kind == .syncFile }.map(\.label), ["a.txt"])
+        XCTAssertNil(graph.index(of: "syncf:pc:Zdjęcia/1.jpg"))
+        let photos = graph.nodes[graph.index(of: "sync:pc/Zdjęcia")!]
+        XCTAssertEqual(photos.itemCount, 2)
+        XCTAssertEqual(photos.size, 5000)
+        // Wspólny folder łączy Maca i PC.
         let sync = graph.index(of: "sync:pc")!, pc = graph.index(of: "dev:pc")!
         XCTAssertTrue(graph.links.contains { ($0.a == pc && $0.b == sync) || ($0.a == sync && $0.b == pc) })
         // Historia: tylko udane, bez powtórek; komputer spoza listy („nieznany”) pojawia się z historii, na szaro.
@@ -40,7 +43,7 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertTrue(graph.isOffline("nieznany"))
         XCTAssertEqual(graph.nodes.filter { $0.kind == .received }.map(\.label), ["raport.pdf", "z.txt"])
         XCTAssertEqual(graph.nodes.filter { $0.kind == .sent }.map(\.label), ["wyslany.zip"])
-        XCTAssertEqual(graph.fileCount, 6)
+        XCTAssertEqual(graph.fileCount, 4)
         // Każdy komputer ma swój kolor, pliki — kolor swojego komputera (wysłane jaśniejsze).
         XCTAssertEqual(graph.deviceIDs, ["air", "pc", "nieznany"])
         let pcColor = GraphPalette.hex(for: graph.nodes[pc], in: graph)

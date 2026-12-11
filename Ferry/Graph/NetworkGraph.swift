@@ -20,6 +20,8 @@ struct GraphNode: Identifiable, Equatable, Sendable {
     /// Urządzenie, do którego kulka należy (plik z historii, wspólny folder).
     var deviceID: String?
     var date: Date?
+    /// Podfolder wspólnego folderu: ile plików ma w środku (cały podfolder = jedna kulka).
+    var itemCount = 0
 
     var isFile: Bool {
         switch kind {
@@ -121,23 +123,32 @@ struct NetworkGraph: Equatable, Sendable {
                 let folder = graph.add(GraphNode(id: "sync:" + dev, kind: .folder(top: true), label: "Ferry Sync/" + info.name, url: info.root, deviceID: dev),
                                        linkedTo: me, length: 45)
                 graph.links.append(GraphLink(a: device, b: folder, length: 45))
-                var subfolders: [String: Int] = [:]
-                for file in info.files.sorted(by: { $0.path < $1.path }).prefix(syncFileLimit) {
-                    let parts = file.path.split(separator: "/").map(String.init)
-                    var parent = folder
+                // Jedna kulka = jeden element na wierzchu folderu: plik albo cały podfolder (z liczbą plików i rozmiarem),
+                // zamiast kulki na każdy plik w środku.
+                var subfolders: [String: (count: Int, size: Int64)] = [:]
+                var topFiles: [SyncFile] = []
+                for file in info.files {
+                    let parts = file.path.split(separator: "/", maxSplits: 1).map(String.init)
                     if parts.count > 1 {
-                        let top = parts[0]
-                        if let existing = subfolders[top] {
-                            parent = existing
-                        } else {
-                            parent = graph.add(GraphNode(id: "sync:\(dev)/\(top)", kind: .folder(top: false), label: top,
-                                                         url: info.root.appending(path: top), deviceID: dev), linkedTo: folder, length: 20)
-                            subfolders[top] = parent
-                        }
+                        subfolders[parts[0], default: (0, 0)].count += 1
+                        subfolders[parts[0], default: (0, 0)].size += file.size
+                    } else {
+                        topFiles.append(file)
                     }
-                    graph.add(GraphNode(id: "syncf:\(dev):\(file.path)", kind: .syncFile, label: parts.last ?? file.path,
+                }
+                var added = 0
+                for (name, content) in subfolders.sorted(by: { $0.key.localizedStandardCompare($1.key) == .orderedAscending }) {
+                    guard added < syncFileLimit else { break }
+                    added += 1
+                    graph.add(GraphNode(id: "sync:\(dev)/\(name)", kind: .folder(top: false), label: name, url: info.root.appending(path: name),
+                                        size: content.size, deviceID: dev, itemCount: content.count), linkedTo: folder, length: 16)
+                }
+                for file in topFiles.sorted(by: { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) {
+                    guard added < syncFileLimit else { break }
+                    added += 1
+                    graph.add(GraphNode(id: "syncf:\(dev):\(file.path)", kind: .syncFile, label: file.path,
                                         url: info.root.appending(path: file.path), size: file.size, deviceID: dev),
-                              linkedTo: parent, length: 9)
+                              linkedTo: folder, length: 11)
                 }
             }
         }

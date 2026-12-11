@@ -208,6 +208,7 @@
   "Pliki mają kolor swojego komputera: odebrane — pełny, wysłane — jaśniejszy.": "Files take the color of their computer: received — full, sent — lighter.",
   "Pliki trafiają do: %@": "Files are saved to: %@",
   "Pliku już nie ma.": "The file no longer exists.",
+  "Plików w środku: %lld": "Files inside: %lld",
   "Plików: %lld · %@": "Files: %lld · %@",
   "Po adresie · %@": "By address · %@",
   "Po lewej": "Left",

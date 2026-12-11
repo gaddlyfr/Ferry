@@ -1746,6 +1746,16 @@
         }
       }
     },
+    "Plików w środku: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files inside: %lld"
+          }
+        }
+      }
+    },
     "Plików: %lld · %@": {
       "localizations": {
         "en": {

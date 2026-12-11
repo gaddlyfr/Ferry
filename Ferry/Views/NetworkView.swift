@@ -262,6 +262,9 @@ private struct NodeDetail: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .help(Text("Odznacz"))
             }
+            if case .folder(top: false) = node.kind {
+                Text("Plików w środku: \(node.itemCount)").font(.caption)
+            }
             if node.size > 0 {
                 Text(verbatim: ByteCountFormatter.string(fromByteCount: node.size, countStyle: .file)).font(.caption)
             }
@@ -486,7 +489,7 @@ final class GraphScene: NSObject {
         switch item.kind {
         case .me: 5.5
         case let .device(_, _, paired): paired ? 4.2 : 3.2
-        case let .folder(top): top ? 3.2 : 2.0
+        case let .folder(top): top ? 3.2 : 1.5 + min(1.5, log10(Double(max(item.itemCount, 1))) * 0.8)
         case .syncFile: 0.75 + min(0.65, log10(Double(max(item.size, 1))) / 10)
         case .received, .sent: 0.95
         }
