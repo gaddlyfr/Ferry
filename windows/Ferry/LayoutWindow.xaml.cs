@@ -16,7 +16,9 @@ public partial class LayoutWindow : Window
     private readonly Box _primary;
     private KvmLayout _layout;
     private double _scale, _offsetX, _offsetY;
-    private Border? _remote;
+    // Monitory drugiego komputera w pikselach tego pulpitu, przesuwane razem (od 1.8.7; starsza wersja — jeden prostokąt).
+    private List<(int? Id, Box Box, bool Main)> _screens = [];
+    private readonly List<(Border Element, double Left, double Top)> _remotes = [];
     private Point _grab;
     private bool _dragging;
 
@@ -31,17 +33,34 @@ public partial class LayoutWindow : Window
         // Na start: zapisany układ albo drugi komputer (16:10, wysokość głównego) po prawej od pulpitu.
         var size = (W: _primary.H * 16 / 10, H: _primary.H);
         _layout = model.HasCustomKvmLayout ? model.CurrentKvmLayout() : Place(size, model.CurrentKvmLayout().Edge);
+        _screens = [(_layout.Display, _layout.Remote, true)];
         Title = $"Układ ekranów — {device.Name}";
         Loaded += async (_, _) =>
         {
             Draw();
-            // Prawdziwe proporcje ekranu drugiego komputera (jeśli je zna).
-            if (await model.RemoteMainDisplayAsync(device) is { } main)
+            if (await model.RemoteDisplaysAsync(device) is not { Count: > 0 } displays) return;
+            var remoteMain = displays.FirstOrDefault(d => d.Main) ?? displays[0];
+            // Wszystkie monitory drugiego komputera w prawdziwym ułożeniu; skala: jego główny = wysokość naszego głównego.
+            var anchor = _layout.Display is { } id ? displays.FirstOrDefault(d => d.Id == id) : null;
+            int mainHeight = anchor?.Frame is { H: > 0 } af && remoteMain.Frame is { } mf
+                ? (int)Math.Round(_layout.Remote.H * (double)mf.H / af.H) : _primary.H;
+            if (KvmLayout.Group(displays, mainHeight, anchor?.Id, _layout.Remote.X, _layout.Remote.Y) is { } group
+                && KvmLayout.SnapGroup(_monitors, group) is { } snapped)
             {
-                int h = _layout.Remote.H, w = (int)Math.Round(h * (double)main.W / main.H);
-                if (KvmLayout.Snap(_monitors, _layout.Remote with { W = w }) is { } resized) _layout = resized;
-                Draw();
+                _layout = snapped.Layout;
+                _screens = group.Select((g, i) => (g.Id, g.Box with { X = g.Box.X + snapped.Dx, Y = g.Box.Y + snapped.Dy }, displays[i].Main)).ToList();
             }
+            else if (remoteMain is { Width: > 0, Height: > 0 })
+            {
+                // Starsza wersja bez położeń: jeden prostokąt w proporcjach głównego ekranu.
+                int h = _layout.Remote.H, w = (int)Math.Round(h * (double)remoteMain.Width / remoteMain.Height);
+                if (KvmLayout.Snap(_monitors, _layout.Remote with { W = w }) is { } resized)
+                {
+                    _layout = resized;
+                    _screens = [(null, resized.Remote, true)];
+                }
+            }
+            Draw();
         };
     }
 
@@ -64,7 +83,7 @@ public partial class LayoutWindow : Window
     private void Draw()
     {
         Board.Children.Clear();
-        var all = _monitors.Append(_layout.Remote).ToList();
+        var all = _monitors.Append(_layout.Remote).Concat(_screens.Select(s => s.Box)).ToList();
         int left = all.Min(b => b.X), top = all.Min(b => b.Y), right = all.Max(b => b.Right), bottom = all.Max(b => b.Bottom);
         // Zapas wokół, żeby było gdzie przeciągać.
         double margin = Math.Max(_layout.Remote.W, _layout.Remote.H) * 0.35;
@@ -103,24 +122,38 @@ public partial class LayoutWindow : Window
             _ => (start, _layout.Monitor.Bottom, end, _layout.Monitor.Bottom),
         };
 
-        var name = new TextBlock
+        _remotes.Clear();
+        foreach (var screen in _screens)
         {
-            TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = (Brush)FindResource("AccentLight"), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6),
-        };
-        name.Inlines.Add(new System.Windows.Documents.Run(_device.Glyph) { FontFamily = (FontFamily)FindResource("Icons"), FontSize = 20 });
-        name.Inlines.Add(new System.Windows.Documents.LineBreak());
-        name.Inlines.Add(new System.Windows.Documents.Run(_device.Name) { FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Text") });
-        _remote = new Border
-        {
-            Background = (Brush)FindResource("AccentSoft"), BorderBrush = (Brush)FindResource("Accent"), BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(6), Child = name, Cursor = Cursors.SizeAll, ToolTip = "Przeciągnij",
-        };
-        _remote.MouseLeftButtonDown += OnGrab;
-        _remote.MouseMove += OnDrag;
-        _remote.MouseLeftButtonUp += OnDrop;
-        Add(_remote, _layout.Remote, inset: 2);
-
+            bool touching = screen.Box == _layout.Remote;
+            var name = new TextBlock
+            {
+                TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = (Brush)FindResource("AccentLight"), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6),
+            };
+            if (screen.Main)
+            {
+                name.Inlines.Add(new System.Windows.Documents.Run(_device.Glyph) { FontFamily = (FontFamily)FindResource("Icons"), FontSize = 20 });
+                name.Inlines.Add(new System.Windows.Documents.LineBreak());
+                name.Inlines.Add(new System.Windows.Documents.Run(_device.Name) { FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Text") });
+            }
+            if (_screens.Count > 1)
+            {
+                if (screen.Main) name.Inlines.Add(new System.Windows.Documents.LineBreak());
+                name.Inlines.Add(new System.Windows.Documents.Run(screen.Main ? "Główny" : $"Ekran {(screen.Id ?? 0) + 1}")
+                    { FontSize = 11, Foreground = (Brush)FindResource("TextDim") });
+            }
+            var element = new Border
+            {
+                Background = (Brush)FindResource("AccentSoft"), BorderBrush = (Brush)FindResource("Accent"), BorderThickness = new Thickness(touching ? 2 : 1),
+                Opacity = touching ? 1 : 0.75, CornerRadius = new CornerRadius(6), Child = name, Cursor = Cursors.SizeAll, ToolTip = "Przeciągnij",
+            };
+            element.MouseLeftButtonDown += OnGrab;
+            element.MouseMove += OnDrag;
+            element.MouseLeftButtonUp += OnDrop;
+            Add(element, screen.Box, inset: 2);
+            _remotes.Add((element, Canvas.GetLeft(element), Canvas.GetTop(element)));
+        }
         Board.Children.Add(new Line
         {
             X1 = X(x1), Y1 = Y(y1), X2 = X(x2), Y2 = Y(y2), Stroke = (Brush)FindResource("Accent"), StrokeThickness = 4,
@@ -147,30 +180,39 @@ public partial class LayoutWindow : Window
 
     private void OnGrab(object sender, MouseButtonEventArgs e)
     {
-        if (_remote == null) return;
+        if (sender is not Border element) return;
         _dragging = true;
-        _grab = e.GetPosition(_remote);
-        _remote.CaptureMouse();
+        _grab = e.GetPosition(Board);
+        element.CaptureMouse();
         e.Handled = true;
     }
 
     private void OnDrag(object sender, MouseEventArgs e)
     {
-        if (!_dragging || _remote == null) return;
+        if (!_dragging) return;
         var p = e.GetPosition(Board);
-        Canvas.SetLeft(_remote, p.X - _grab.X);
-        Canvas.SetTop(_remote, p.Y - _grab.Y);
+        // Cała grupa monitorów drugiego komputera jedzie razem.
+        foreach (var (element, left, top) in _remotes)
+        {
+            Canvas.SetLeft(element, left + p.X - _grab.X);
+            Canvas.SetTop(element, top + p.Y - _grab.Y);
+        }
     }
 
     private void OnDrop(object sender, MouseButtonEventArgs e)
     {
-        if (!_dragging || _remote == null) return;
+        if (!_dragging || sender is not Border element) return;
         _dragging = false;
-        _remote.ReleaseMouseCapture();
-        // Z powrotem na piksele pulpitu i przyklejenie do najbliższej wolnej krawędzi.
-        double left = (Canvas.GetLeft(_remote) - 2 - _offsetX) / _scale, top = (Canvas.GetTop(_remote) - 2 - _offsetY) / _scale;
-        var dropped = _layout.Remote with { X = (int)Math.Round(left), Y = (int)Math.Round(top) };
-        if (KvmLayout.Snap(_monitors, dropped) is { } snapped) _layout = snapped;
+        element.ReleaseMouseCapture();
+        // Z powrotem na piksele pulpitu i przyklejenie całej grupy do najbliższej wolnej krawędzi.
+        var p = e.GetPosition(Board);
+        int dx = (int)Math.Round((p.X - _grab.X) / _scale), dy = (int)Math.Round((p.Y - _grab.Y) / _scale);
+        var moved = _screens.Select(s => (s.Id, s.Box with { X = s.Box.X + dx, Y = s.Box.Y + dy })).ToList();
+        if (KvmLayout.SnapGroup(_monitors, moved) is { } snapped)
+        {
+            _layout = snapped.Layout;
+            _screens = moved.Select((m, i) => (m.Id, m.Item2 with { X = m.Item2.X + snapped.Dx, Y = m.Item2.Y + snapped.Dy }, _screens[i].Main)).ToList();
+        }
         Draw();
     }
 

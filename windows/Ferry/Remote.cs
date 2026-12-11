@@ -96,11 +96,14 @@ public sealed class ScreenCapturer : IScreenSource
     private Drawing.Rectangle _duplicationBounds;
 
     /// <summary>Ekrany: główny ma id 0, pozostałe po kolei od lewej (PROTOCOL 7.3).</summary>
-    private static List<Forms.Screen> OrderedScreens() =>
+    internal static List<Forms.Screen> OrderedScreens() =>
         Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToList();
 
     public IReadOnlyList<DisplayInfo> Displays =>
-        OrderedScreens().Select((s, i) => new DisplayInfo(i, s.Primary ? "Główny" : $"Ekran {i + 1}", s.Bounds.Width, s.Bounds.Height, s.Primary)).ToList();
+        OrderedScreens().Select((s, i) => new DisplayInfo(i, s.Primary ? "Główny" : $"Ekran {i + 1}", s.Bounds.Width, s.Bounds.Height, s.Primary)
+        {
+            Frame = new Box(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height),
+        }).ToList();
 
     /// <summary>Obszar ekranu z ostatniej klatki — do przeliczania współrzędnych myszy z podglądu.</summary>
     public Drawing.Rectangle CurrentBounds { get; private set; } = Forms.Screen.PrimaryScreen!.Bounds;
@@ -329,6 +332,9 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
     private readonly HashSet<int> _buttons = [];
     private readonly HashSet<string> _keys = [];
     private (ScreenEdge Edge, Action<double> OnLeave)? _shared;
+    // Wspólna mysz z numerem ekranu (od 1.8.7): ekran wjazdu (tylko przez jego krawędź kursor wraca) i wszystkie monitory.
+    private Box? _sharedEntry;
+    private List<Box> _sharedDisplays = [];
 
     // Przeciąganie plików przez krawędź (PROTOCOL 7.5).
     private string? _dragBatch;
@@ -415,6 +421,19 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
         Win32.GetCursorPos(out var current);
         var desktop = Win32.Desktop;
         double x = current.X + dx, y = current.Y + dy;
+        if (_shared is { } multi && _sharedEntry is { } entry)
+        {
+            // Kilka ekranów: powrót tylko przez krawędź ekranu wjazdu, ruch po wszystkich monitorach.
+            if (SharedGeometry.Leave(multi.Edge, entry, _sharedDisplays, x, y) is { } back)
+            {
+                _shared = null;
+                multi.OnLeave(back);
+                return;
+            }
+            var (cx, cy) = SharedGeometry.Clamp(x, y, current.X, current.Y, _sharedDisplays);
+            MoveTo(cx, cy);
+            return;
+        }
         if (_shared is { } shared)
         {
             double? left = shared.Edge switch
@@ -435,11 +454,31 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
         MoveTo((int)Math.Clamp(x, desktop.Left, desktop.Right - 1), (int)Math.Clamp(y, desktop.Top, desktop.Bottom - 1));
     }
 
-    public void BeginShared(ScreenEdge edge, double position, PairedPeer from, Action<double> onLeave)
+    public void BeginShared(ScreenEdge edge, double position, int? display, PairedPeer from, Action<double> onLeave)
     {
         lock (_lock)
         {
             _shared = (edge, onLeave);
+            var screens = ScreenCapturer.OrderedScreens();
+            if (display is { } id && id >= 0 && id < screens.Count)
+            {
+                // Wjazd na wskazany monitor (PROTOCOL 6.5, 1.8.7).
+                var b = screens[id].Bounds;
+                var e = new Box(b.X, b.Y, b.Width, b.Height);
+                _sharedEntry = e;
+                _sharedDisplays = screens.Select(s => new Box(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height)).ToList();
+                var q = Math.Clamp(position, 0, 1);
+                var (ex, ey) = edge switch
+                {
+                    ScreenEdge.Left => (e.X + 2, e.Y + (int)(q * e.H)),
+                    ScreenEdge.Right => (e.Right - 3, e.Y + (int)(q * e.H)),
+                    ScreenEdge.Top => (e.X + (int)(q * e.W), e.Y + 2),
+                    _ => (e.X + (int)(q * e.W), e.Bottom - 3),
+                };
+                Win32.SetCursorPos(ex, ey);
+                return;
+            }
+            _sharedEntry = null;
             var d = Win32.Desktop;
             var p = Math.Clamp(position, 0, 1);
             var (x, y) = edge switch
@@ -606,7 +645,8 @@ public sealed class SharedMouseController : IDisposable
             try
             {
                 var files = held ? await CatchDraggedAsync(point, target.Layout.Edge) : null;
-                var session = await node.OpenSharedAsync(target.Peer, target.Host, target.Port, target.Layout.Edge.Opposite(), Math.Clamp(position, 0, 1));
+                var session = await node.OpenSharedAsync(target.Peer, target.Host, target.Port, target.Layout.Edge.Opposite(), Math.Clamp(position, 0, 1),
+                    target.Layout.Display);
                 if (files != null)
                 {
                     // Pliki: zapowiedź w sesji myszy + wysyłka osobno (bez kvm-drag po drugiej stronie — zwyczajnie do Pobranych).

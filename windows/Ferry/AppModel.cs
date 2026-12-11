@@ -1003,14 +1003,14 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
         }
     }
 
-    /// <summary>Ekran główny drugiego komputera (szerokość, wysokość) — do edytora układu; null = nie wiadomo.</summary>
-    public async Task<(int W, int H)?> RemoteMainDisplayAsync(DeviceVM device)
+    /// <summary>Ekrany drugiego komputera (od 1.8.7 z położeniem) — do edytora układu; null = nie wiadomo.</summary>
+    public async Task<List<DisplayInfo>?> RemoteDisplaysAsync(DeviceVM device)
     {
         if (Address(device) is not { } a) return null;
         try
         {
             var list = await Task.Run(() => Node.GetDisplaysAsync(a.Item1, a.Item2, a.Item3));
-            return list.FirstOrDefault(d => d.Main) is { Width: > 0, Height: > 0 } main ? (main.Width, main.Height) : null;
+            return list.Count > 0 ? list.ToList() : null;
         }
         catch (Exception) { return null; }
     }
