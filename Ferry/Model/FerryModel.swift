@@ -344,6 +344,10 @@ final class FerryModel {
 
     private func start() {
         migrateLegacySync()
+        // Po wybudzeniu: nasłuch sprawdzony od razu, rozgłoszenie i sprawdzenie niesłyszanych komputerów bez czekania.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recoverAfterWake() }
+        }
         do {
             try node.start()
         } catch {
@@ -556,6 +560,7 @@ final class FerryModel {
         let now = Date()
         beacons = beacons.filter { now.timeIntervalSince($0.value.seen) < 60 }
         paired = store.all
+        node.ensureListening()
         probeUnheard()
         autoResumeTick()
         flushQueues()
@@ -654,6 +659,13 @@ final class FerryModel {
                 paired = store.all
             }
         }
+    }
+
+    func recoverAfterWake() {
+        node.ensureListening()
+        lastProbe = .distantPast
+        discovery?.announceNow()
+        probeUnheard()
     }
 
     /// Usuwa stały adres urządzenia (wraca do wykrywania w sieci lokalnej).
