@@ -2,27 +2,34 @@ import AppKit
 import SceneKit
 import SwiftUI
 
-/// Kolory kulek (jak w legendzie).
+/// Kolory kulek: ten Mac świeci jak słońce, każdy komputer ma swój kolor, a jego pliki ten sam
+/// (odebrane — pełny, wysłane — jaśniejszy, we wspólnym folderze — lekko rozjaśniony).
 enum GraphPalette {
-    static let me = 0xC9C0E6
-    static let mac = 0x2A78B4
-    static let windows = 0x6A3AA0
+    static let me = 0xFFE7A8
     static let other = 0x8E8E93
     static let folder = 0x5BC0EB
-    static let syncFile = 0x93C46C
-    static let received = 0xE27B1C
-    static let sent = 0xD9A35C
-    static let packet = 0xFFE29A
+    static let packet = 0xFFF1C4
+    static let devices = [0x3A8DFF, 0xB061FF, 0xFF8A2A, 0x4FE08A, 0xFF5FA2, 0x3FE0E0, 0xFFC94A, 0xA3E635]
 
-    static func hex(for node: GraphNode) -> Int {
+    static func device(_ slot: Int) -> Int { devices[slot % devices.count] }
+
+    static func hex(for node: GraphNode, in graph: NetworkGraph) -> Int {
+        let base = graph.colorSlot(of: node.deviceID).map(device) ?? other
         switch node.kind {
-        case .me: me
-        case let .device(platform, _, _): platform == "windows" ? windows : platform == "mac" ? mac : other
-        case .folder: folder
-        case .syncFile: syncFile
-        case .received: received
-        case .sent: sent
+        case .me: return me
+        case .folder: return folder
+        case .device, .received: return base
+        case .sent: return lighter(base, 0.4)
+        case .syncFile: return lighter(base, 0.18)
         }
+    }
+
+    static func lighter(_ hex: Int, _ amount: Double) -> Int {
+        let channel = { (shift: Int) -> Int in
+            let value = Double((hex >> shift) & 0xFF)
+            return Int((value + (255 - value) * amount).rounded()) << shift
+        }
+        return channel(16) | channel(8) | channel(0)
     }
 }
 
@@ -113,7 +120,7 @@ struct NetworkView: View {
 
                 Divider()
                 if let id = selectedID, let node = graph.nodes.first(where: { $0.id == id }) {
-                    NodeDetail(node: node) { selectedID = nil }
+                    NodeDetail(node: node, hex: GraphPalette.hex(for: node, in: graph)) { selectedID = nil }
                 } else {
                     Text("Kliknij kulkę, żeby zobaczyć szczegóły. Przeciągnij, żeby obrócić; przewiń, żeby przybliżyć.")
                         .font(.callout)
@@ -121,37 +128,42 @@ struct NetworkView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
-                legend
+                legend(graph)
             }
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.bottom, Theme.Spacing.l)
         }
     }
 
-    private var legend: some View {
+    private func legend(_ graph: NetworkGraph) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            LegendRow(hex: GraphPalette.me, text: "Ten Mac")
-            LegendRow(hex: GraphPalette.mac, text: "Mac")
-            LegendRow(hex: GraphPalette.windows, text: "Windows")
-            LegendRow(hex: GraphPalette.folder, text: "Wspólny folder")
-            LegendRow(hex: GraphPalette.syncFile, text: "Plik we wspólnym folderze")
-            LegendRow(hex: GraphPalette.received, text: "Odebrany plik")
-            LegendRow(hex: GraphPalette.sent, text: "Wysłany plik")
-            LegendRow(hex: GraphPalette.packet, text: "Przesyłanie w toku")
+            LegendRow(hex: GraphPalette.me) { Text("Ten Mac") }
+            ForEach(graph.nodes.filter { if case .device = $0.kind { true } else { false } }) { node in
+                LegendRow(hex: GraphPalette.hex(for: node, in: graph)) { Text(verbatim: node.label) }
+            }
+            LegendRow(hex: GraphPalette.folder) { Text("Wspólny folder") }
+            LegendRow(hex: GraphPalette.packet) { Text("Przesyłanie w toku") }
+            Text("Pliki mają kolor swojego komputera: odebrane — pełny, wysłane — jaśniejszy.")
+                .font(.caption2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
         }
         .font(.caption)
         .foregroundStyle(Theme.Colors.textSecondary)
     }
 }
 
-private struct LegendRow: View {
+private struct LegendRow<Label: View>: View {
     let hex: Int
-    let text: LocalizedStringKey
+    @ViewBuilder let label: Label
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(Color(nsColor: NSColor(hex: hex))).frame(width: 9, height: 9)
-            Text(text)
+            Circle()
+                .fill(Color(nsColor: NSColor(hex: hex)))
+                .frame(width: 9, height: 9)
+                .shadow(color: Color(nsColor: NSColor(hex: hex)).opacity(0.9), radius: 4)
+            label.lineLimit(1)
         }
     }
 }
@@ -160,6 +172,7 @@ private struct LegendRow: View {
 private struct NodeDetail: View {
     @Environment(FerryModel.self) private var model
     let node: GraphNode
+    let hex: Int
     let close: () -> Void
 
     private var device: DeviceItem? { node.deviceID.flatMap { id in model.devices.first { $0.id == id } } }
@@ -167,7 +180,8 @@ private struct NodeDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                Circle().fill(Color(nsColor: NSColor(hex: GraphPalette.hex(for: node)))).frame(width: 12, height: 12).padding(.top, 4)
+                Circle().fill(Color(nsColor: NSColor(hex: hex))).frame(width: 12, height: 12).padding(.top, 4)
+                    .shadow(color: Color(nsColor: NSColor(hex: hex)), radius: 5)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: node.label).font(.headline).lineLimit(3)
                     Text(kindText).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
@@ -309,6 +323,12 @@ final class GraphScene: NSObject {
         camera.camera = SCNCamera()
         camera.camera?.zFar = 5000
         camera.camera?.fieldOfView = 50
+        // Poświata jak od słońca: świecące kulki (emisja > 1) rozmywają się w blask, napisy i linie nie.
+        camera.camera?.wantsHDR = true
+        camera.camera?.wantsExposureAdaptation = false
+        camera.camera?.bloomThreshold = 0.85
+        camera.camera?.bloomIntensity = 2.0
+        camera.camera?.bloomBlurRadius = 12
         camera.position = SCNVector3(0, 0, 230)
         let light = SCNNode()
         light.light = SCNLight()
@@ -376,8 +396,18 @@ final class GraphScene: NSObject {
     private func style(_ node: SCNNode, _ item: GraphNode) {
         var alpha: CGFloat = 1
         if case let .device(_, online, _) = item.kind, !online { alpha = 0.35 }
-        node.geometry = sphere(radius: radius(item), hex: GraphPalette.hex(for: item), alpha: alpha)
+        let hex = GraphPalette.hex(for: item, in: graph)
+        let glow: CGFloat = switch item.kind {
+        case .me: 2.4
+        case .device: alpha < 1 ? 0.5 : 1.7
+        case .folder: 1.5
+        default: 1.35
+        }
+        node.geometry = sphere(radius: radius(item), hex: hex, alpha: alpha, glow: glow)
         node.childNodes.forEach { $0.removeFromParentNode() }
+        // Korona w kolorze kulki (miękka tarcza zawsze zwrócona do kamery) — świeci jak słońce.
+        let corona: CGFloat = item.kind == .me ? 4.0 : item.isFile ? 3.0 : 3.2
+        node.addChildNode(halo(hex: hex, radius: radius(item) * corona, alpha: alpha))
         switch item.kind {
         case .me, .device, .folder(top: true):
             node.addChildNode(label(item.label, above: radius(item)))
@@ -387,20 +417,62 @@ final class GraphScene: NSObject {
     }
 
     /// Geometrie współdzielone (ten sam rozmiar i kolor = jedna kula) — setki plików bez setek materiałów.
-    private func sphere(radius: CGFloat, hex: Int, alpha: CGFloat) -> SCNSphere {
-        let key = "\(Int(radius * 20))-\(hex)-\(Int(alpha * 100))"
+    private func sphere(radius: CGFloat, hex: Int, alpha: CGFloat, glow: CGFloat = 1.35) -> SCNSphere {
+        let key = "\(Int(radius * 20))-\(hex)-\(Int(alpha * 100))-\(Int(glow * 10))"
         if let cached = spheres[key] { return cached }
         let sphere = SCNSphere(radius: radius)
         sphere.segmentCount = radius > 2 ? 32 : 14
         let material = SCNMaterial()
-        material.lightingModel = .blinn
-        material.diffuse.contents = NSColor(hex: hex)
-        material.emission.contents = NSColor(hex: hex).blended(withFraction: 0.85, of: .black) ?? NSColor.black
-        material.specular.contents = NSColor(white: 1, alpha: 0.35)
+        // Kulka sama świeci (jak gwiazda), środek jaśniejszy od koloru.
+        material.lightingModel = .constant
+        material.diffuse.contents = NSColor.black
+        material.emission.contents = NSColor(hex: hex)
+        material.emission.intensity = glow
         material.transparency = alpha
         sphere.materials = [material]
         spheres[key] = sphere
         return sphere
+    }
+
+    private var haloImages: [Int: NSImage] = [:]
+
+    private var haloPlanes: [String: SCNPlane] = [:]
+
+    private func halo(hex: Int, radius: CGFloat, alpha: CGFloat) -> SCNNode {
+        let key = "\(hex)-\(Int(radius * 10))-\(Int(alpha * 100))"
+        if let plane = haloPlanes[key] { return haloNode(plane) }
+        let image = haloImages[hex] ?? {
+            let size = 128
+            let image = NSImage(size: NSSize(width: size, height: size))
+            image.lockFocus()
+            let color = NSColor(hex: hex)
+            // Promień gradientu = promień tarczy, więc na brzegu jest już całkiem przezroczysto (bez widocznej krawędzi).
+            let center = NSPoint(x: size / 2, y: size / 2)
+            NSGradient(colors: [color.withAlphaComponent(0.6), color.withAlphaComponent(0.22), color.withAlphaComponent(0.06), color.withAlphaComponent(0)],
+                       atLocations: [0, 0.22, 0.55, 1], colorSpace: .sRGB)?
+                .draw(fromCenter: center, radius: 0, toCenter: center, radius: CGFloat(size) / 2, options: [])
+            image.unlockFocus()
+            haloImages[hex] = image
+            return image
+        }()
+        let plane = SCNPlane(width: radius * 2, height: radius * 2)
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = image
+        material.blendMode = .add
+        material.writesToDepthBuffer = false
+        material.transparency = alpha
+        plane.materials = [material]
+        haloPlanes[key] = plane
+        return haloNode(plane)
+    }
+
+    private func haloNode(_ plane: SCNPlane) -> SCNNode {
+        let node = SCNNode(geometry: plane)
+        node.constraints = [SCNBillboardConstraint()]
+        node.categoryBitMask = 2
+        node.renderingOrder = -1
+        return node
     }
 
     private func label(_ text: String, above radius: CGFloat) -> SCNNode {
@@ -483,7 +555,7 @@ final class GraphScene: NSObject {
             }
         }
         while packets.count < wanted.count {
-            let packet = SCNNode(geometry: sphere(radius: 1.1, hex: GraphPalette.packet, alpha: 1))
+            let packet = SCNNode(geometry: sphere(radius: 1.1, hex: GraphPalette.packet, alpha: 1, glow: 2.6))
             packet.categoryBitMask = 2
             world.addChildNode(packet)
             packets.append(packet)

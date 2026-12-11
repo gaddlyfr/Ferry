@@ -1049,6 +1049,7 @@
       }
     },
     "Mac": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1359,6 +1360,7 @@
       }
     },
     "Odebrany plik": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1561,6 +1563,7 @@
       }
     },
     "Plik we wspólnym folderze": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1586,6 +1589,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Files and clipboard"
+          }
+        }
+      }
+    },
+    "Pliki mają kolor swojego komputera: odebrane — pełny, wysłane — jaśniejszy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files take the color of their computer: received — full, sent — lighter."
           }
         }
       }
@@ -2665,6 +2678,7 @@
       }
     },
     "Windows": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2837,6 +2851,7 @@
       }
     },
     "Wysłany plik": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {

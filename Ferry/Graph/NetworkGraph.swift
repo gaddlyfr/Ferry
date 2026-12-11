@@ -48,6 +48,10 @@ struct NetworkGraph: Equatable, Sendable {
 
     private(set) var nodes: [GraphNode] = []
     private(set) var links: [GraphLink] = []
+    /// Widoczne komputery po kolei — każdy ma swój kolor, a jego pliki ten sam.
+    private(set) var deviceIDs: [String] = []
+
+    func colorSlot(of deviceID: String?) -> Int? { deviceID.flatMap { deviceIDs.firstIndex(of: $0) } }
 
     var fileCount: Int { nodes.count { $0.isFile } }
     var deviceCount: Int { nodes.count { if case .device = $0.kind { true } else { false } } }
@@ -83,6 +87,7 @@ struct NetworkGraph: Equatable, Sendable {
         // Sparowane zawsze, niesparowane tylko w sieci; kolejność stała (po nazwie), żeby układ nie skakał.
         let visible = devices.filter { $0.paired || $0.online }.sorted(by: Self.byName)
         var deviceIndex: [String: Int] = [:]
+        graph.deviceIDs = visible.map(\.id)
         for device in visible {
             deviceIndex[device.id] = graph.add(GraphNode(id: "dev:" + device.id,
                                                          kind: .device(platform: device.platform, online: device.online, paired: device.paired),

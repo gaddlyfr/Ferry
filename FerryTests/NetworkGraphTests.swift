@@ -39,6 +39,13 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(graph.nodes.filter { $0.kind == .received }.map(\.label), ["raport.pdf"])
         XCTAssertEqual(graph.nodes.filter { $0.kind == .sent }.map(\.label), ["wyslany.zip"])
         XCTAssertEqual(graph.fileCount, 5)
+        // Każdy komputer ma swój kolor, pliki — kolor swojego komputera (wysłane jaśniejsze).
+        XCTAssertEqual(graph.deviceIDs, ["air", "pc"])
+        let pcColor = GraphPalette.hex(for: graph.nodes[pc], in: graph)
+        XCTAssertNotEqual(pcColor, GraphPalette.hex(for: graph.nodes[graph.index(of: "dev:air")!], in: graph))
+        XCTAssertEqual(GraphPalette.hex(for: graph.nodes.first { $0.kind == .received }!, in: graph), pcColor)
+        XCTAssertEqual(GraphPalette.hex(for: graph.nodes.first { $0.kind == .sent }!, in: graph), GraphPalette.lighter(pcColor, 0.4))
+        XCTAssertEqual(GraphPalette.lighter(0x000000, 0.5), 0x808080)
         XCTAssertEqual(graph.links.count, graph.nodes.count) // drzewo (n−1) + dodatkowe połączenie folderu z PC
     }
 
