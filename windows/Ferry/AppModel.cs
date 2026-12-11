@@ -53,6 +53,9 @@ public sealed class DeviceVM(string id) : Observable
     private bool _unreachable;
     /// <summary>Widać go w sieci, ale ostatnie połączenie nie wyszło pod żadnym znanym adresem.</summary>
     public bool Unreachable { get => _unreachable; set { if (Set(ref _unreachable, value)) Raise(nameof(Status)); } }
+    private string _advice = "";
+    /// <summary>Co sprawdzić, gdy <see cref="Unreachable"/> (zapora, izolacja Wi-Fi, VPN).</summary>
+    public string Advice { get => _advice; set { if (Set(ref _advice, value)) Raise(nameof(Status)); } }
     private string? _manualHost;
 
     /// <summary>Osiągalne po adresie (bez rozgłoszeń — np. Tailscale/VPN).</summary>
@@ -77,7 +80,7 @@ public sealed class DeviceVM(string id) : Observable
     public bool LowBattery { get => _lowBattery; set => Set(ref _lowBattery, value); }
 
     public string Status => !_paired ? "W pobliżu · niesparowane"
-        : _online && _unreachable ? "W sieci, ale nie można się połączyć — sprawdź zaporę Windows, sieć gościnną albo połącz po adresie IP"
+        : _online && _unreachable ? $"W sieci, ale nie można się połączyć — {_advice}"
         : _online ? (_host != null ? $"{(_direct ? "Po adresie" : "W sieci")} · {_host}" : "W sieci")
         : "Poza siecią";
 }
@@ -206,6 +209,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
         // H.264 tylko, gdy Media Foundation umie kodować i dekodować (inaczej podgląd w JPEG).
         var caps = WindowsH264.Available ? Caps.All.Append(Caps.H264).ToHashSet() : Caps.All;
         Node = new FerryNode(new LocalIdentity(Settings.DeviceId, name) { Caps = caps }, Store, Downloads, this);
+        FerryNode.Log = WindowsH264.Log;
         Clipboard.Copied += content =>
         {
             Remember(content, null);
@@ -338,6 +342,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             vm.Online = heard || reached.Host != null;
             vm.Direct = !heard && reached.Host != null;
             vm.Unreachable = vm.Online && Node.Addresses.IsUnreachable(peer.Id);
+            vm.Advice = vm.Unreachable ? ConnectAdvice.For(Node.Addresses.FailureReason(peer.Id) ?? ConnectFailure.Other) : "";
             vm.ManualHost = peer.ManualHost;
             vm.Host = heard ? beacon!.Host : reached.Host ?? peer.ManualHost ?? peer.LastHost;
             vm.Port = heard ? beacon!.Port : reached.Host != null ? reached.Port : peer.ManualHost != null ? peer.ManualPort : peer.LastPort;
@@ -426,6 +431,11 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
     }
 
     public void AnnounceNow() => _discovery?.AnnounceNow();
+
+    /// <summary>Komunikat błędu z poradą: przy braku połączenia — co sprawdzić (odmowa, brak odpowiedzi, brak trasy).</summary>
+    private string Describe(Exception e, string peerId) =>
+        e is FerryException { Error: FerryError.Unreachable } && Node.Addresses.FailureReason(peerId) is { } reason
+            ? ConnectAdvice.For(reason) : e.Message;
 
     private void RecoverConnectivity()
     {
@@ -599,7 +609,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             {
                 await _ui.InvokeAsync(() => { _queueHold[device.Id] = DateTime.UtcNow.AddMinutes(1); Enqueue(device, list); });
             }
-            catch (Exception e) { await _ui.InvokeAsync(() => device.Error = e.Message); }
+            catch (Exception e) { await _ui.InvokeAsync(() => device.Error = Describe(e, device.Id)); }
         });
     }
 
@@ -1014,7 +1024,7 @@ public sealed class AppModel : Observable, IFerryHost, IDisposable
             }
             catch (Exception e)
             {
-                await _ui.InvokeAsync(() => device.Error = e.Message);
+                await _ui.InvokeAsync(() => device.Error = Describe(e, device.Id));
             }
         });
     }
