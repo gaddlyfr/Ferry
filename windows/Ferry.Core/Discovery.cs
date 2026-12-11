@@ -6,9 +6,16 @@ using System.Text.Json.Nodes;
 
 namespace Ferry.Core;
 
+/// <summary>Grupa ogłaszana w rozgłoszeniu (bez PIN-u) — PROTOCOL 9.1.</summary>
+public sealed record AdvertisedGroup(string Id, string Name);
+
 /// <summary>Usłyszane urządzenie.</summary>
 public sealed record Beacon(string Id, string Name, string Platform, string Host, int Port, DateTime Seen, bool Guest = false)
 {
+    public IReadOnlyList<AdvertisedGroup> Groups { get; init; } = [];
+    public const int MaxGroups = 8;
+    public const int MaxPayload = 1200;
+
     /// <summary>{"ferry":1,"id":…,"name":…,"platform":…,"port":…} (PROTOCOL 1).</summary>
     public static Beacon? Parse(byte[] data, string host, DateTime? now = null)
     {
@@ -20,9 +27,14 @@ public sealed record Beacon(string Id, string Name, string Platform, string Host
             var port = FerryNode.Long(json, "port");
             if (string.IsNullOrEmpty(id) || id.Length > 64 || port is < 1 or > 65535) return null;
             var name = FerryNode.Str(json, "name") ?? "?";
+            var groups = new List<AdvertisedGroup>();
+            if (json["groups"] is JsonArray list)
+                foreach (var item in list.Take(MaxGroups))
+                    if (item is JsonObject g && FerryNode.Str(g, "id") is { Length: > 0 and <= 64 } gid)
+                        groups.Add(new AdvertisedGroup(gid.ToLowerInvariant(), FerryGroup.CleanName(FerryNode.Str(g, "name") ?? "?")));
             return new Beacon(id.ToLowerInvariant(), name.Length > 64 ? name[..64] : name,
                 FerryNode.Str(json, "platform") == "windows" ? "windows" : "mac", host, (int)port, now ?? DateTime.UtcNow,
-                json["guest"] is JsonValue g && g.TryGetValue<bool>(out var guest) && guest);
+                json["guest"] is JsonValue gv && gv.TryGetValue<bool>(out var guest) && guest) { Groups = groups };
         }
         catch (Exception)
         {
@@ -30,14 +42,24 @@ public sealed record Beacon(string Id, string Name, string Platform, string Host
         }
     }
 
-    /// <summary>guest = tryb gościa włączony (PROTOCOL 7.4) — pole tylko wtedy, żeby rozgłoszenie było takie jak w 1.0.</summary>
-    public static byte[] Payload(LocalIdentity identity, int port, bool guest = false)
+    /// <summary>guest = tryb gościa włączony (PROTOCOL 7.4) — pole tylko wtedy, żeby rozgłoszenie było takie jak w 1.0.
+    /// groups — tylko, gdy niepuste; całe rozgłoszenie ≤ 1200 bajtów (nadmiarowe grupy pomijane, PROTOCOL 9.1).</summary>
+    public static byte[] Payload(LocalIdentity identity, int port, bool guest = false, IReadOnlyList<AdvertisedGroup>? groups = null)
     {
         var json = new JsonObject
         {
             ["ferry"] = 1, ["id"] = identity.Id, ["name"] = identity.Name, ["platform"] = identity.Platform, ["port"] = port,
         };
         if (guest) json["guest"] = true;
+        var list = (groups ?? []).Take(MaxGroups).ToList();
+        while (list.Count > 0)
+        {
+            json["groups"] = new JsonArray(list.Select(g => (JsonNode)new JsonObject { ["id"] = g.Id, ["name"] = g.Name }).ToArray());
+            var data = Encoding.UTF8.GetBytes(json.ToJsonString());
+            if (data.Length <= MaxPayload) return data;
+            list.RemoveAt(list.Count - 1);
+        }
+        json.Remove("groups");
         return Encoding.UTF8.GetBytes(json.ToJsonString());
     }
 }
@@ -66,13 +88,16 @@ public sealed class Discovery(LocalIdentity identity, int tcpPort, Action<Beacon
     /// <summary>Tryb gościa włączony — rozgłaszany, żeby niesparowane urządzenia mogły wysłać pliki.</summary>
     public Func<bool>? Guest { get; set; }
 
+    /// <summary>Grupy tego komputera do rozgłoszenia (PROTOCOL 9.1).</summary>
+    public Func<IReadOnlyList<AdvertisedGroup>>? Groups { get; set; }
+
     public void AnnounceNow() => Task.Run(Announce);
 
     private void Announce()
     {
         var udp = _udp;
         if (udp == null) return;
-        var payload = Beacon.Payload(identity, tcpPort, Guest?.Invoke() == true);
+        var payload = Beacon.Payload(identity, tcpPort, Guest?.Invoke() == true, Groups?.Invoke());
         foreach (var target in BroadcastAddresses().Append(IPAddress.Broadcast).Distinct())
         {
             try { udp.Send(payload, payload.Length, new IPEndPoint(target, udpPort)); }

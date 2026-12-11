@@ -12,6 +12,12 @@ public sealed record PairedPeer(string Id, string Name, string Platform, byte[] 
     /// <summary>Stały adres wpisany ręcznie (np. Tailscale/VPN) — nie nadpisują go rozgłoszenia z sieci lokalnej.</summary>
     public string? ManualHost { get; init; }
     public int? ManualPort { get; init; }
+    /// <summary>Grupy (PROTOCOL 9), do których oboje należymy — potwierdzone PIN-em.</summary>
+    public List<string>? Groups { get; init; }
+    /// <summary>Sparowany tylko przez grupę (nie kodem) — wyjście z ostatniej wspólnej grupy go zapomina.</summary>
+    public bool? ViaGroup { get; init; }
+
+    [JsonIgnore] public IReadOnlyList<string> GroupIds => Groups ?? [];
 }
 
 /// <summary>Sparowane urządzenia w pliku JSON (Windows: %APPDATA%\Ferry\peers.json). Bezpieczne dla wielu wątków.</summary>
@@ -91,6 +97,19 @@ public sealed class PeerStore
         {
             if (!_peers.TryGetValue(id, out var peer)) return;
             _peers[id] = peer with { ManualHost = host, ManualPort = host == null ? null : port };
+        }
+        Persist();
+    }
+
+    /// <summary>Dopisuje albo usuwa grupę u sparowanego komputera.</summary>
+    public void SetGroup(string group, bool member, string id)
+    {
+        lock (_lock)
+        {
+            if (!_peers.TryGetValue(id, out var peer) || peer.GroupIds.Contains(group) == member) return;
+            var list = peer.GroupIds.ToList();
+            if (member) list.Add(group); else list.Remove(group);
+            _peers[id] = peer with { Groups = list.Count == 0 ? null : list.Order(StringComparer.Ordinal).ToList() };
         }
         Persist();
     }
