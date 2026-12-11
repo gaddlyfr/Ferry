@@ -372,10 +372,11 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
             vm.Platform = peer.Platform;
             vm.Paired = true;
             vm.Nearby = heard || reached.Host != null;
-            vm.Disconnected = _disconnected.Contains(peer.Id);
-            vm.PausedByPeer = _remotePaused.Contains(peer.Id);
-            vm.PeerQuit = _peerQuit.Contains(peer.Id);
-            vm.AutoConnect = !Settings.AutoConnectOff.Contains(peer.Id);
+            var state = ConnectionState(peer.Id);
+            vm.Disconnected = state.Disconnected;
+            vm.PausedByPeer = state.PausedByPeer;
+            vm.PeerQuit = state.Quit;
+            vm.AutoConnect = state.AutoConnect;
             // Rozłączony: nic z nim nie wymieniamy (schowek, Sync, stan, wspólna mysz; pliki do kolejki).
             vm.Online = vm.Nearby && !vm.Disconnected;
             vm.Direct = !heard && reached.Host != null;

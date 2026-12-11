@@ -26,6 +26,13 @@ public sealed partial class AppModel
 
     public bool IsDisconnected(string peerId) { lock (_connLock) return _disconnected.Contains(peerId); }
 
+    /// <summary>Stan rozłączenia komputera do listy (pod zamkiem — zbiory zmieniają też wątki sieci).</summary>
+    private (bool Disconnected, bool PausedByPeer, bool Quit, bool AutoConnect) ConnectionState(string peerId)
+    {
+        lock (_connLock)
+            return (_disconnected.Contains(peerId), _remotePaused.Contains(peerId), _peerQuit.Contains(peerId), !Settings.AutoConnectOff.Contains(peerId));
+    }
+
     public void Disconnect(DeviceVM device)
     {
         // Moja decyzja (nie skutek rozłączenia przez drugą stronę) — trzyma się, dopóki nie kliknę „Połącz”.
@@ -49,8 +56,12 @@ public sealed partial class AppModel
 
     public void SetAutoConnect(DeviceVM device, bool on)
     {
-        if (on) Settings.AutoConnectOff.Remove(device.Id);
-        else if (!Settings.AutoConnectOff.Contains(device.Id)) Settings.AutoConnectOff.Add(device.Id);
+        // Lista czytana też z wątków sieci (AllowsSessionFrom) — zmiana pod zamkiem.
+        lock (_connLock)
+        {
+            if (on) Settings.AutoConnectOff.Remove(device.Id);
+            else if (!Settings.AutoConnectOff.Contains(device.Id)) Settings.AutoConnectOff.Add(device.Id);
+        }
         Settings.Save();
         Refresh();
     }
