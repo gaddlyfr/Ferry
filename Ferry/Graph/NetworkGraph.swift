@@ -10,6 +10,8 @@ struct GraphNode: Identifiable, Equatable, Sendable {
         case syncFile
         case received
         case sent
+        /// Grupa połączeń (PROTOCOL 9) — połączona z tym Makiem i ze wszystkimi członkami.
+        case group(locked: Bool)
     }
 
     let id: String
@@ -53,6 +55,14 @@ struct NetworkGraph: Equatable, Sendable {
         let files: [SyncFile]
     }
 
+    /// Grupa połączeń z członkami (id komputerów, bez tego Maca).
+    struct GroupInfo: Equatable, Sendable {
+        let id: String
+        let name: String
+        let memberIDs: [String]
+        var locked = false
+    }
+
     static let syncFileLimit = 400
     static let historyPerDevice = 40
 
@@ -76,6 +86,7 @@ struct NetworkGraph: Equatable, Sendable {
 
     var fileCount: Int { nodes.count { $0.isFile } }
     var deviceCount: Int { nodes.count { if case .device = $0.kind { true } else { false } } }
+    var groupCount: Int { nodes.count { if case .group = $0.kind { true } else { false } } }
 
     func index(of id: String) -> Int? { nodes.firstIndex { $0.id == id } }
 
@@ -102,7 +113,8 @@ struct NetworkGraph: Equatable, Sendable {
     }
 
     static func build(meName: String, devices: [DeviceItem], syncFolders: [SyncFolderInfo],
-                      history: [HistoryEntry], showSync: Bool = true, showHistory: Bool = true,
+                      history: [HistoryEntry], groups: [GroupInfo] = [], showSync: Bool = true, showHistory: Bool = true,
+                      showGroups: Bool = true,
                       customColors: [String: Int] = [:], colorSlots: [String: Int] = [:]) -> NetworkGraph {
         var graph = NetworkGraph()
         graph.customColors = customColors
@@ -117,6 +129,18 @@ struct NetworkGraph: Equatable, Sendable {
             deviceIndex[device.id] = graph.add(GraphNode(id: "dev:" + device.id,
                                                          kind: .device(platform: device.platform, online: device.online, paired: device.paired),
                                                          label: device.name, deviceID: device.id), linkedTo: me, length: 70)
+        }
+
+        if showGroups {
+            // Grupa wisi między tym Makiem a swoimi członkami (jak wspólny folder między dwoma komputerami).
+            for info in groups.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
+                let group = graph.add(GraphNode(id: "group:" + info.id, kind: .group(locked: info.locked), label: info.name,
+                                                itemCount: info.memberIDs.count + 1), linkedTo: me, length: 50)
+                for member in info.memberIDs {
+                    guard let device = deviceIndex[member] else { continue }
+                    graph.links.append(GraphLink(a: device, b: group, length: 50))
+                }
+            }
         }
 
         if showSync {

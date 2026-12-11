@@ -78,6 +78,23 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertEqual(graph.links.count, graph.nodes.count) // drzewo (n−1) + dodatkowe połączenie folderu z PC
     }
 
+    func testGroupLinksMacAndMembers() throws {
+        let group = NetworkGraph.GroupInfo(id: "g1", name: "Biuro", memberIDs: ["pc", "air", "nieznany"])
+        let graph = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [], history: [], groups: [group])
+        let index = try XCTUnwrap(graph.index(of: "group:g1"))
+        XCTAssertEqual(graph.nodes[index].label, "Biuro")
+        XCTAssertEqual(graph.nodes[index].kind, .group(locked: false))
+        XCTAssertEqual(graph.groupCount, 1)
+        var linked: Set<String> = []
+        for link in graph.links where link.a == index || link.b == index {
+            linked.insert(graph.nodes[link.a == index ? link.b : link.a].id)
+        }
+        // Ten Mac i członkowie widoczni w grafie (komputer spoza listy urządzeń — bez kulki i bez połączenia).
+        XCTAssertEqual(linked, ["me", "dev:pc", "dev:air"])
+        let hidden = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [], history: [], groups: [group], showGroups: false)
+        XCTAssertNil(hidden.index(of: "group:g1"))
+    }
+
     func testTogglesAndLimits() {
         let many = (0..<500).map { NetworkGraph.SyncFile(path: "f\($0).txt", size: 1) }
         let history = (0..<60).map { entry("pc", incoming: true, ["/d/\($0).txt"], minutes: Double($0)) }
