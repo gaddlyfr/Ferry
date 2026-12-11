@@ -66,8 +66,9 @@ struct NetworkView: View {
                         .padding(16)
                 }
             }
-            .ignoresSafeArea()
-            Rectangle().fill(Theme.Colors.border).frame(width: 1).ignoresSafeArea()
+            // Tylko pod pasek tytułu — nie pod pasek boczny okna (inaczej środek grafiki ucieka w lewo).
+            .ignoresSafeArea(.container, edges: .top)
+            Rectangle().fill(Theme.Colors.border).frame(width: 1).ignoresSafeArea(.container, edges: .top)
             sidebar(graph)
                 .frame(width: 290)
                 .background(Theme.Colors.surface)
