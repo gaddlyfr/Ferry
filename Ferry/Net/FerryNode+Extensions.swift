@@ -21,8 +21,12 @@ extension FerryNode {
     func serveSync(_ type: String, json: [String: Any], session: Session, peer: PairedPeer) async throws -> Bool {
         guard type.hasPrefix("sync-") else { return false }
         let channel = session.channel
+        // Folder grupy (PROTOCOL 9.7), gdy wiadomość ma pole „group”; inaczej folder tego komputera.
+        let group = (json["group"] as? String)?.lowercased()
         guard session.has(Caps.sync),
-              let folder = await MainActor.run(body: { delegate?.node(self, syncFolderFor: peer) }) else {
+              let folder = await MainActor.run(body: {
+                  group.map { delegate?.node(self, groupSyncFolder: $0, for: peer) } ?? delegate?.node(self, syncFolderFor: peer)
+              }) else {
             try await channel.send(["t": "error", "code": "disabled"])
             if type == "sync-put" { throw FerryError.remote(code: "disabled", message: nil) } // dane pliku zostały by w kanale
             return true
@@ -63,7 +67,9 @@ extension FerryNode {
             try await channel.send(["t": "ok"])
         case "sync-poke":
             try await channel.send(["t": "ok"])
-            await MainActor.run { delegate?.node(self, syncPokedBy: peer) }
+            await MainActor.run {
+                if let group { delegate?.node(self, groupSyncPokedBy: peer, group: group) } else { delegate?.node(self, syncPokedBy: peer) }
+            }
         default:
             throw FerryError.protocolViolation("nieznana wiadomość \(type)")
         }
@@ -160,14 +166,19 @@ extension FerryNode {
 
     /// Prowadzący: jedna runda synchronizacji z `peer`. Zwraca nową bazę i raport.
     /// `approval`: nil = bez pytania; true/false = decyzja użytkownika; brak decyzji (closure zwraca nil) → `SyncNeedsApproval`.
+    /// `group` — folder grupy (PROTOCOL 9.7): pole „group” w każdej wiadomości sync.
     func syncRound(with peer: PairedPeer, host: String, port: UInt16, folder: SyncFolder, base: [String: String],
+                   group: String? = nil,
                    approval: (@Sendable ([SyncAction]) async -> Bool?)? = nil) async throws -> (base: [String: String], report: SyncReport) {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
         let channel = session.channel
-        guard session.has(Caps.sync) else { throw FerryError.remote(code: "unsupported", message: nil) }
+        guard session.has(Caps.sync), group == nil || session.has(Caps.group) else {
+            throw FerryError.remote(code: "unsupported", message: nil)
+        }
+        let scope: [String: Any] = group.map { ["group": $0] } ?? [:]
         channel.channel.setTimeout(60)
-        try await channel.send(["t": "sync-list"])
+        try await channel.send(["t": "sync-list"].merging(scope) { a, _ in a })
         let remote = try await receiveList(on: channel)
         let local = folder.scan()
         var actions = SyncPlanner.plan(local: local.mapValues(\.sha256), remote: remote.mapValues(\.sha256), base: base)
@@ -185,36 +196,36 @@ extension FerryNode {
             channel.channel.setTimeout(60)
             switch action {
             case let .pull(path):
-                try await pull(path, from: channel, into: folder)
+                try await pull(path, from: channel, into: folder, scope: scope)
                 report.pulled += 1
             case let .push(path):
-                try await push(path, from: folder, on: channel)
+                try await push(path, from: folder, on: channel, scope: scope)
                 report.pushed += 1
             case let .deleteLocal(path):
                 folder.delete(path)
                 report.deleted += 1
             case let .deleteRemote(path):
-                try await channel.send(["t": "sync-delete", "path": path])
+                try await channel.send(["t": "sync-delete", "path": path].merging(scope) { a, _ in a })
                 _ = try await channel.expectReply("ok", timeout: 60)
                 report.deleted += 1
             case let .conflict(path):
                 let copy = SyncPlanner.conflictName(path, device: identity.name)
                 try folder.move(path, to: copy)
-                try await push(copy, from: folder, on: channel)
-                try await pull(path, from: channel, into: folder)
+                try await push(copy, from: folder, on: channel, scope: scope)
+                try await pull(path, from: channel, into: folder, scope: scope)
                 report.conflicts += 1
             }
         }
         // Baza = to, co teraz jest takie samo po obu stronach.
-        try await channel.send(["t": "sync-list"])
+        try await channel.send(["t": "sync-list"].merging(scope) { a, _ in a })
         let remoteAfter = try await receiveList(on: channel)
         let newBase = SyncPlanner.base(local: folder.scan().mapValues(\.sha256), remote: remoteAfter.mapValues(\.sha256))
         try? await channel.send(["t": "bye"])
         return (newBase, report)
     }
 
-    private func pull(_ path: String, from channel: SecureChannel, into folder: SyncFolder) async throws {
-        try await channel.send(["t": "sync-get", "path": path])
+    private func pull(_ path: String, from channel: SecureChannel, into folder: SyncFolder, scope: [String: Any] = [:]) async throws {
+        try await channel.send(["t": "sync-get", "path": path].merging(scope) { a, _ in a })
         let header = try await channel.expect("file")
         guard let size = (header["size"] as? NSNumber)?.int64Value else { throw FerryError.protocolViolation("file") }
         do {
@@ -224,18 +235,20 @@ extension FerryNode {
         }
     }
 
-    private func push(_ path: String, from folder: SyncFolder, on channel: SecureChannel) async throws {
+    private func push(_ path: String, from folder: SyncFolder, on channel: SecureChannel, scope: [String: Any] = [:]) async throws {
         guard let url = folder.url(for: path) else { return }
-        try await sendSyncFile(url, path: path, on: channel, header: ["t": "sync-put", "path": path])
+        try await sendSyncFile(url, path: path, on: channel, header: ["t": "sync-put", "path": path].merging(scope) { a, _ in a })
         _ = try await channel.expectReply("ok", timeout: 60)
     }
 
     /// Strona nieprowadząca: „u mnie coś się zmieniło”.
-    func pokeSync(_ peer: PairedPeer, host: String, port: UInt16) async throws {
+    func pokeSync(_ peer: PairedPeer, host: String, port: UInt16, group: String? = nil) async throws {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
-        guard session.has(Caps.sync) else { return }
-        try await session.channel.send(["t": "sync-poke"])
+        guard session.has(Caps.sync), group == nil || session.has(Caps.group) else { return }
+        var message: [String: Any] = ["t": "sync-poke"]
+        if let group { message["group"] = group }
+        try await session.channel.send(message)
         _ = try await session.channel.expect("ok")
         try? await session.channel.send(["t": "bye"])
     }

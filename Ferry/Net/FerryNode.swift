@@ -75,6 +75,10 @@ protocol FerryNodeDelegate: AnyObject {
     func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool)
     /// Sparowany komputer wyszedł z grupy (`group-leave`).
     func node(_ node: FerryNode, peer peerID: String, leftGroup group: String)
+    /// Wspólny folder grupy (PROTOCOL 9.7) — nil, gdy tu wyłączony albo komputer nie jest w tej grupie.
+    func node(_ node: FerryNode, groupSyncFolder group: String, for peer: PairedPeer) -> SyncFolder?
+    /// Członek grupy prosi o rundę synchronizacji folderu grupy.
+    func node(_ node: FerryNode, groupSyncPokedBy peer: PairedPeer, group: String)
 }
 
 extension FerryNodeDelegate {
@@ -86,6 +90,8 @@ extension FerryNodeDelegate {
     func node(_ node: FerryNode, joinedGroup group: String, peer: PairedPeer, incoming: Bool) {}
     func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool) {}
     func node(_ node: FerryNode, peer peerID: String, leftGroup group: String) {}
+    func node(_ node: FerryNode, groupSyncFolder group: String, for peer: PairedPeer) -> SyncFolder? { nil }
+    func node(_ node: FerryNode, groupSyncPokedBy peer: PairedPeer, group: String) {}
 }
 
 /// Serwer i klient protokołu Ferry (docs/PROTOCOL.md).

@@ -237,4 +237,35 @@ final class GroupTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(da.transferGroups.last, .some(nil))
     }
+
+    @MainActor
+    func testGroupFolderSyncUsesGroupFolder() async throws {
+        let da = TestDelegate(), db = TestDelegate()
+        let a = try node("a8", delegate: da, group: "482915")
+        let b = try node("b8", delegate: db)
+        let join = try await b.joinGroup(groupID, pin: "482915", host: "127.0.0.1", port: a.port)
+        // A: folder grupy i osobny folder pary — runda grupy nie może dotknąć folderu pary.
+        let groupA = SyncFolder(root: root.appending(path: "GroupA")), groupB = SyncFolder(root: root.appending(path: "GroupB"))
+        let pairA = SyncFolder(root: root.appending(path: "PairA"))
+        for folder in [groupA, groupB, pairA] { try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true) }
+        try Data("plan".utf8).write(to: groupA.root.appending(path: "plan.txt"))
+        da.groupFolders[groupID] = groupA
+        da.syncFolder = pairA
+        let (base, report) = try await b.syncRound(with: join.peer, host: "127.0.0.1", port: a.port, folder: groupB, base: [:], group: groupID)
+        XCTAssertEqual(report.pulled, 1)
+        XCTAssertEqual(try String(contentsOf: groupB.root.appending(path: "plan.txt"), encoding: .utf8), "plan")
+        XCTAssertEqual(Array(base.keys), ["plan.txt"])
+        XCTAssertTrue(pairA.list().isEmpty)
+        // Grupa bez wspólnego folderu po drugiej stronie → „disabled”.
+        da.groupFolders = [:]
+        do {
+            _ = try await b.syncRound(with: join.peer, host: "127.0.0.1", port: a.port, folder: groupB, base: base, group: groupID)
+            XCTFail("Folder grupy wyłączony")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
+        }
+        da.groupFolders[groupID] = groupA
+        try await b.pokeSync(join.peer, host: "127.0.0.1", port: a.port, group: groupID)
+        XCTAssertEqual(da.groupPokes, [groupID])
+    }
 }

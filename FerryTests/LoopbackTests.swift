@@ -61,6 +61,10 @@ final class TestDelegate: FerryNodeDelegate {
         groupJoins.append((group, peer.id, incoming))
     }
     func node(_ node: FerryNode, groupPINFailed group: String, locked: Bool) { groupFailures.append((group, locked)) }
+    var groupFolders: [String: SyncFolder] = [:]
+    var groupPokes: [String] = []
+    func node(_ node: FerryNode, groupSyncFolder group: String, for peer: PairedPeer) -> SyncFolder? { groupFolders[group] }
+    func node(_ node: FerryNode, groupSyncPokedBy peer: PairedPeer, group: String) { groupPokes.append(group) }
     var leftGroups: [(peer: String, group: String)] = []
     func node(_ node: FerryNode, peer peerID: String, leftGroup group: String) { leftGroups.append((peerID, group)) }
 
