@@ -114,6 +114,21 @@ final class NetworkGraphTests: XCTestCase {
         XCTAssertNotNil(hidden.index(of: "out:pc:/x/raport.pdf"))
     }
 
+    func testGroupSyncFolderHangsOnGroup() throws {
+        let group = NetworkGraph.GroupInfo(id: "g1", name: "Biuro", memberIDs: ["pc"])
+        let info = NetworkGraph.SyncFolderInfo(deviceID: "group:g1", name: "Biuro", root: root.appending(path: "Biuro"),
+                                               files: [.init(path: "plan.txt", size: 10), .init(path: "Dokumenty/a.pdf", size: 5)],
+                                               groupID: "g1")
+        let graph = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [info], history: [], groups: [group])
+        let folder = try XCTUnwrap(graph.index(of: "sync:group-g1"))
+        XCTAssertEqual(graph.parent(of: folder), graph.index(of: "group:g1"))
+        XCTAssertEqual(graph.nodes[folder].groupID, "g1")
+        XCTAssertNotNil(graph.index(of: "syncf:group-g1:plan.txt"))
+        XCTAssertNotNil(graph.index(of: "sync:group-g1/Dokumenty"))
+        let hidden = NetworkGraph.build(meName: "Mac", devices: devices(), syncFolders: [info], history: [], groups: [group], showGroups: false)
+        XCTAssertNil(hidden.index(of: "sync:group-g1"))
+    }
+
     func testTogglesAndLimits() {
         let many = (0..<500).map { NetworkGraph.SyncFile(path: "f\($0).txt", size: 1) }
         let history = (0..<60).map { entry("pc", incoming: true, ["/d/\($0).txt"], minutes: Double($0)) }

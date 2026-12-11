@@ -141,9 +141,12 @@ struct NetworkView: View {
         .task {
             // Listy plików folderów Ferry Sync (po jednym na komputer) — co 10 s, bez liczenia sum, w tle.
             while !Task.isCancelled {
-                let folders = model.syncPeerIDs.map { ($0, model.syncFolderName(for: $0), model.syncFolder(for: $0)) }
+                let folders = model.syncPeerIDs.map { ($0, model.syncFolderName(for: $0), model.syncFolder(for: $0), String?.none) }
+                    + model.groups.filter { model.isGroupSyncing($0.id) }.compactMap { group in
+                        model.groupSyncFolder(group.id).map { ("group:" + group.id, model.groupSyncFolderName(group), $0, Optional(group.id)) }
+                    }
                 syncFolders = await Task.detached(priority: .utility) {
-                    folders.map { NetworkGraph.SyncFolderInfo(deviceID: $0.0, name: $0.1, root: $0.2.root, files: $0.2.list()) }
+                    folders.map { NetworkGraph.SyncFolderInfo(deviceID: $0.0, name: $0.1, root: $0.2.root, files: $0.2.list(), groupID: $0.3) }
                 }.value
                 try? await Task.sleep(for: .seconds(10))
             }

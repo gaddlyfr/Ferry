@@ -55,6 +55,8 @@ struct NetworkGraph: Equatable, Sendable {
         let name: String
         let root: URL
         let files: [SyncFile]
+        /// Wspólny folder grupy (wisi przy kulce grupy, nie przy komputerze).
+        var groupID: String?
     }
 
     /// Grupa połączeń z członkami (id komputerów, bez tego Maca).
@@ -150,11 +152,25 @@ struct NetworkGraph: Equatable, Sendable {
         if showSync {
             // Każdy wspólny folder wisi między tym Makiem a swoim komputerem.
             for info in syncFolders.sorted(by: { $0.deviceID < $1.deviceID }) {
-                guard let device = deviceIndex[info.deviceID] else { continue }
-                let dev = info.deviceID
-                let folder = graph.add(GraphNode(id: "sync:" + dev, kind: .folder(top: true), label: "Ferry Sync/" + info.name, url: info.root, deviceID: dev),
+                let folder: Int
+                let dev: String
+                let owner: String?
+                if let groupID = info.groupID {
+                    // Folder grupy przy kulce grupy (gdy grupy są widoczne).
+                    guard let group = groupIndex[groupID] else { continue }
+                    dev = "group-" + groupID
+                    owner = nil
+                    folder = graph.add(GraphNode(id: "sync:" + dev, kind: .folder(top: true), label: "Ferry Sync/" + info.name, url: info.root,
+                                                 groupID: groupID), linkedTo: group, length: 35)
+                } else {
+                    guard let device = deviceIndex[info.deviceID] else { continue }
+                    dev = info.deviceID
+                    owner = dev
+                    folder = graph.add(GraphNode(id: "sync:" + dev, kind: .folder(top: true), label: "Ferry Sync/" + info.name, url: info.root, deviceID: dev),
                                        linkedTo: me, length: 45)
-                graph.links.append(GraphLink(a: device, b: folder, length: 45))
+                    graph.links.append(GraphLink(a: device, b: folder, length: 45))
+                }
+                let groupOfFolder = info.groupID
                 // Jedna kulka = jeden element na wierzchu folderu: plik albo cały podfolder (z liczbą plików i rozmiarem),
                 // zamiast kulki na każdy plik w środku.
                 var subfolders: [String: (count: Int, size: Int64)] = [:]
@@ -173,13 +189,14 @@ struct NetworkGraph: Equatable, Sendable {
                     guard added < syncFileLimit else { break }
                     added += 1
                     graph.add(GraphNode(id: "sync:\(dev)/\(name)", kind: .folder(top: false), label: name, url: info.root.appending(path: name),
-                                        size: content.size, deviceID: dev, itemCount: content.count), linkedTo: folder, length: 16)
+                                        size: content.size, deviceID: owner, itemCount: content.count, groupID: groupOfFolder),
+                              linkedTo: folder, length: 16)
                 }
                 for file in topFiles.sorted(by: { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) {
                     guard added < syncFileLimit else { break }
                     added += 1
                     graph.add(GraphNode(id: "syncf:\(dev):\(file.path)", kind: .syncFile, label: file.path,
-                                        url: info.root.appending(path: file.path), size: file.size, deviceID: dev),
+                                        url: info.root.appending(path: file.path), size: file.size, deviceID: owner, groupID: groupOfFolder),
                               linkedTo: folder, length: 11)
                 }
             }

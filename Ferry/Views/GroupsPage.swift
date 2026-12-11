@@ -75,6 +75,7 @@ private struct GroupCard: View {
                     }
                 }
             }
+            GroupSyncRow(group: group)
             HStack(spacing: Theme.Spacing.s) {
                 Text("PIN:").font(.callout).foregroundStyle(Theme.Colors.textSecondary)
                 Text(verbatim: showPIN ? group.pin : String(repeating: "•", count: group.pin.count))
@@ -107,6 +108,43 @@ private struct GroupCard: View {
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK else { return }
         model.sendFiles(panel.urls, toGroup: group)
+    }
+}
+
+/// Wspólny folder grupy: włącznik, stan, otwarcie.
+private struct GroupSyncRow: View {
+    @Environment(FerryModel.self) private var model
+    let group: FerryGroup
+
+    var body: some View {
+        let on = model.isGroupSyncing(group.id)
+        let state = model.groupSyncState(group.id)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Toggle(isOn: Binding(get: { on }, set: { model.setGroupSync($0, for: group) })) {
+                    Text("Wspólny folder grupy")
+                }
+                .toggleStyle(.switch)
+                Spacer()
+                if on {
+                    if state.syncing { ProgressView().controlSize(.small) }
+                    Button("Otwórz folder", systemImage: "folder") { model.openGroupSyncFolder(group) }
+                }
+            }
+            if on {
+                Group {
+                    if let text = state.state {
+                        Text(verbatim: text).foregroundStyle(Theme.Colors.warning)
+                    } else if let last = state.last {
+                        Text("Ferry Sync/\(model.groupSyncFolderName(group)) · ostatnio \(last.date.formatted(date: .omitted, time: .shortened))")
+                    } else {
+                        Text("Ferry Sync/\(model.groupSyncFolderName(group)) — ten sam u każdego członka, który go włączy.")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            }
+        }
     }
 }
 
