@@ -598,7 +598,8 @@ public sealed class SharedMouseController : IDisposable
                 }
                 return 1;
             }
-            if (message == Win32.WM_MOUSEMOVE) CheckEdge(info.pt);
+            // Ruch, który dotknął krawędzi, nie może dojść do systemu po zaparkowaniu kursora (cofnąłby go na krawędź).
+            if (message == Win32.WM_MOUSEMOVE && CheckEdge(info.pt)) return 1;
             return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
         }
         switch (message)
@@ -646,11 +647,15 @@ public sealed class SharedMouseController : IDisposable
         return 1;
     }
 
-    private void CheckEdge(Win32.POINT point)
+    /// <summary>Ten komputer jest teraz sterowany wspólną myszą drugiego — wtedy sam nie przejmuje kursora.</summary>
+    public volatile bool Suspended;
+
+    /// <summary>true = kursor zaparkowany (zdarzenie trzeba połknąć).</summary>
+    private bool CheckEdge(Win32.POINT point)
     {
-        if (_connecting || DateTime.UtcNow < _cooldown || Node is not { } node || Target() is not { } target) return;
+        if (Suspended || _connecting || DateTime.UtcNow < _cooldown || Node is not { } node || Target() is not { } target) return false;
         // Tylko przez wspólny odcinek krawędzi monitora i drugiego komputera (układ ekranów).
-        if (target.Layout.Exit(point.X, point.Y) is not { } position) return;
+        if (target.Layout.Exit(point.X, point.Y) is not { } position) return false;
         _connecting = true;
         _layout = target.Layout;
         _toMac = target.Peer.Platform == "mac";
@@ -707,7 +712,11 @@ public sealed class SharedMouseController : IDisposable
                 _connecting = false;
             }
         });
+        return _parked;
     }
+
+    /// <summary>Kursor teraz u drugiego komputera albo w drodze — wtedy nie przyjmujemy jego wspólnej myszy.</summary>
+    public bool Busy => _active || _connecting;
 
     // ------------------------------------------------------------------ przeciąganie plików przez krawędź (nadawca)
 
