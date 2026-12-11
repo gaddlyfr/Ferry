@@ -24,6 +24,8 @@ public sealed record TransferUpdate(Guid Id, string PeerName, bool Incoming, Tra
 {
     /// <summary>Id sparowanego urządzenia (historia, „Wyślij ponownie”).</summary>
     public string? PeerId { get; init; }
+    /// <summary>Przesyłka w grupie (PROTOCOL 9.6) — w historii i w oknie „Sieć” przy kulce grupy.</summary>
+    public string? GroupId { get; init; }
 }
 
 /// <summary>Zdarzenia sieci dla interfejsu. Implementacja sama przenosi je na wątek interfejsu.</summary>
@@ -54,6 +56,20 @@ public interface IFerryHost
     bool AllowsSessionFrom(string peerId) => true;
     /// <summary>Druga strona nas rozłączyła (pause) albo połączyła (resume). reason: null = kliknięcie, „auto”, „quit” (PROTOCOL 8.6).</summary>
     void PeerPaused(string peerId, bool paused, string? reason) { }
+
+    // Grupy (PROTOCOL 9)
+    /// <summary>Komputer dołączył do grupy przez ten (albo ten przez niego).</summary>
+    void JoinedGroup(string group, PairedPeer peer, bool incoming) { }
+    /// <summary>Błędny PIN w grupie (od drugiej strony albo jej potwierdzenie się nie zgadza).</summary>
+    void GroupPinFailed(string group, bool locked) { }
+    /// <summary>Sparowany komputer wyszedł z grupy (group-leave).</summary>
+    void PeerLeftGroup(string peerId, string group) { }
+    /// <summary>Wspólny folder grupy (9.7) — null, gdy tu wyłączony albo komputer nie jest członkiem tej grupy.</summary>
+    SyncFolder? GroupSyncFolderFor(string group, PairedPeer peer) => null;
+    /// <summary>Członek grupy prosi o rundę synchronizacji folderu grupy.</summary>
+    void GroupSyncPoked(PairedPeer peer, string group) { }
+    /// <summary>Członek grupy zaczął albo skończył nadawać ekran grupie (group-stream, 9.8).</summary>
+    void GroupStream(string peerId, string group, bool on) { }
 }
 
 /// <summary>Serwer i klient protokołu Ferry (docs/PROTOCOL.md).</summary>
@@ -206,8 +222,14 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             try
             {
                 channel.SetTimeout(TimeSpan.FromSeconds(10));
-                var session = await Handshake.ServerAsync(channel, Identity, Store.KeyFor, BeginPairing, () => GuestAllowed?.Invoke() == true);
-                if (session.Mode == PairMode.Pair)
+                var session = await Handshake.ServerAsync(channel, Identity, Store.KeyFor, BeginPairing, () => GuestAllowed?.Invoke() == true,
+                    ReserveGroupJoin);
+                if (session.Mode == PairMode.Group)
+                {
+                    try { await RunGroupJoinAsync(session, session.Peer.Group ?? "", null, channel.RemoteHost, null); }
+                    finally { ReleaseGroupJoin(); }
+                }
+                else if (session.Mode == PairMode.Pair)
                 {
                     try { await RunPairingAsync(session, channel.RemoteHost, null, incoming: true); }
                     finally { EndPairing(); }
@@ -340,6 +362,9 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         // Przeciąganie przez krawędź (PROTOCOL 7.5): pliki do folderu tymczasowego, potem upuszczenie pod kursorem.
                         drag = guest == null && session.Has(Caps.KvmDrag) && DragFolder(Str(message, "drag")) is { } dragFolder ? dragFolder : null;
                         receiver = new FileReceiver(drag ?? Downloads, Guid.NewGuid(), peer.Name, batch != null ? RecallBatch(batch) : null);
+                        // Przesyłka w grupie, do której oboje należymy (PROTOCOL 9.6) — tylko znacznik w historii.
+                        if (guest == null && Str(message, "group")?.ToLowerInvariant() is { } inGroup && Groups?.Get(inGroup) != null)
+                            TagTransfer(receiver.TransferId, inGroup);
                         await channel.SendAsync(Ok());
                         if (drag == null) Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Started,
                             Int(message, "count"), Long(message, "bytes")));
@@ -649,12 +674,15 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
 
     /// <summary>Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi). Po zerwaniu ponawia i wznawia.</summary>
     /// <param name="dragBatch">Przeciąganie przez krawędź (PROTOCOL 7.5): odbiorca upuści pliki pod kursorem zamiast do Pobranych.</param>
-    public async Task SendFilesAsync(IEnumerable<string> paths, PairedPeer peer, string remoteHost, int port, Guid? transferId = null, string? dragBatch = null)
+    /// <param name="group">Wysyłka do grupy (PROTOCOL 9.6): pole „group” w „files” — odbiorca oznacza ją w historii.</param>
+    public async Task SendFilesAsync(IEnumerable<string> paths, PairedPeer peer, string remoteHost, int port, Guid? transferId = null, string? dragBatch = null,
+        string? group = null)
     {
         var chosen = paths.ToList();
         var items = FileSender.Collect(chosen);
         if (items.Count == 0) return;
         var id = transferId ?? Guid.NewGuid();
+        if (group != null) TagTransfer(id, group);
         long total = items.Sum(i => i.Size);
         var batch = Guid.NewGuid().ToString().ToLowerInvariant();
         Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Started, items.Count, total, chosen));
@@ -664,7 +692,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             try
             {
                 long confirmedBytes = items.Take(done).Sum(i => i.Size);
-                await SendBatchAsync(items.Skip(done).ToList(), batch, confirmedBytes, peer, remoteHost, port, id, () => done++, dragBatch);
+                await SendBatchAsync(items.Skip(done).ToList(), batch, confirmedBytes, peer, remoteHost, port, id, () => done++, dragBatch, group);
                 Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Finished, items.Count, total, chosen));
                 return;
             }
@@ -682,7 +710,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     }
 
     private async Task SendBatchAsync(List<FileSender.Item> items, string batch, long alreadySent, PairedPeer peer, string remoteHost, int port,
-        Guid id, Action confirmed, string? dragBatch = null)
+        Guid id, Action confirmed, string? dragBatch = null, string? group = null)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         using var channel = session.Channel;
@@ -691,6 +719,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         var announce = new JsonObject { ["t"] = "files", ["count"] = items.Count, ["bytes"] = items.Sum(i => i.Size) };
         if (resume) announce["batch"] = batch;
         if (dragBatch != null && session.Has(Caps.KvmDrag)) announce["drag"] = dragBatch;
+        if (group != null && session.Has(Caps.Group)) announce["group"] = group;
         await channel.SendAsync(announce);
         // Odbiorca może czekać na „Akceptuj” — z „wait” do 2 minut (PROTOCOL 8.1, 8.4).
         await channel.ExpectReplyAsync("ok", ReplyTimeout);
@@ -750,7 +779,19 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
 
     // ------------------------------------------------------------------ pomocnicze
 
-    private void Report(PairedPeer peer, TransferUpdate update) => host.Transfer(update with { PeerId = peer.Id });
+    private readonly Dictionary<Guid, string> _transferGroups = new();
+
+    private void TagTransfer(Guid id, string group)
+    {
+        lock (_transferGroups) _transferGroups[id] = group;
+    }
+
+    private void Report(PairedPeer peer, TransferUpdate update)
+    {
+        string? group;
+        lock (_transferGroups) group = _transferGroups.GetValueOrDefault(update.Id);
+        host.Transfer(update with { PeerId = peer.Id, GroupId = group });
+    }
 
     internal static JsonObject Ok() => new() { ["t"] = "ok" };
     internal static JsonObject Error(string code) => new() { ["t"] = "error", ["code"] = code };
