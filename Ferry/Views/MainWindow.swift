@@ -81,14 +81,19 @@ enum MainWindow {
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 MainActor.assumeIsolated {
                     // Zamknięte okno nic nie liczy w tle (grafika, serwer telefonu); Ferry zostaje w pasku menu.
-                    MainWindow.window?.contentView = nil
+                    MainWindow.window?.contentViewController = nil
                     NSApp.setActivationPolicy(.accessory)
                 }
             }
             self.window = window
         }
-        if window?.contentView == nil {
-            window?.contentView = NSHostingView(rootView: MainView().environment(model).preferredColorScheme(.dark))
+        // Nowe okno ma od razu pusty widok — sprawdzamy kontroler, nie `contentView` (inaczej pierwsze otwarcie było szare).
+        if let window, window.contentViewController == nil {
+            let frame = window.frame
+            let controller = NSHostingController(rootView: AnyView(MainView().environment(model).preferredColorScheme(.dark)))
+            controller.sizingOptions = []
+            window.contentViewController = controller
+            window.setFrame(frame, display: false)
         }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
