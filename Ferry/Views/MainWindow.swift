@@ -304,11 +304,16 @@ private struct SyncPage: View {
     var body: some View {
         Page {
             PageHeader(symbol: "arrow.triangle.2.circlepath", title: "Ferry Sync",
-                       subtitle: Text("Folder, który jest taki sam na obu komputerach."))
-            if model.syncPeerID != nil { SyncStatusRow().card() }
+                       subtitle: Text("Osobny folder dla każdego komputera — taki sam po obu stronach."))
+            if !model.syncPeerIDs.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    ForEach(model.syncPeerIDs, id: \.self) { SyncStatusRow(peerID: $0) }
+                }
+                .card()
+            }
             VStack(alignment: .leading, spacing: Theme.Spacing.s) { SyncSettings() }.card()
             Button("Pokaż w sieci", systemImage: "circle.hexagongrid") { MainNavigation.shared.section = .network }
-                .disabled(model.syncPeerID == nil)
+                .disabled(model.syncPeerIDs.isEmpty)
         }
     }
 }

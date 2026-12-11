@@ -64,7 +64,7 @@ extension NSColor {
 
 struct NetworkView: View {
     @Environment(FerryModel.self) private var model
-    @State private var syncFiles: [NetworkGraph.SyncFile] = []
+    @State private var syncFolders: [NetworkGraph.SyncFolderInfo] = []
     @State private var selectedID: String?
     @AppStorage("graphShowSync") private var showSync = true
     @AppStorage("graphShowHistory") private var showHistory = true
@@ -73,8 +73,7 @@ struct NetworkView: View {
 
     private var graph: NetworkGraph {
         let _ = model.historyVersion
-        return NetworkGraph.build(meName: model.deviceName, devices: model.devices, syncPeerID: model.syncPeerID,
-                                  syncRoot: model.syncFolder.root, syncFiles: syncFiles, history: model.history.all,
+        return NetworkGraph.build(meName: model.deviceName, devices: model.devices, syncFolders: syncFolders, history: model.history.all,
                                   showSync: showSync, showHistory: showHistory, customColors: GraphPalette.decode(colorsJSON))
     }
 
@@ -106,11 +105,12 @@ struct NetworkView: View {
         }
         .frame(minWidth: 760, minHeight: 480)
         .task {
-            // Lista plików wspólnego folderu — co 10 s (bez liczenia sum, w tle).
+            // Listy plików folderów Ferry Sync (po jednym na komputer) — co 10 s, bez liczenia sum, w tle.
             while !Task.isCancelled {
-                let folder = model.syncFolder
-                let enabled = model.syncPeerID != nil
-                syncFiles = enabled ? await Task.detached(priority: .utility) { folder.list() }.value : []
+                let folders = model.syncPeerIDs.map { ($0, model.syncFolderName(for: $0), model.syncFolder(for: $0)) }
+                syncFolders = await Task.detached(priority: .utility) {
+                    folders.map { NetworkGraph.SyncFolderInfo(deviceID: $0.0, name: $0.1, root: $0.2.root, files: $0.2.list()) }
+                }.value
                 try? await Task.sleep(for: .seconds(10))
             }
         }

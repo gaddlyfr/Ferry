@@ -46,34 +46,39 @@ struct GuestBanner: View {
     }
 }
 
-/// Stan Ferry Sync z przyciskami „Synchronizuj teraz” i „Otwórz folder”.
+/// Stan Ferry Sync z jednym komputerem: przyciski „Synchronizuj teraz” i „Otwórz folder”.
 struct SyncStatusRow: View {
     @Environment(FerryModel.self) private var model
+    let peerID: String
+
+    private var device: DeviceItem? { model.devices.first { $0.id == peerID } }
 
     var body: some View {
+        let state = model.syncState(for: peerID)
         HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: model.syncing ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
+            Image(systemName: state.syncing ? "arrow.triangle.2.circlepath.circle.fill" : "arrow.triangle.2.circlepath")
                 .foregroundStyle(Theme.accentGradient)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Ferry Sync · \(model.syncDevice?.name ?? "?")").font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                Text(syncText).font(.caption2).foregroundStyle(Theme.Colors.textSecondary).lineLimit(2)
+                Text("Ferry Sync · \(device?.name ?? model.syncFolderName(for: peerID))")
+                    .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(syncText(state)).font(.caption2).foregroundStyle(Theme.Colors.textSecondary).lineLimit(2)
             }
             Spacer()
-            Button { model.syncNow() } label: { Image(systemName: "arrow.clockwise") }
+            Button { model.syncNow(peerID) } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.borderless)
-                .disabled(model.syncing)
+                .disabled(state.syncing)
                 .help(Text("Synchronizuj teraz"))
-            Button { model.openSyncFolder() } label: { Image(systemName: "folder") }
+            Button { model.openSyncFolder(peerID) } label: { Image(systemName: "folder") }
                 .buttonStyle(.borderless)
-                .help(Text("Otwórz folder Ferry Sync"))
+                .help(Text("Otwórz folder tego komputera"))
         }
     }
 
-    private var syncText: String {
-        if let state = model.syncState { return state }
-        if model.syncing { return String(localized: "Synchronizuję…") }
-        guard let last = model.lastSync else {
-            return model.syncDevice?.online == true ? String(localized: "Czekam na pierwszą synchronizację…") : String(localized: "Drugi komputer jest poza siecią.")
+    private func syncText(_ state: FerryModel.SyncPeerState) -> String {
+        if let text = state.state { return text }
+        if state.syncing { return String(localized: "Synchronizuję…") }
+        guard let last = state.last else {
+            return device?.online == true ? String(localized: "Czekam na pierwszą synchronizację…") : String(localized: "Drugi komputer jest poza siecią.")
         }
         var parts = [String(localized: "Zsynchronizowano \(last.date.formatted(date: .omitted, time: .shortened))")]
         if last.pulled + last.pushed > 0 { parts.append("↓\(last.pulled) ↑\(last.pushed)") }
@@ -82,27 +87,43 @@ struct SyncStatusRow: View {
     }
 }
 
-/// Wybór komputera do Ferry Sync i folder (Ustawienia i sekcja „Ferry Sync”).
+/// Z którymi komputerami synchronizować (każdy we własnym folderze) i pytanie przed zmianami.
 struct SyncSettings: View {
     @Environment(FerryModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
-        Picker("Synchronizuj z", selection: $model.syncPeerID) {
-            Text("Wyłączone").tag(String?.none)
-            ForEach(model.devices.filter(\.paired)) { device in Text(device.name).tag(Optional(device.id)) }
+        let paired = model.devices.filter(\.paired)
+        if paired.isEmpty {
+            Text("Najpierw sparuj komputer.").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+        }
+        ForEach(paired) { device in
+            HStack {
+                Toggle(isOn: Binding(get: { model.isSyncing(with: device.id) }, set: { model.setSync($0, with: device) })) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: device.name)
+                        if model.isSyncing(with: device.id) {
+                            Text(verbatim: "~/Ferry Sync/\(model.syncFolderName(for: device.id))")
+                                .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                    }
+                }
+                .toggleStyle(.switch)
+                Spacer()
+                if model.isSyncing(with: device.id) {
+                    Button("Otwórz") { model.openSyncFolder(device.id) }
+                }
+            }
         }
         HStack {
-            Text("Folder: \(model.syncFolder.root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
+            Text("Folder główny: \(model.syncRoot.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
                 .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             Spacer()
             Button("Otwórz") { model.openSyncFolder() }
         }
         Toggle("Pytaj, zanim drugi komputer zmieni albo usunie moje pliki (Akceptuj / Odrzuć)", isOn: $model.confirmSyncChanges)
             .toggleStyle(.switch)
-        Text("Odrzucona zmiana nie ginie: Twoja wersja zostaje, a przy jednoczesnych zmianach zostają obie (kopia „konflikt”).")
-            .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
-        Text("Zawartość folderu Ferry Sync jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Na drugim komputerze wybierz ten komputer.")
+        Text("Każdy komputer ma własny folder w Ferry Sync, a jego zawartość jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Odrzucona zmiana nie ginie — Twoja wersja zostaje. Na drugim komputerze wybierz ten komputer.")
             .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
 }

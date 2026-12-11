@@ -19,7 +19,7 @@ struct MenuBarView: View {
             ActivityBanner()
             if model.guestActive { GuestBanner() }
             DeviceList()
-            if model.syncPeerID != nil { SyncStatusRow() }
+            ForEach(model.syncPeerIDs, id: \.self) { SyncStatusRow(peerID: $0) }
             if !model.transfers.isEmpty { TransferList(limit: 4) }
             if !model.clipHistory.isEmpty { ClipHistoryList(compact: true) }
             Divider().overlay(Theme.Colors.border)
@@ -127,9 +127,9 @@ struct DeviceRow: View {
                         Button("Pokaż ekran i steruj", systemImage: "cursorarrow.click") { model.openScreen(of: device, control: true) }
                         Divider()
                         Button("Pobierz schowek", systemImage: "arrow.down.doc") { model.pullClipboard(from: device, paste: false) }
-                        Button(model.syncPeerID == device.id ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync",
+                        Button(model.isSyncing(with: device.id) ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync",
                                systemImage: "arrow.triangle.2.circlepath") {
-                            model.syncPeerID = model.syncPeerID == device.id ? nil : device.id
+                            model.setSync(!model.isSyncing(with: device.id), with: device)
                         }
                         Button(model.sharedPeerID == device.id ? "Wyłącz wspólną mysz" : "Wspólna mysz i klawiatura",
                                systemImage: "cursorarrow.motionlines") {

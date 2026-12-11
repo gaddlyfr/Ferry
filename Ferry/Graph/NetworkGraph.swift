@@ -43,6 +43,14 @@ struct NetworkGraph: Equatable, Sendable {
         let size: Int64
     }
 
+    /// Folder Ferry Sync jednego komputera (`~/Ferry Sync/<nazwa>`) z listą plików.
+    struct SyncFolderInfo: Equatable, Sendable {
+        let deviceID: String
+        let name: String
+        let root: URL
+        let files: [SyncFile]
+    }
+
     static let syncFileLimit = 400
     static let historyPerDevice = 40
 
@@ -83,7 +91,7 @@ struct NetworkGraph: Equatable, Sendable {
         return order == .orderedSame ? a.id < b.id : order == .orderedAscending
     }
 
-    static func build(meName: String, devices: [DeviceItem], syncPeerID: String?, syncRoot: URL, syncFiles: [SyncFile],
+    static func build(meName: String, devices: [DeviceItem], syncFolders: [SyncFolderInfo],
                       history: [HistoryEntry], showSync: Bool = true, showHistory: Bool = true,
                       customColors: [String: Int] = [:]) -> NetworkGraph {
         var graph = NetworkGraph()
@@ -99,28 +107,32 @@ struct NetworkGraph: Equatable, Sendable {
                                                          label: device.name, deviceID: device.id), linkedTo: me, length: 70)
         }
 
-        if showSync, let syncPeerID, let device = deviceIndex[syncPeerID] {
-            // Wspólny folder wisi między tym Makiem a komputerem, z którym się synchronizuje.
-            let folder = graph.add(GraphNode(id: "sync", kind: .folder(top: true), label: "Ferry Sync", url: syncRoot, deviceID: syncPeerID),
-                                   linkedTo: me, length: 45)
-            graph.links.append(GraphLink(a: device, b: folder, length: 45))
-            var subfolders: [String: Int] = [:]
-            for file in syncFiles.sorted(by: { $0.path < $1.path }).prefix(syncFileLimit) {
-                let parts = file.path.split(separator: "/").map(String.init)
-                var parent = folder
-                if parts.count > 1 {
-                    let top = parts[0]
-                    if let existing = subfolders[top] {
-                        parent = existing
-                    } else {
-                        parent = graph.add(GraphNode(id: "sync/" + top, kind: .folder(top: false), label: top,
-                                                     url: syncRoot.appending(path: top), deviceID: syncPeerID), linkedTo: folder, length: 20)
-                        subfolders[top] = parent
+        if showSync {
+            // Każdy wspólny folder wisi między tym Makiem a swoim komputerem.
+            for info in syncFolders.sorted(by: { $0.deviceID < $1.deviceID }) {
+                guard let device = deviceIndex[info.deviceID] else { continue }
+                let dev = info.deviceID
+                let folder = graph.add(GraphNode(id: "sync:" + dev, kind: .folder(top: true), label: info.name, url: info.root, deviceID: dev),
+                                       linkedTo: me, length: 45)
+                graph.links.append(GraphLink(a: device, b: folder, length: 45))
+                var subfolders: [String: Int] = [:]
+                for file in info.files.sorted(by: { $0.path < $1.path }).prefix(syncFileLimit) {
+                    let parts = file.path.split(separator: "/").map(String.init)
+                    var parent = folder
+                    if parts.count > 1 {
+                        let top = parts[0]
+                        if let existing = subfolders[top] {
+                            parent = existing
+                        } else {
+                            parent = graph.add(GraphNode(id: "sync:\(dev)/\(top)", kind: .folder(top: false), label: top,
+                                                         url: info.root.appending(path: top), deviceID: dev), linkedTo: folder, length: 20)
+                            subfolders[top] = parent
+                        }
                     }
+                    graph.add(GraphNode(id: "syncf:\(dev):\(file.path)", kind: .syncFile, label: parts.last ?? file.path,
+                                        url: info.root.appending(path: file.path), size: file.size, deviceID: dev),
+                              linkedTo: parent, length: 9)
                 }
-                graph.add(GraphNode(id: "sync:" + file.path, kind: .syncFile, label: parts.last ?? file.path,
-                                    url: syncRoot.appending(path: file.path), size: file.size, deviceID: syncPeerID),
-                          linkedTo: parent, length: 9)
             }
         }
 

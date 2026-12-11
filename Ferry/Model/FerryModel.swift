@@ -197,14 +197,9 @@ final class FerryModel {
     var shareStatus: Bool {
         didSet { defaults.set(shareStatus, forKey: "shareStatus") }
     }
-    /// Urządzenie, z którym synchronizujemy `~/Ferry Sync` (nil = wyłączone).
-    var syncPeerID: String? {
-        didSet {
-            defaults.set(syncPeerID, forKey: "syncPeerID")
-            syncSignature = nil
-            syncState = nil
-            if syncPeerID != nil { try? FileManager.default.createDirectory(at: syncFolder.root, withIntermediateDirectories: true) }
-        }
+    /// Komputery, z którymi synchronizujemy — każdy ma własny folder w `~/Ferry Sync` (nazwa komputera).
+    private(set) var syncPeerIDs: [String] = [] {
+        didSet { defaults.set(syncPeerIDs, forKey: "syncPeerIDs") }
     }
 
     // MARK: Ekran i sterowanie
@@ -250,13 +245,21 @@ final class FerryModel {
 
     // MARK: Folder synchronizowany
 
-    let syncFolder = SyncFolder(root: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Ferry Sync"))
-    private(set) var syncState: String?
-    private(set) var lastSync: SyncReport?
-    private(set) var syncing = false
-    private var syncSignature: String?
-    private var lastSyncRound = Date.distantPast
-    private var syncRequested = false
+    /// Folder główny; w nim po jednym folderze na komputer.
+    let syncRoot = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Ferry Sync")
+    /// Stan synchronizacji z jednym komputerem (do pokazania).
+    struct SyncPeerState: Equatable {
+        var syncing = false
+        var state: String?
+        var last: SyncReport?
+    }
+    private(set) var syncStates: [String: SyncPeerState] = [:]
+    var syncingAny: Bool { syncStates.values.contains { $0.syncing } }
+    @ObservationIgnored private var syncFolderNames: [String: String] = [:]
+    @ObservationIgnored private var syncFolders: [String: SyncFolder] = [:]
+    @ObservationIgnored private var syncSignatures: [String: String] = [:]
+    @ObservationIgnored private var lastSyncRounds: [String: Date] = [:]
+    @ObservationIgnored private var syncRequests: Set<String> = []
     private var syncTimer: Timer?
     private let supportDirectory: URL
     var launchAtLogin: Bool {
@@ -291,7 +294,8 @@ final class FerryModel {
         identity = LocalIdentity(id: id, name: String(name.prefix(64)))
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
-        syncPeerID = defaults.string(forKey: "syncPeerID")
+        syncPeerIDs = defaults.stringArray(forKey: "syncPeerIDs") ?? []
+        syncFolderNames = defaults.dictionary(forKey: "syncFolderNames") as? [String: String] ?? [:]
         allowScreenView = defaults.bool(forKey: "allowScreenView")
         allowControl = defaults.bool(forKey: "allowControl")
         swapCommandControl = defaults.object(forKey: "swapCommandControl") as? Bool ?? true
@@ -311,7 +315,7 @@ final class FerryModel {
         updates.canRestartNow = { [weak self] in
             guard let self else { return true }
             return self.pairingPrompt == nil && !self.transfers.contains { $0.state == .running } && self.remoteViewers.isEmpty
-                && self.sharedActive == nil && !self.syncing
+                && self.sharedActive == nil && !self.syncingAny
         }
         clipboard.onChange = { [weak self] content in
             self?.remember(content, from: nil)
@@ -322,6 +326,7 @@ final class FerryModel {
     }
 
     private func start() {
+        migrateLegacySync()
         do {
             try node.start()
         } catch {
@@ -836,48 +841,114 @@ final class FerryModel {
     /// Prowadzi strona z mniejszym id (PROTOCOL 6.3).
     func isSyncLeader(with peerID: String) -> Bool { identity.id < peerID }
 
-    var syncDevice: DeviceItem? { syncPeerID.flatMap { id in devices.first { $0.id == id } } }
+    // MARK: Foldery synchronizowane (po jednym na komputer)
 
-    private var basePath: URL? { syncPeerID.map { supportDirectory.appending(path: "sync-\($0).json") } }
+    func isSyncing(with peerID: String) -> Bool { syncPeerIDs.contains(peerID) }
 
-    private func loadBase() -> [String: String] {
-        guard let url = basePath, let data = try? Data(contentsOf: url),
+    func syncState(for peerID: String) -> SyncPeerState { syncStates[peerID] ?? SyncPeerState() }
+
+    func setSync(_ on: Bool, with device: DeviceItem) {
+        if on {
+            guard !syncPeerIDs.contains(device.id) else { return }
+            syncPeerIDs.append(device.id)
+            try? FileManager.default.createDirectory(at: syncFolder(for: device.id).root, withIntermediateDirectories: true)
+            syncStates[device.id] = SyncPeerState()
+        } else {
+            syncPeerIDs.removeAll { $0 == device.id }
+            syncStates[device.id] = nil
+            syncSignatures[device.id] = nil
+        }
+    }
+
+    /// Folder tego komputera: `~/Ferry Sync/<nazwa>` — nazwa ustalona raz (zmiana nazwy komputera nie przenosi plików).
+    func syncFolder(for peerID: String) -> SyncFolder {
+        if let folder = syncFolders[peerID] { return folder }
+        let folder = SyncFolder(root: syncRoot.appending(path: syncFolderName(for: peerID), directoryHint: .isDirectory))
+        syncFolders[peerID] = folder
+        return folder
+    }
+
+    func syncFolderName(for peerID: String) -> String {
+        if let name = syncFolderNames[peerID] { return name }
+        let deviceName = store.peer(peerID)?.name ?? devices.first { $0.id == peerID }?.name ?? "Komputer"
+        var base = FileNames.sanitize(deviceName).replacingOccurrences(of: "/", with: " ").trimmingCharacters(in: .whitespaces)
+        if base.isEmpty || base.hasPrefix(".") { base = "Komputer" }
+        var name = base
+        var number = 2
+        while syncFolderNames.values.contains(name) {
+            name = "\(base) \(number)"
+            number += 1
+        }
+        syncFolderNames[peerID] = name
+        defaults.set(syncFolderNames, forKey: "syncFolderNames")
+        return name
+    }
+
+    /// Do 1.5: jeden komputer i cały `~/Ferry Sync`. Zawartość przenosimy do folderu tego komputera
+    /// (ścieżki są względne, więc zapamiętana baza synchronizacji dalej pasuje).
+    private func migrateLegacySync() {
+        guard let legacy = defaults.string(forKey: "syncPeerID") else { return }
+        defaults.removeObject(forKey: "syncPeerID")
+        if !syncPeerIDs.contains(legacy) { syncPeerIDs.append(legacy) }
+        let fileManager = FileManager.default
+        let target = syncFolder(for: legacy).root
+        try? fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+        let items = (try? fileManager.contentsOfDirectory(at: syncRoot, includingPropertiesForKeys: nil)) ?? []
+        for item in items where item.lastPathComponent != target.lastPathComponent && item.lastPathComponent != ".DS_Store" {
+            try? fileManager.moveItem(at: item, to: target.appending(path: item.lastPathComponent))
+        }
+    }
+
+    private func basePath(_ peerID: String) -> URL { supportDirectory.appending(path: "sync-\(peerID).json") }
+
+    private func loadBase(_ peerID: String) -> [String: String] {
+        guard let data = try? Data(contentsOf: basePath(peerID)),
               let base = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [:] }
         return base
     }
 
-    private func saveBase(_ base: [String: String]) {
-        guard let url = basePath, let data = try? JSONSerialization.data(withJSONObject: base, options: [.sortedKeys]) else { return }
-        try? data.write(to: url, options: .atomic)
+    private func saveBase(_ base: [String: String], for peerID: String) {
+        guard let data = try? JSONSerialization.data(withJSONObject: base, options: [.sortedKeys]) else { return }
+        try? data.write(to: basePath(peerID), options: .atomic)
     }
 
-    /// Co 5 s: zmiana w folderze → prowadzący synchronizuje, druga strona daje znać; prowadzący i tak co 30 s.
+    /// Co 5 s, dla każdego komputera: zmiana w folderze → prowadzący synchronizuje, druga strona daje znać; prowadzący i tak co 30 s.
     private func syncTick() {
-        guard let peerID = syncPeerID, !syncing, let device = syncDevice, device.online else { return }
-        let signature = syncFolder.signature()
-        let changed = syncSignature != nil && signature != syncSignature
-        let first = syncSignature == nil
-        syncSignature = signature
+        for peerID in syncPeerIDs { syncTick(peerID) }
+    }
+
+    private func syncTick(_ peerID: String) {
+        guard !syncState(for: peerID).syncing, let device = devices.first(where: { $0.id == peerID }), device.online else { return }
+        let signature = syncFolder(for: peerID).signature()
+        let previous = syncSignatures[peerID]
+        let changed = previous != nil && signature != previous
+        syncSignatures[peerID] = signature
         if isSyncLeader(with: peerID) {
-            if first || changed || syncRequested || Date().timeIntervalSince(lastSyncRound) > 30 { syncNow() }
+            if previous == nil || changed || syncRequests.contains(peerID)
+                || Date().timeIntervalSince(lastSyncRounds[peerID] ?? .distantPast) > 30 { syncNow(peerID) }
         } else if changed, let (peer, host, port) = address(of: device) {
             Task { try? await node.pokeSync(peer, host: host, port: port) }
         }
     }
 
-    /// Runda synchronizacji teraz (tylko prowadzący; druga strona prosi go przez poke).
+    /// Runda ze wszystkimi komputerami.
     func syncNow() {
-        guard let peerID = syncPeerID, !syncing, let device = syncDevice else { return }
+        for peerID in syncPeerIDs { syncNow(peerID) }
+    }
+
+    /// Runda synchronizacji teraz (tylko prowadzący; druga strona prosi go przez poke).
+    func syncNow(_ peerID: String) {
+        guard syncPeerIDs.contains(peerID), !syncState(for: peerID).syncing, let device = devices.first(where: { $0.id == peerID }) else { return }
         guard isSyncLeader(with: peerID) else {
             if let (peer, host, port) = address(of: device) { Task { try? await node.pokeSync(peer, host: host, port: port) } }
             return
         }
         guard let (peer, host, port) = address(of: device) else { return }
-        syncing = true
-        syncRequested = false
-        lastSyncRound = Date()
-        let base = loadBase()
-        let folder = syncFolder
+        syncStates[peerID, default: SyncPeerState()].syncing = true
+        syncRequests.remove(peerID)
+        lastSyncRounds[peerID] = Date()
+        let base = loadBase(peerID)
+        let folder = syncFolder(for: peerID)
         var approval: (@Sendable ([SyncAction]) async -> Bool?)?
         if confirmSyncChanges {
             approval = { [weak self] _ in
@@ -886,21 +957,21 @@ final class FerryModel {
             }
         }
         Task {
-            defer { syncing = false }
+            defer { syncStates[peerID]?.syncing = false }
             do {
                 let result = try await node.syncRound(with: peer, host: host, port: port, folder: folder, base: base, approval: approval)
-                saveBase(result.base)
-                lastSync = result.report
-                syncState = nil
-                syncSignature = folder.signature()
+                saveBase(result.base, for: peerID)
+                syncStates[peerID]?.last = result.report
+                syncStates[peerID]?.state = nil
+                syncSignatures[peerID] = folder.signature()
             } catch let needs as FerryNode.SyncNeedsApproval {
                 askSyncApproval(peerID: peerID, name: device.name, actions: needs.actions)
             } catch FerryError.remote(code: "disabled", _) {
-                syncState = String(localized: "Na drugim komputerze wybierz ten komputer do synchronizacji.")
+                syncStates[peerID]?.state = String(localized: "Na drugim komputerze wybierz ten komputer do synchronizacji.")
             } catch FerryError.remote(code: "unsupported", _) {
-                syncState = String(localized: "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.")
+                syncStates[peerID]?.state = String(localized: "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.")
             } catch {
-                syncState = error.localizedDescription
+                syncStates[peerID]?.state = error.localizedDescription
             }
         }
     }
@@ -920,20 +991,22 @@ final class FerryModel {
         let more = actions.count > 3 ? String(localized: " i \(actions.count - 3) innych") : ""
         let deletions = actions.count { if case .deleteLocal = $0 { true } else { false } }
         let detail = deletions > 0 ? String(localized: "Zmiana lub usunięcie: \(names)\(more)") : String(localized: "Zmiana: \(names)\(more)")
-        syncState = String(localized: "Czekam na Twoją decyzję…")
+        syncStates[peerID]?.state = String(localized: "Czekam na Twoją decyzję…")
         Task {
             let accept = await requestApproval(title: String(localized: "\(name) chce zmienić pliki w Ferry Sync"), detail: detail, timeout: 120)
             askingSync.remove(peerID)
             syncDecisions[peerID] = (accept, Date().addingTimeInterval(120))
-            syncState = nil
-            syncRequested = true
-            syncNow()
+            syncStates[peerID]?.state = nil
+            syncRequests.insert(peerID)
+            syncNow(peerID)
         }
     }
 
-    func openSyncFolder() {
-        try? FileManager.default.createDirectory(at: syncFolder.root, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(syncFolder.root)
+    /// Folder komputera albo cały `~/Ferry Sync`.
+    func openSyncFolder(_ peerID: String? = nil) {
+        let url = peerID.map { syncFolder(for: $0).root } ?? syncRoot
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
     }
 
     // MARK: Historia schowka
@@ -1150,7 +1223,7 @@ extension FerryModel: FerryNodeDelegate {
     }
 
     func node(_ node: FerryNode, syncFolderFor peer: PairedPeer) -> SyncFolder? {
-        syncPeerID == peer.id ? syncFolder : nil
+        syncPeerIDs.contains(peer.id) ? syncFolder(for: peer.id) : nil
     }
 
     func node(_ node: FerryNode, remoteAccessFor peer: PairedPeer) -> RemoteAccess? {
@@ -1173,9 +1246,9 @@ extension FerryModel: FerryNodeDelegate {
     }
 
     func node(_ node: FerryNode, syncPokedBy peer: PairedPeer) {
-        guard syncPeerID == peer.id else { return }
-        syncRequested = true
-        syncNow()
+        guard syncPeerIDs.contains(peer.id) else { return }
+        syncRequests.insert(peer.id)
+        syncNow(peer.id)
     }
 
     func node(_ node: FerryNode, transfer update: TransferUpdate) {
