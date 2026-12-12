@@ -33,7 +33,8 @@ extension FerryNode {
         }
         switch type {
         case "sync-list":
-            try await sendList(folder.scan(), on: channel)
+            let entries = folder.scan()
+            try await sendList(entries, skipped: folder.skipped, on: channel)
         case "sync-get":
             guard let path = json["path"] as? String, let url = folder.url(for: path),
                   FileManager.default.fileExists(atPath: url.path) else {
@@ -76,24 +77,31 @@ extension FerryNode {
         return true
     }
 
-    private func sendList(_ entries: [String: SyncEntry], on channel: SecureChannel) async throws {
+    /// `skipped` (od 2.0, PROTOCOL 6.3): pliki i foldery, których nie dało się odczytać — na ostatniej stronie listy.
+    private func sendList(_ entries: [String: SyncEntry], skipped: Set<String> = [], on channel: SecureChannel) async throws {
         let sorted = entries.values.sorted { $0.path < $1.path }
         var index = 0
         repeat {
             let page = sorted[index..<min(index + Self.syncPageSize, sorted.count)]
             index += page.count
-            try await channel.send(["t": "sync-list", "files": page.map(\.json), "more": index < sorted.count])
+            var message: [String: Any] = ["t": "sync-list", "files": page.map(\.json), "more": index < sorted.count]
+            if index >= sorted.count, !skipped.isEmpty { message["skipped"] = Array(skipped.sorted().prefix(Self.syncPageSize)) }
+            try await channel.send(message)
         } while index < sorted.count
     }
 
-    private func receiveList(on channel: SecureChannel) async throws -> [String: SyncEntry] {
+    private func receiveList(on channel: SecureChannel) async throws -> (entries: [String: SyncEntry], skipped: Set<String>) {
         var result: [String: SyncEntry] = [:]
+        var skipped: Set<String> = []
         while true {
             let page = try await channel.expect("sync-list")
             for case let item as [String: Any] in page["files"] as? [Any] ?? [] {
                 if let entry = SyncEntry(json: item) { result[entry.path] = entry }
             }
-            if page["more"] as? Bool != true { return result }
+            for case let path as String in page["skipped"] as? [Any] ?? [] where !path.isEmpty && path.count <= 1024 {
+                skipped.insert(path)
+            }
+            if page["more"] as? Bool != true { return (result, skipped) }
         }
     }
 
@@ -191,11 +199,13 @@ extension FerryNode {
         let scope: [String: Any] = group.map { ["group": $0] } ?? [:]
         channel.channel.setTimeout(60)
         try await channel.send(["t": "sync-list"].merging(scope) { a, _ in a })
-        let remote = try await receiveList(on: channel)
+        let (remote, remoteSkipped) = try await receiveList(on: channel)
         let local = folder.scan()
+        let skipped = folder.skipped.union(remoteSkipped)
         let localHashes = local.mapValues(\.sha256), remoteHashes = remote.mapValues(\.sha256)
         var actions = SyncPlanner.protectVanishedFolder(SyncPlanner.plan(local: localHashes, remote: remoteHashes, base: base),
                                                         local: localHashes, remote: remoteHashes, base: base)
+        actions = SyncPlanner.withoutSkipped(actions, skipped: skipped)
         let localPaths = Set(local.keys)
         let risky = SyncPlanner.risky(actions, local: localPaths)
         if let approval, !risky.isEmpty {
@@ -232,8 +242,10 @@ extension FerryNode {
         }
         // Baza = to, co teraz jest takie samo po obu stronach.
         try await channel.send(["t": "sync-list"].merging(scope) { a, _ in a })
-        let remoteAfter = try await receiveList(on: channel)
-        let newBase = SyncPlanner.base(local: folder.scan().mapValues(\.sha256), remote: remoteAfter.mapValues(\.sha256))
+        let (remoteAfter, remoteSkippedAfter) = try await receiveList(on: channel)
+        let localAfter = folder.scan()
+        let newBase = SyncPlanner.base(local: localAfter.mapValues(\.sha256), remote: remoteAfter.mapValues(\.sha256), previous: base,
+                                       skipped: folder.skipped.union(remoteSkippedAfter))
         try? await channel.send(["t": "bye"])
         return (newBase, report)
     }

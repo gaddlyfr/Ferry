@@ -24,16 +24,23 @@ public sealed class SyncFolder(string root)
     public static double ToMtime(DateTime utc) => (utc - DateTime.UnixEpoch).TotalSeconds;
     public static DateTime FromMtime(double mtime) => DateTime.UnixEpoch.AddSeconds(mtime);
 
+    private HashSet<string> _skipped = [];
+
+    /// <summary>Pominięte w ostatnim skanie, bo nie dało się ich odczytać: pliki i foldery (z „/” na końcu). Synchronizacja nie
+    /// traktuje ich jako usuniętych — wcześniej plik zablokowany przez inny program znikał z listy i mógł zostać usunięty po drugiej stronie.</summary>
+    public IReadOnlySet<string> Skipped { get { lock (_cache) return _skipped; } }
+
     public Dictionary<string, SyncEntry> Scan()
     {
         Directory.CreateDirectory(Root);
         var result = new Dictionary<string, SyncEntry>();
-        foreach (var file in Walk(Root))
+        var skipped = new HashSet<string>();
+        foreach (var file in Walk(Root, dir => skipped.Add(Path.GetRelativePath(Root, dir).Replace('\\', '/') + "/")))
         {
             var path = Path.GetRelativePath(Root, file).Replace('\\', '/');
             if (FileNames.Sanitize(path) != path) continue;
             FileInfo info;
-            try { info = new FileInfo(file); } catch (Exception) { continue; }
+            try { info = new FileInfo(file); } catch (Exception) { skipped.Add(path); continue; }
             var mtime = ToMtime(info.LastWriteTimeUtc);
             string sha;
             lock (_cache)
@@ -41,16 +48,21 @@ public sealed class SyncFolder(string root)
                 if (_cache.TryGetValue(path, out var c) && c.Size == info.Length && c.Mtime == mtime) { sha = c.Sha; goto found; }
             }
             var computed = Hash(file);
-            if (computed == null) continue;
+            if (computed == null)
+            {
+                if (File.Exists(file)) skipped.Add(path); // istnieje, ale nieczytelny (np. zablokowany)
+                continue;
+            }
             sha = computed;
             lock (_cache) _cache[path] = (info.Length, mtime, sha);
             found:
             result[path] = new SyncEntry(path, info.Length, mtime, sha);
         }
+        lock (_cache) _skipped = skipped;
         return result;
     }
 
-    private static IEnumerable<string> Walk(string directory)
+    private static IEnumerable<string> Walk(string directory, Action<string>? unreadable = null)
     {
         IEnumerable<string> files, dirs;
         try
@@ -58,7 +70,11 @@ public sealed class SyncFolder(string root)
             files = Directory.EnumerateFiles(directory).ToList();
             dirs = Directory.EnumerateDirectories(directory).ToList();
         }
-        catch (Exception) { yield break; }
+        catch (Exception)
+        {
+            unreadable?.Invoke(directory);
+            yield break;
+        }
         foreach (var f in files)
         {
             var info = new FileInfo(f);
@@ -69,7 +85,7 @@ public sealed class SyncFolder(string root)
         {
             var info = new DirectoryInfo(d);
             if (IsIgnored(info.Name) || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            foreach (var f in Walk(d)) yield return f;
+            foreach (var f in Walk(d, unreadable)) yield return f;
         }
     }
 

@@ -61,6 +61,26 @@ enum SyncPlanner {
         return actions
     }
 
+    /// Bez zmian dotyczących plików pominiętych przy skanowaniu (nieczytelne pliki, foldery z „/” na końcu) — po obu stronach.
+    static func withoutSkipped(_ actions: [SyncAction], skipped: Set<String>) -> [SyncAction] {
+        guard !skipped.isEmpty else { return actions }
+        let folders = skipped.filter { $0.hasSuffix("/") }
+        return actions.filter { action in
+            !skipped.contains(action.path) && !folders.contains { action.path.hasPrefix($0) }
+        }
+    }
+
+    /// Nowa baza z zachowaniem wpisów plików pominiętych w tej rundzie (wrócą do porównania, gdy będą czytelne).
+    static func base(local: [String: String], remote: [String: String], previous: [String: String], skipped: Set<String>) -> [String: String] {
+        var result = base(local: local, remote: remote)
+        guard !skipped.isEmpty else { return result }
+        let folders = skipped.filter { $0.hasSuffix("/") }
+        for (path, hash) in previous where result[path] == nil && (skipped.contains(path) || folders.contains { path.hasPrefix($0) }) {
+            result[path] = hash
+        }
+        return result
+    }
+
     /// Od tylu plików w bazie pusty folder po jednej stronie traktujemy jako zniknięty folder, nie celowe usunięcie.
     static let vanishedFolderMinimum = 5
 

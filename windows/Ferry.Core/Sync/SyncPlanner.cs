@@ -25,6 +25,27 @@ public sealed record SyncAction(SyncKind Kind, string Path);
 /// <summary>Porównanie trzech stanów: lokalny (L), zdalny (R) i baza po ostatniej synchronizacji (B) — PROTOCOL 6.3.</summary>
 public static class SyncPlanner
 {
+    /// <summary>Bez zmian dotyczących plików pominiętych przy skanowaniu (nieczytelne pliki, foldery z „/” na końcu) — po obu stronach.</summary>
+    public static List<SyncAction> WithoutSkipped(List<SyncAction> actions, IReadOnlySet<string> skipped)
+    {
+        if (skipped.Count == 0) return actions;
+        var folders = skipped.Where(s => s.EndsWith('/')).ToList();
+        return actions.Where(a => !skipped.Contains(a.Path) && !folders.Any(f => a.Path.StartsWith(f, StringComparison.Ordinal))).ToList();
+    }
+
+    /// <summary>Nowa baza z zachowaniem wpisów plików pominiętych w tej rundzie (wrócą do porównania, gdy będą czytelne).</summary>
+    public static Dictionary<string, string> Base(IReadOnlyDictionary<string, string> local, IReadOnlyDictionary<string, string> remote,
+        IReadOnlyDictionary<string, string> previous, IReadOnlySet<string> skipped)
+    {
+        var result = Base(local, remote);
+        if (skipped.Count == 0) return result;
+        var folders = skipped.Where(s => s.EndsWith('/')).ToList();
+        foreach (var (path, hash) in previous)
+            if (!result.ContainsKey(path) && (skipped.Contains(path) || folders.Any(f => path.StartsWith(f, StringComparison.Ordinal))))
+                result[path] = hash;
+        return result;
+    }
+
     /// <summary>Od tylu plików w bazie pusty folder po jednej stronie traktujemy jako zniknięty folder, nie celowe usunięcie.</summary>
     public const int VanishedFolderMinimum = 5;
 

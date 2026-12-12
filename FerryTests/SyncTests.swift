@@ -7,6 +7,30 @@ final class SyncTests: XCTestCase {
         Trash.move = { try? FileManager.default.removeItem(at: $0) } // testy nie zostawiają nic w Koszu
     }
 
+    func testUnreadableFileIsNotTreatedAsDeleted() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ferry-skip-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.appending(path: "zamknięty").path)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: root.appending(path: "b.txt").path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try FileManager.default.createDirectory(at: root.appending(path: "zamknięty"), withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: root.appending(path: "a.txt"))
+        try Data("b".utf8).write(to: root.appending(path: "b.txt"))
+        try Data("c".utf8).write(to: root.appending(path: "zamknięty/c.txt"))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: root.appending(path: "b.txt").path)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: root.appending(path: "zamknięty").path)
+        let folder = SyncFolder(root: root)
+        let local = folder.scan()
+        XCTAssertEqual(Set(local.keys), ["a.txt"])
+        XCTAssertEqual(folder.skipped, ["b.txt", "zamknięty/"])
+        let base = ["a.txt": local["a.txt"]!.sha256, "b.txt": "x", "zamknięty/c.txt": "y"]
+        let actions = SyncPlanner.withoutSkipped(SyncPlanner.plan(local: local.mapValues(\.sha256), remote: base, base: base), skipped: folder.skipped)
+        XCTAssertEqual(actions, [], "nieczytelne pliki nie mogą zostać usunięte po drugiej stronie")
+        let newBase = SyncPlanner.base(local: local.mapValues(\.sha256), remote: base, previous: base, skipped: folder.skipped)
+        XCTAssertEqual(newBase, base)
+    }
+
     func testVanishedFolderRestoresInsteadOfDeleting() {
         let base = Dictionary(uniqueKeysWithValues: (0..<6).map { ("plik\($0).txt", "h\($0)") })
         // Mój folder pusty (zniknął) → pliki wracają do mnie, nic nie znika po drugiej stronie.

@@ -25,7 +25,8 @@ public sealed partial class FerryNode
         switch (type)
         {
             case "sync-list":
-                await SendListAsync(folder.Scan(), channel);
+                var entries = folder.Scan();
+                await SendListAsync(entries, channel, folder.Skipped);
                 break;
             case "sync-get":
             {
@@ -78,7 +79,8 @@ public sealed partial class FerryNode
         return true;
     }
 
-    private static async Task SendListAsync(Dictionary<string, SyncEntry> entries, SecureChannel channel)
+    /// <summary><paramref name="skipped"/> (od 2.0, PROTOCOL 6.3): pliki i foldery, których nie dało się odczytać — na ostatniej stronie listy.</summary>
+    private static async Task SendListAsync(Dictionary<string, SyncEntry> entries, SecureChannel channel, IReadOnlySet<string>? skipped = null)
     {
         var sorted = entries.Values.OrderBy(e => e.Path, StringComparer.Ordinal).ToList();
         int index = 0;
@@ -86,25 +88,32 @@ public sealed partial class FerryNode
         {
             var page = sorted.Skip(index).Take(SyncPageSize).ToList();
             index += page.Count;
-            await channel.SendAsync(new JsonObject
+            var message = new JsonObject
             {
                 ["t"] = "sync-list",
                 ["files"] = new JsonArray(page.Select(e => (JsonNode)e.ToJson()).ToArray()),
                 ["more"] = index < sorted.Count,
-            });
+            };
+            if (index >= sorted.Count && skipped is { Count: > 0 })
+                message["skipped"] = new JsonArray(skipped.Order(StringComparer.Ordinal).Take(SyncPageSize).Select(p => (JsonNode)p).ToArray());
+            await channel.SendAsync(message);
         } while (index < sorted.Count);
     }
 
-    private static async Task<Dictionary<string, SyncEntry>> ReceiveListAsync(SecureChannel channel)
+    private static async Task<(Dictionary<string, SyncEntry> Entries, HashSet<string> Skipped)> ReceiveListAsync(SecureChannel channel)
     {
         var result = new Dictionary<string, SyncEntry>();
+        var skipped = new HashSet<string>();
         while (true)
         {
             var page = await channel.ExpectAsync("sync-list");
             if (page["files"] is JsonArray files)
                 foreach (var item in files)
                     if (item is JsonObject json && SyncEntry.Parse(json) is { } entry) result[entry.Path] = entry;
-            if (!(page["more"] is JsonValue more && more.TryGetValue<bool>(out var m) && m)) return result;
+            if (page["skipped"] is JsonArray list)
+                foreach (var item in list)
+                    if (item is JsonValue v && v.TryGetValue<string>(out var path) && path.Length is > 0 and <= 1024) skipped.Add(path);
+            if (!(page["more"] is JsonValue more && more.TryGetValue<bool>(out var m) && m)) return (result, skipped);
         }
     }
 
@@ -203,11 +212,14 @@ public sealed partial class FerryNode
         JsonObject M(JsonObject m) { if (group != null) m["group"] = group; return m; }
         channel.Frames.SetTimeout(TimeSpan.FromSeconds(60));
         await channel.SendAsync(M(new JsonObject { ["t"] = "sync-list" }));
-        var remote = await ReceiveListAsync(channel);
+        var (remote, remoteSkipped) = await ReceiveListAsync(channel);
         var local = folder.Scan();
+        var skipped = new HashSet<string>(folder.Skipped);
+        skipped.UnionWith(remoteSkipped);
         var localHashes = local.ToDictionary(p => p.Key, p => p.Value.Sha256);
         var remoteHashes = remote.ToDictionary(p => p.Key, p => p.Value.Sha256);
-        var actions = SyncPlanner.ProtectVanishedFolder(SyncPlanner.Plan(localHashes, remoteHashes, @base), localHashes, remoteHashes, @base);
+        var actions = SyncPlanner.WithoutSkipped(
+            SyncPlanner.ProtectVanishedFolder(SyncPlanner.Plan(localHashes, remoteHashes, @base), localHashes, remoteHashes, @base), skipped);
         var localPaths = local.Keys.ToHashSet();
         var risky = SyncPlanner.Risky(actions, localPaths);
         if (approval != null && risky.Count > 0)
@@ -243,8 +255,12 @@ public sealed partial class FerryNode
             }
         }
         await channel.SendAsync(M(new JsonObject { ["t"] = "sync-list" }));
-        var remoteAfter = await ReceiveListAsync(channel);
-        var newBase = SyncPlanner.Base(folder.Scan().ToDictionary(p => p.Key, p => p.Value.Sha256), remoteAfter.ToDictionary(p => p.Key, p => p.Value.Sha256));
+        var (remoteAfter, remoteSkippedAfter) = await ReceiveListAsync(channel);
+        var localAfter = folder.Scan();
+        var skippedAfter = new HashSet<string>(folder.Skipped);
+        skippedAfter.UnionWith(remoteSkippedAfter);
+        var newBase = SyncPlanner.Base(localAfter.ToDictionary(p => p.Key, p => p.Value.Sha256), remoteAfter.ToDictionary(p => p.Key, p => p.Value.Sha256),
+            @base, skippedAfter);
         try { await channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
         return (newBase, new SyncReport(pulled, pushed, deleted, conflicts));
     }

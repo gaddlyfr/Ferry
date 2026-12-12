@@ -12,6 +12,18 @@ public sealed class SyncTests : IDisposable
     private SyncFolder _folderA = null!, _folderB = null!;
 
     [Fact]
+    public void SkippedPathsAreNotTouchedAndStayInBase()
+    {
+        var @base = new Dictionary<string, string> { ["a.txt"] = "1", ["b.txt"] = "2", ["dir/c.txt"] = "3" };
+        var local = new Dictionary<string, string> { ["a.txt"] = "1" };
+        var skipped = new HashSet<string> { "b.txt", "dir/" };
+        Assert.Empty(SyncPlanner.WithoutSkipped(SyncPlanner.Plan(local, @base, @base), skipped));
+        Assert.Equal(@base, SyncPlanner.Base(local, @base, @base, skipped));
+        Assert.Equal([new SyncAction(SyncKind.DeleteRemote, "b.txt"), new SyncAction(SyncKind.DeleteRemote, "dir/c.txt")],
+            SyncPlanner.WithoutSkipped(SyncPlanner.Plan(local, @base, @base), new HashSet<string>()));
+    }
+
+    [Fact]
     public void VanishedFolderRestoresInsteadOfDeleting()
     {
         var @base = Enumerable.Range(0, 6).ToDictionary(i => $"plik{i}.txt", i => $"h{i}");

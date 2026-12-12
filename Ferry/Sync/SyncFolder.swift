@@ -15,6 +15,11 @@ final class SyncFolder: @unchecked Sendable {
     /// ścieżka → (rozmiar, czas, sha256): plik niezmieniony nie jest liczony ponownie.
     private var cache: [String: (size: Int64, mtime: Double, sha: String)] = [:]
     private let fileManager = FileManager.default
+    private var skippedPaths: Set<String> = []
+
+    /// Pominięte w ostatnim skanie, bo nie dało się ich odczytać: pliki i foldery (z „/” na końcu). Synchronizacja nie traktuje
+    /// ich jako usuniętych — wcześniej plik chwilowo zablokowany znikał z listy i mógł zostać usunięty po drugiej stronie.
+    var skipped: Set<String> { lock.withLock { skippedPaths } }
 
     init(root: URL) {
         self.root = root
@@ -36,15 +41,30 @@ final class SyncFolder: @unchecked Sendable {
         try? fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         var result: [String: SyncEntry] = [:]
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
-        guard let enumerator = fileManager.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [:] }
         let rootPath = root.standardizedFileURL.path
+        var skipped: Set<String> = []
+        func relative(_ url: URL) -> String {
+            String(url.standardizedFileURL.path.dropFirst(rootPath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        }
+        defer { lock.withLock { skippedPaths = skipped } }
+        guard let enumerator = fileManager.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles], errorHandler: { url, _ in
+            // Folder (albo plik), którego nie da się odczytać — nie „usunięty”.
+            let path = relative(url)
+            if !path.isEmpty { skipped.insert(path + "/") }
+            return true
+        }) else { return [:] }
         for case let url as URL in enumerator {
             if Self.isIgnored(url.lastPathComponent) {
                 enumerator.skipDescendants()
                 continue
             }
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true, values.isSymbolicLink != true else { continue }
-            let path = String(url.standardizedFileURL.path.dropFirst(rootPath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
+                let path = relative(url)
+                if !path.isEmpty { skipped.insert(path) }
+                continue
+            }
+            guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            let path = relative(url)
             guard FileNames.sanitize(path) == path else { continue } // nazwy, których druga strona nie zapisze
             let size = Int64(values.fileSize ?? 0)
             let mtime = (values.contentModificationDate ?? .distantPast).timeIntervalSince1970
@@ -55,7 +75,10 @@ final class SyncFolder: @unchecked Sendable {
             if let cached, cached.size == size, cached.mtime == mtime {
                 sha = cached.sha
             } else {
-                guard let computed = Self.hash(url) else { continue }
+                guard let computed = Self.hash(url) else {
+                    if fileManager.fileExists(atPath: url.path) { skipped.insert(path) } // istnieje, ale nieczytelny
+                    continue
+                }
                 sha = computed
                 lock.lock()
                 cache[path] = (size, mtime, sha)
@@ -102,7 +125,12 @@ final class SyncFolder: @unchecked Sendable {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()
-        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        // Błąd odczytu w połowie = brak sumy (wcześniej powstawała suma z części pliku — fałszywa „zmiana”).
+        do {
+            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        } catch {
+            return nil
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
