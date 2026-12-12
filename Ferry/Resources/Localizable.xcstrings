@@ -558,6 +558,16 @@
         }
       }
     },
+    "Akceptuj / Odrzuć — do 2 min; z Ferry na Windows 1.4 — 25 s": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept / Decline — up to 2 min; with Ferry for Windows 1.4 — 25 s"
+          }
+        }
+      }
+    },
     "Aktualizacje": {
       "localizations": {
         "en": {
@@ -584,6 +594,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "App"
+          }
+        }
+      }
+    },
+    "Bateria, procesor, pamięć, dysk": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery, processor, memory, disk"
           }
         }
       }
@@ -1317,6 +1337,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clipboard history is empty."
+          }
+        }
+      }
+    },
+    "Ich skrót ⌃⌥V / Ctrl+Alt+V": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their shortcut ⌃⌥V / Ctrl+Alt+V"
           }
         }
       }
@@ -2467,7 +2497,18 @@
         }
       }
     },
+    "Pokazuj stan tego Maca sparowanym komputerom": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show this Mac's status to paired computers"
+          }
+        }
+      }
+    },
     "Pokazuj stan tego Maca sparowanym komputerom (bateria, procesor, pamięć, dysk)": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2637,7 +2678,18 @@
         }
       }
     },
+    "Pozwól sparowanym komputerom pobrać schowek tego Maca": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let paired computers fetch this Mac's clipboard"
+          }
+        }
+      }
+    },
     "Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2857,6 +2909,16 @@
         }
       }
     },
+    "Pytaj przed przyjęciem plików": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before accepting files"
+          }
+        }
+      }
+    },
     "Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — %lld s na decyzję)": {
       "extractionState": "stale",
       "localizations": {
@@ -2869,6 +2931,7 @@
       }
     },
     "Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — do 2 min; z Ferry na Windows 1.4 — 25 s)": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3337,6 +3400,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Guest mode: anyone on this network can send you files"
+          }
+        }
+      }
+    },
+    "Tu pojawi się tekst skopiowany na tym i na sparowanych komputerach.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text copied on this and paired computers will appear here."
           }
         }
       }
