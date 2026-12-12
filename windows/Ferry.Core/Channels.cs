@@ -16,6 +16,7 @@ public sealed class FrameChannel : IDisposable
     private readonly NetworkStream _stream;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private CancellationTokenSource _deadline = new();
+    private readonly object _deadlineLock = new();
 
     public FrameChannel(TcpClient client)
     {
@@ -55,9 +56,17 @@ public sealed class FrameChannel : IDisposable
     /// <summary>Po upływie czasu oczekujące operacje kończą się błędem, a połączenie jest zamykane.</summary>
     public void SetTimeout(TimeSpan timeout)
     {
-        var old = _deadline;
-        _deadline = new CancellationTokenSource(timeout);
-        _deadline.Token.Register(Dispose);
+        // Pod zamkiem: dwa wątki naraz (np. podgląd: wysyłanie klatek i odbiór) mogły „zgubić” jeden licznik —
+        // nieskasowany, po swoim czasie zamykał zdrowe połączenie.
+        var fresh = new CancellationTokenSource();
+        CancellationTokenSource old;
+        lock (_deadlineLock)
+        {
+            old = _deadline;
+            _deadline = fresh;
+        }
+        fresh.Token.Register(Dispose);
+        fresh.CancelAfter(timeout);
         old.Dispose();
     }
 
@@ -109,7 +118,7 @@ public sealed class FrameChannel : IDisposable
 /// <summary>Odebrana ramka szyfrowana: wiadomość JSON albo kawałek pliku.</summary>
 public sealed record Incoming(JsonObject? Message, byte[]? Chunk)
 {
-    public string? Type => Message?["t"]?.GetValue<string>();
+    public string? Type => Message?["t"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 }
 
 /// <summary>Kanał po uzgodnieniu: AES-256-GCM, osobny klucz i licznik w każdym kierunku (PROTOCOL 3.3).</summary>
@@ -183,7 +192,10 @@ public sealed class SecureChannel(FrameChannel channel, byte[] sendKey, byte[] r
     }
 
     public static FerryException RemoteError(JsonObject message) =>
-        new(FerryError.Remote, message["code"]?.GetValue<string>() ?? "?", message["message"]?.GetValue<string>());
+        new(FerryError.Remote, Text(message, "code") ?? "?", Text(message, "message") is { } text && text.Length > 500 ? text[..500] : Text(message, "message"));
+
+    /// <summary>Pole tekstowe albo null (także gdy druga strona przysłała liczbę — bez wyjątku spoza FerryException).</summary>
+    private static string? Text(JsonObject message, string key) => message[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     public static JsonObject ParseJson(ReadOnlySpan<byte> data)
     {

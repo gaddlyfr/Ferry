@@ -97,7 +97,7 @@ final class SecureChannel: @unchecked Sendable {
     private func check(_ incoming: Incoming, _ type: String) throws -> [String: Any] {
         guard case let .message(json) = incoming else { throw FerryError.protocolViolation("oczekiwano \(type)") }
         if json["t"] as? String == "error" {
-            throw FerryError.remote(code: json["code"] as? String ?? "?", message: json["message"] as? String)
+            throw FerryError.remote(code: json["code"] as? String ?? "?", message: (json["message"] as? String).map { String($0.prefix(500)) })
         }
         guard json["t"] as? String == type else { throw FerryError.protocolViolation("oczekiwano \(type)") }
         return json
