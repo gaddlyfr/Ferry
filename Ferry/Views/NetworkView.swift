@@ -177,7 +177,7 @@ struct NetworkView: View {
                     Toggle("Grupy", isOn: $showGroups)
                     Toggle("Obrót", isOn: $spinning)
                 }
-                .toggleStyle(.switch)
+                .toggleStyle(.trailingSwitch)
                 .controlSize(.small)
 
                 Divider()

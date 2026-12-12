@@ -102,10 +102,7 @@ struct DeviceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Theme.Spacing.m) {
-                Image(systemName: device.symbol)
-                    .font(.title3)
-                    .foregroundStyle(device.online ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.Colors.textSecondary))
-                    .frame(width: 28)
+                IconTile(symbol: device.symbol, active: device.online)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.name).font(.callout.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                     HStack(spacing: 4) {
