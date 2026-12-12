@@ -7,7 +7,7 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var model = model
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 PageHeader(symbol: "gearshape", title: "Ustawienia")
                 section("Ten komputer") {
                     HStack {
@@ -26,12 +26,18 @@ struct SettingsView: View {
                 }
                 section("Odbieranie") {
                     Toggle("Wspólny schowek (wysyłaj i odbieraj tekst)", isOn: $model.clipboardSync)
-                    Toggle("Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)", isOn: $model.allowClipboardPull)
+                    Toggle(isOn: $model.allowClipboardPull) {
+                        ToggleLabel(title: "Pozwól sparowanym komputerom pobrać schowek tego Maca", detail: "Ich skrót ⌃⌥V / Ctrl+Alt+V")
+                    }
                     Toggle("Odbieraj pliki", isOn: $model.receiveFiles)
-                    Toggle("Pytaj przed przyjęciem plików (Akceptuj / Odrzuć — do 2 min; z Ferry na Windows 1.4 — 25 s)", isOn: $model.confirmIncomingFiles)
+                    Toggle(isOn: $model.confirmIncomingFiles) {
+                        ToggleLabel(title: "Pytaj przed przyjęciem plików", detail: "Akceptuj / Odrzuć — do 2 min; z Ferry na Windows 1.4 — 25 s")
+                    }
                         .disabled(!model.receiveFiles)
                     Toggle("Pokaż w Finderze po odebraniu", isOn: $model.revealReceived)
-                    Toggle("Pokazuj stan tego Maca sparowanym komputerom (bateria, procesor, pamięć, dysk)", isOn: $model.shareStatus)
+                    Toggle(isOn: $model.shareStatus) {
+                        ToggleLabel(title: "Pokazuj stan tego Maca sparowanym komputerom", detail: "Bateria, procesor, pamięć, dysk")
+                    }
                     HStack {
                         Text("Pliki trafiają do: \(model.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
                             .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
@@ -106,6 +112,7 @@ struct SettingsView: View {
                                                                       set: { model.setAutoConnect($0, for: device) }))
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
+                                .fixedSize()
                             if device.disconnected {
                                 Button("Połącz") { model.connect(device) }
                             } else {
@@ -153,8 +160,10 @@ struct SettingsView: View {
 
     private func section(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text(title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) { content() }.card()
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary).padding(.leading, Theme.Spacing.xs)
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) { content() }
+                .toggleStyle(.trailingSwitch)
+                .card()
         }
     }
 }
