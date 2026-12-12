@@ -130,10 +130,13 @@ struct DeviceRow: View {
                     if model.busyDevices.contains(device.id) { ProgressView().controlSize(.small) }
                     Button { chooseFiles() } label: { Image(systemName: "paperclip") }
                         .help(Text("Wyślij pliki…"))
+                    // Poza siecią: pliki idą do kolejki (spinacz działa), schowek i ekran nie mają sensu — wyszarzone.
                     Button { model.sendClipboard(to: device) } label: { Image(systemName: "doc.on.clipboard") }
                         .help(Text("Wyślij schowek"))
+                        .disabled(!device.online)
                     Button { model.openScreen(of: device, control: true) } label: { Image(systemName: "display") }
                         .help(Text("Pokaż ekran i steruj"))
+                        .disabled(!device.online)
                     Menu {
                         Button("Pokaż ekran (tylko podgląd)", systemImage: "eye") { model.openScreen(of: device, control: false) }
                         Button("Pokaż ekran i steruj", systemImage: "cursorarrow.click") { model.openScreen(of: device, control: true) }
