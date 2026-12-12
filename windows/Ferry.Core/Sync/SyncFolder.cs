@@ -94,7 +94,8 @@ public sealed class SyncFolder(string root)
     {
         if (!Directory.Exists(Root)) return "";
         var parts = Walk(Root).Select(f => { var i = new FileInfo(f); return $"{f}|{i.Length}|{i.LastWriteTimeUtc.Ticks}"; }).Order(StringComparer.Ordinal);
-        return string.Join('\n', parts);
+        // Skrót zamiast całej listy (przy tysiącach plików lista w pamięci co 5 s).
+        return FerryCrypto.Hex(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', parts))));
     }
 
     public static string? Hash(string file)

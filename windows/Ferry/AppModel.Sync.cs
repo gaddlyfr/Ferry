@@ -156,10 +156,25 @@ public sealed partial class AppModel
         GroupSyncTick();
     }
 
+    /// <summary>Foldery, których skrót liczy się w tle (przeglądanie dużego folderu co 5 s w wątku okna przycinało okno).</summary>
+    private readonly HashSet<string> _syncSigning = [];
+
     private void SyncTick(string peerId)
     {
-        if (_syncRunning.Contains(peerId) || Devices.FirstOrDefault(d => d.Id == peerId) is not { Online: true } device) return;
-        var signature = SyncFolderOf(peerId).Signature();
+        if (_syncRunning.Contains(peerId) || _syncSigning.Contains(peerId) || Devices.FirstOrDefault(d => d.Id == peerId) is not { Online: true }) return;
+        var folder = SyncFolderOf(peerId);
+        _syncSigning.Add(peerId);
+        _ = Task.Run(folder.Signature).ContinueWith(t => _ui.BeginInvoke(() =>
+        {
+            _syncSigning.Remove(peerId);
+            if (t.IsCompletedSuccessfully && !_syncRunning.Contains(peerId) && Settings.SyncPeerIds.Contains(peerId)
+                && Devices.FirstOrDefault(d => d.Id == peerId) is { Online: true } device)
+                ApplySyncSignature(peerId, device, t.Result);
+        }));
+    }
+
+    private void ApplySyncSignature(string peerId, DeviceVM device, string signature)
+    {
         _syncSignatures.TryGetValue(peerId, out var previous);
         var changed = previous != null && signature != previous;
         _syncSignatures[peerId] = signature;
@@ -223,12 +238,13 @@ public sealed partial class AppModel
             catch (FerryException e) when (e.Code == "disabled") { text = "Na drugim komputerze włącz synchronizację z tym komputerem."; }
             catch (FerryException e) when (e.Code == "unsupported") { text = "Drugi komputer ma starszą wersję Ferry — zaktualizuj go."; }
             catch (Exception e) { text = Describe(e, peerId); }
+            var signatureAfter = folder.Signature(); // tu jesteśmy w tle — nie w wątku okna
             await _ui.InvokeAsync(() =>
             {
                 _syncRunning.Remove(peerId);
                 state.Syncing = false;
                 state.Text = text;
-                _syncSignatures[peerId] = folder.Signature();
+                _syncSignatures[peerId] = signatureAfter;
                 if (paused) NotePausedByPeer(peerId);
                 if (needs != null) AskSyncApproval(peerId, peerId, device.Name, needs, $"{device.Name} chce zmienić pliki w Ferry Sync");
                 RaiseSync();

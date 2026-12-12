@@ -281,12 +281,25 @@ public sealed partial class AppModel
         Devices.Where(d => d.Paired && d.Online && (Store.Get(d.Id)?.GroupIds.Contains(groupId) ?? false)).ToList();
 
     /// <summary>Co 5 s: zmiana w folderze grupy → prowadzący rundy z członkami, nieprowadzący daje znać; prowadzący i tak co 30 s.</summary>
+    private readonly HashSet<string> _groupSyncSigning = [];
+
     private void GroupSyncTick()
     {
         foreach (var groupId in Settings.SyncGroupIds.ToList())
         {
-            if (GroupSyncFolder(groupId) is not { } folder) continue;
-            var signature = folder.Signature();
+            if (_groupSyncSigning.Contains(groupId) || GroupSyncFolder(groupId) is not { } folder) continue;
+            _groupSyncSigning.Add(groupId);
+            _ = Task.Run(folder.Signature).ContinueWith(t => _ui.BeginInvoke(() =>
+            {
+                _groupSyncSigning.Remove(groupId);
+                if (t.IsCompletedSuccessfully && Settings.SyncGroupIds.Contains(groupId)) ApplyGroupSyncSignature(groupId, t.Result);
+            }));
+        }
+    }
+
+    private void ApplyGroupSyncSignature(string groupId, string signature)
+    {
+        {
             _groupSyncSignatures.TryGetValue(groupId, out var previous);
             var changed = previous != null && signature != previous;
             _groupSyncSignatures[groupId] = signature;
