@@ -31,10 +31,10 @@ enum FileNames {
         return limited(text)
     }
 
-    /// Najwyżej 200 znaków (PROTOCOL 4.1) i 250 bajtów UTF-8 (system plików Maca: 255 bajtów na nazwę), z zachowanym
+    /// Najwyżej 200 znaków (PROTOCOL 4.1) i 255 bajtów UTF-8 (limit systemu plików Maca — nazwa, która może istnieć na dysku, zostaje bez zmian, więc Ferry Sync nic nie „gubi”), z zachowanym
     /// rozszerzeniem. Wcześniej ucinane w znakach od końca — znikało rozszerzenie, a długa polska nazwa (2 bajty na znak)
     /// kończyła się błędem zapisu. Krótsze nazwy bez zmian.
-    static func limited(_ name: String, maxCharacters: Int = 200, maxBytes: Int = 250) -> String {
+    static func limited(_ name: String, maxCharacters: Int = 200, maxBytes: Int = 255) -> String {
         guard name.count > maxCharacters || name.utf8.count > maxBytes else { return name }
         var (stem, ext) = split(name)
         if ext.count > 20 { (stem, ext) = (name, "") }

@@ -53,7 +53,7 @@ final class ProtocolTests: XCTestCase {
     func testLongPolishNameFitsMacFilesystem() {
         let name = String(repeating: "żółć", count: 50) + ".txt" // 200 znaków + rozszerzenie, ~400 bajtów UTF-8
         let clean = FileNames.sanitize(name)
-        XCTAssertLessThanOrEqual(clean.utf8.count, 250)
+        XCTAssertLessThanOrEqual(clean.utf8.count, 255)
         XCTAssertTrue(clean.hasSuffix(".txt"))
         XCTAssertEqual(FileNames.sanitize("krótka nazwa.pdf"), "krótka nazwa.pdf")
     }

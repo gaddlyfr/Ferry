@@ -127,7 +127,7 @@ public class ProtocolTests
         var name = string.Concat(Enumerable.Repeat("żółć😀", 50)) + ".txt";
         var clean = FileNames.Sanitize(name);
         Assert.EndsWith(".txt", clean);
-        Assert.True(clean.Length <= 250);
+        Assert.True(clean.Length <= 255);
         Assert.Equal("krótka nazwa.pdf", FileNames.Sanitize("krótka nazwa.pdf"));
     }
 }

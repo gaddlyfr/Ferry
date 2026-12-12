@@ -42,9 +42,9 @@ public static class FileNames
         return Limited(text);
     }
 
-    /// <summary>Najwyżej 200 znaków (PROTOCOL 4.1) i 250 jednostek UTF-16 (NTFS: 255 na nazwę), z zachowanym rozszerzeniem.
+    /// <summary>Najwyżej 200 znaków (PROTOCOL 4.1) i 255 jednostek UTF-16 (limit NTFS — nazwa, która może istnieć na dysku, zostaje bez zmian, więc Ferry Sync nic nie „gubi”), z zachowanym rozszerzeniem.
     /// Wcześniej ucinane od końca — znikało rozszerzenie, a 200 „znaków” z emoji mogło przekroczyć limit NTFS.</summary>
-    public static string Limited(string name, int maxCharacters = 200, int maxUnits = 250)
+    public static string Limited(string name, int maxCharacters = 200, int maxUnits = 255)
     {
         var info = new StringInfo(name);
         if (info.LengthInTextElements <= maxCharacters && name.Length <= maxUnits) return name;
