@@ -109,6 +109,8 @@ final class SyncFolder: @unchecked Sendable {
     }
 
     /// Szybki „odcisk” stanu (bez sum): zmienia się, gdy coś dodano, usunięto albo zmieniono.
+    /// Skrót stanu folderu (ścieżki, rozmiary, czasy) — tylko do porównania „coś się zmieniło”. Liczony poza wątkiem głównym
+    /// (duży folder co 5 s przycinał okno); trzymany jako SHA-256 zamiast całej listy.
     func signature() -> String {
         var parts: [String] = []
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
@@ -118,7 +120,14 @@ final class SyncFolder: @unchecked Sendable {
                 parts.append("\(url.path)|\(values.fileSize ?? 0)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)")
             }
         }
-        return parts.sorted().joined(separator: "\n")
+        var hasher = SHA256()
+        for part in parts.sorted() { hasher.update(data: Data(part.utf8)); hasher.update(data: Data([0x0A])) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// `signature()` w tle (enumeracja dysku nie blokuje okna).
+    func backgroundSignature() async -> String {
+        await Task.detached(priority: .utility) { self.signature() }.value
     }
 
     static func hash(_ url: URL) -> String? {

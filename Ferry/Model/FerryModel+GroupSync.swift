@@ -55,22 +55,31 @@ extension FerryModel {
 
     /// Co 5 s: zmiana w folderze grupy → prowadzący rundy z członkami, nieprowadzący daje znać; prowadzący i tak co 30 s.
     func groupSyncTick() {
-        for groupID in syncGroupIDs {
+        for groupID in syncGroupIDs where !groupSyncSigning.contains(groupID) {
             guard let folder = groupSyncFolder(groupID) else { continue }
-            let signature = folder.signature()
-            let previous = groupSyncSignatures[groupID]
-            let changed = previous != nil && signature != previous
-            groupSyncSignatures[groupID] = signature
-            for device in groupSyncPeers(groupID) {
-                let key = Self.groupSyncKey(groupID, device.id)
-                if isSyncLeader(with: device.id) {
-                    if previous == nil || changed || groupSyncRequests.contains(key)
-                        || Date().timeIntervalSince(groupSyncLast[key] ?? .distantPast) > 30 {
-                        groupSyncRound(groupID, with: device)
-                    }
-                } else if changed, let (peer, host, port) = address(of: device) {
-                    Task { try? await node.pokeSync(peer, host: host, port: port, group: groupID) }
+            groupSyncSigning.insert(groupID)
+            Task {
+                let signature = await folder.backgroundSignature()
+                groupSyncSigning.remove(groupID)
+                guard syncGroupIDs.contains(groupID) else { return }
+                applyGroupSyncSignature(signature, groupID: groupID)
+            }
+        }
+    }
+
+    private func applyGroupSyncSignature(_ signature: String, groupID: String) {
+        let previous = groupSyncSignatures[groupID]
+        let changed = previous != nil && signature != previous
+        groupSyncSignatures[groupID] = signature
+        for device in groupSyncPeers(groupID) {
+            let key = Self.groupSyncKey(groupID, device.id)
+            if isSyncLeader(with: device.id) {
+                if previous == nil || changed || groupSyncRequests.contains(key)
+                    || Date().timeIntervalSince(groupSyncLast[key] ?? .distantPast) > 30 {
+                    groupSyncRound(groupID, with: device)
                 }
+            } else if changed, let (peer, host, port) = address(of: device) {
+                Task { try? await node.pokeSync(peer, host: host, port: port, group: groupID) }
             }
         }
     }

@@ -176,6 +176,7 @@ final class FerryModel {
     @ObservationIgnored var groupSyncLast: [String: Date] = [:]
     @ObservationIgnored var groupSyncRequests: Set<String> = []
     @ObservationIgnored var groupSyncSignatures: [String: String] = [:]
+    @ObservationIgnored var groupSyncSigning: Set<String> = []
     @ObservationIgnored var groupSyncDecisions: [String: (accept: Bool, until: Date)] = [:]
     /// Grupy, którym ten Mac nadaje ekran (do zamknięcia Ferry) — ich członkowie mogą go oglądać (PROTOCOL 9.8).
     var streamingGroupIDs: Set<String> = []
@@ -305,6 +306,8 @@ final class FerryModel {
     @ObservationIgnored private var syncFolderNames: [String: String] = [:]
     @ObservationIgnored private var syncFolders: [String: SyncFolder] = [:]
     @ObservationIgnored private var syncSignatures: [String: String] = [:]
+    /// Foldery, których skrót właśnie liczy się w tle (bez nakładania się kolejnych tyknięć).
+    @ObservationIgnored private var syncSigning: Set<String> = []
     @ObservationIgnored private var lastSyncRounds: [String: Date] = [:]
     @ObservationIgnored private var syncRequests: Set<String> = []
     private var syncTimer: Timer?
@@ -1171,8 +1174,20 @@ final class FerryModel {
     }
 
     private func syncTick(_ peerID: String) {
-        guard !syncState(for: peerID).syncing, let device = devices.first(where: { $0.id == peerID }), device.online else { return }
-        let signature = syncFolder(for: peerID).signature()
+        guard !syncState(for: peerID).syncing, !syncSigning.contains(peerID),
+              let device = devices.first(where: { $0.id == peerID }), device.online else { return }
+        syncSigning.insert(peerID)
+        let folder = syncFolder(for: peerID)
+        Task {
+            let signature = await folder.backgroundSignature()
+            syncSigning.remove(peerID)
+            guard syncPeerIDs.contains(peerID), !syncState(for: peerID).syncing,
+                  let device = devices.first(where: { $0.id == peerID }), device.online else { return }
+            applySyncSignature(signature, peerID: peerID, device: device)
+        }
+    }
+
+    private func applySyncSignature(_ signature: String, peerID: String, device: DeviceItem) {
         let previous = syncSignatures[peerID]
         let changed = previous != nil && signature != previous
         syncSignatures[peerID] = signature
@@ -1217,7 +1232,7 @@ final class FerryModel {
                 saveBase(result.base, for: peerID)
                 syncStates[peerID]?.last = result.report
                 syncStates[peerID]?.state = nil
-                syncSignatures[peerID] = folder.signature()
+                syncSignatures[peerID] = await folder.backgroundSignature()
             } catch let needs as FerryNode.SyncNeedsApproval {
                 askSyncApproval(peerID: peerID, name: device.name, actions: needs.actions)
             } catch FerryError.remote(code: "paused", _) {
