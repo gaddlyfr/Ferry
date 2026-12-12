@@ -676,6 +676,20 @@ public sealed class SharedMouseController : IDisposable
             ShowHider(_anchor);
             Win32.SetCursorPos(_anchor.X, _anchor.Y);
             _parked = true;
+            // Wolne łączenie (słabe Wi-Fi, kilka adresów do sprawdzenia): mysz nie może być „zamrożona” — po chwili kursor
+            // wraca na krawędź, a przejście i tak nastąpi po połączeniu.
+            _ = Task.Delay(1500).ContinueWith(_ =>
+            {
+                lock (_moveLock)
+                {
+                    if (!_parked || _active) return;
+                    _parked = false;
+                    _pendingDx = 0;
+                    _pendingDy = 0;
+                }
+                HideHider();
+                Win32.SetCursorPos(_edgePoint.X, _edgePoint.Y);
+            });
         }
         _ = Task.Run(async () =>
         {
@@ -773,7 +787,12 @@ public sealed class SharedMouseController : IDisposable
         _session = session;
         _queue = Channel.CreateUnbounded<InputEvent>(new UnboundedChannelOptions { SingleReader = true });
         var queue = _queue;
-        if (!_parked) Win32.SetCursorPos(_anchor.X, _anchor.Y);
+        if (!_parked)
+        {
+            // Bez wcześniejszego parkowania (przeciąganie albo wolne łączenie): ukrycie teraz, przy przejęciu.
+            if (!_localHeld) ShowHider(_anchor);
+            Win32.SetCursorPos(_anchor.X, _anchor.Y);
+        }
         lock (_moveLock)
         {
             // Ruch z czasu łączenia idzie pierwszy, potem już na bieżąco.

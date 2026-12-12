@@ -93,7 +93,8 @@ final class SharedMouseController {
         if event.getIntegerValueField(.eventSourceUserData) == Self.marker { return Unmanaged.passUnretained(event) }
         guard activePeer != nil else {
             if type == .leftMouseDown { dragChangeCount = NSPasteboard(name: .drag).changeCount }
-            if connecting, type == .mouseMoved || type == .leftMouseDragged {
+            // Ruch zbierany tylko, gdy kursor jest już schowany (po powrocie kursora do pracy ruch należy do tego Maca).
+            if connecting, hidden, type == .mouseMoved || type == .leftMouseDragged {
                 pendingMove.dx += event.getDoubleValueField(.mouseEventDeltaX)
                 pendingMove.dy += event.getDoubleValueField(.mouseEventDeltaY)
             }
@@ -126,7 +127,17 @@ final class SharedMouseController {
         pendingMove = (0, 0)
         layout = target.layout
         // Bez przeciągania kursor znika od razu (jak na Windows), a nie dopiero po połączeniu — przejście bez zatrzymania przy krawędzi.
-        if !dragging { hide(at: point) }
+        if !dragging {
+            hide(at: point)
+            // Wolne łączenie (słabe Wi-Fi, kilka adresów do sprawdzenia): mysz nie może być „zamrożona” — po chwili kursor
+            // wraca do pracy, a przejście i tak nastąpi po połączeniu.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard let self, self.connecting, self.hidden else { return }
+                self.pendingMove = (0, 0)
+                self.unhide()
+            }
+        }
         Task {
             defer { connecting = false }
             do {
