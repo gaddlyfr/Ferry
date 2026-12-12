@@ -69,9 +69,9 @@
                                         <TextBlock Text="&#xE895;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource AccentLight}"
                                                    VerticalAlignment="Center" Margin="0,0,6,0" Visibility="{Binding Busy, Converter={StaticResource Show}}"/>
                                         <Button Style="{StaticResource IconButton}" Content="&#xE898;" ToolTip="Wyślij pliki…" Click="OnSendFiles"/>
-                                        <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Wyślij schowek" Click="OnSendClipboard"
+                                        <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Wyślij schowek" Click="OnSendClipboard" IsEnabled="{Binding Online}"
                                                 Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"/>
-                                        <Button Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="Pokaż ekran i steruj" Click="OnScreen"
+                                        <Button Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="Pokaż ekran i steruj" Click="OnScreen" IsEnabled="{Binding Online}"
                                                 Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"/>
                                         <Button Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="Więcej" Click="OnMore"/>
                                     </StackPanel>
