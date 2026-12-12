@@ -181,7 +181,8 @@ final class PhoneServer: @unchecked Sendable {
         defer { try? handle.close() }
         let length = (try? handle.seekToEnd()) ?? 0
         try handle.seek(toOffset: 0)
-        let ascii = String(file.name.unicodeScalars.map { $0.isASCII && $0 != "\"" && $0 != "\\" ? Character($0) : "_" })
+        // Tylko drukowalne ASCII w nagłówku (znak nowej linii w nazwie pliku rozbiłby odpowiedź HTTP).
+        let ascii = String(file.name.unicodeScalars.map { $0.isASCII && $0.value >= 0x20 && $0.value != 0x7F && $0 != "\"" && $0 != "\\" ? Character($0) : "_" })
         let encoded = file.name.addingPercentEncoding(withAllowedCharacters: .urlUnreservedAllowed) ?? ascii
         let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(length)\r\n"
             + "Content-Disposition: attachment; filename=\"\(ascii)\"; filename*=UTF-8''\(encoded)\r\n"

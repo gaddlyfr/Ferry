@@ -187,7 +187,8 @@ public sealed class PhoneServer : IDisposable
             return;
         }
         await using var input = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16, true);
-        var ascii = new string(file.Name.Select(c => c < 128 && c != '"' && c != '\\' ? c : '_').ToArray());
+        // Tylko drukowalne ASCII w nagłówku (znak nowej linii w nazwie pliku rozbiłby odpowiedź HTTP).
+        var ascii = new string(file.Name.Select(c => c is >= ' ' and < (char)127 && c != '"' && c != '\\' ? c : '_').ToArray());
         var head = $"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {input.Length}\r\n" +
                    $"Content-Disposition: attachment; filename=\"{ascii}\"; filename*=UTF-8''{Uri.EscapeDataString(file.Name)}\r\n" +
                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n";
