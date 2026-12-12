@@ -347,19 +347,28 @@ final class FerryNode: @unchecked Sendable {
     }
 
     private func handleIncoming(_ channel: FrameChannel) async {
+        // Rezerwacje z uzgadniania zwalniane zawsze — także gdy uzgadnianie przerwie się po rezerwacji
+        // (zła wiadomość, zerwana sieć). Inaczej parowanie / dołączanie do grup zostawało „zajęte” do restartu.
+        var reservedPairing = false
+        var reservedGroup = false
+        defer {
+            if reservedPairing { endPairing() }
+            if reservedGroup { releaseGroupJoin() }
+        }
         do {
             try await channel.start()
             channel.setTimeout(10)
-            var reservedPairing = false
             let session = try await Handshake.server(channel, identity: identity, keyFor: { store.key(for: $0) }, canPair: {
                 reservedPairing = beginPairing()
                 return reservedPairing
-            }, canGuest: { guestAllowed?() ?? false }, canJoinGroup: { reserveGroupJoin($0) })
+            }, canGuest: { guestAllowed?() ?? false }, canJoinGroup: { id in
+                let refusal = reserveGroupJoin(id)
+                reservedGroup = refusal == nil
+                return refusal
+            })
             if session.mode == .group {
-                defer { releaseGroupJoin() }
                 _ = try await runGroupJoin(session, groupID: session.peer.group ?? "", pin: nil, host: channel.remoteHost, port: nil)
             } else if session.mode == .pair {
-                defer { endPairing() }
                 _ = try await runPairing(session, host: channel.remoteHost, port: nil, incoming: true)
             } else if session.mode == .guest {
                 // Gość: tylko pliki, pod nazwą „… (gość)”, bez zapisywania urządzenia.

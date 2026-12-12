@@ -158,6 +158,22 @@ final class LoopbackTests: XCTestCase {
         XCTAssertEqual(delegateA.codes, delegateB.codes, "Ten sam kod na obu ekranach")
     }
 
+    /// Uzgadnianie przerwane po zarezerwowaniu parowania (zły klucz) nie blokuje kolejnych parowań.
+    func testBrokenPairingHelloDoesNotBlockPairing() async throws {
+        var badKey = Data(count: 65)
+        badKey[0] = 4 // poprawna długość, ale to nie jest punkt na krzywej
+        let hello: [String: Any] = ["t": "hello", "v": 1, "id": "zzzz", "name": "Zły", "platform": "mac", "mode": "pair",
+                                    "key": badKey.base64EncodedString(), "nonce": Data(count: 32).base64EncodedString()]
+        for _ in 0..<3 {
+            let channel = try await FrameChannel.connect(host: "127.0.0.1", port: b.port)
+            try await channel.send(JSONSerialization.data(withJSONObject: hello))
+            _ = try? await channel.receive()
+            channel.close()
+        }
+        let peer = try await pairAB()
+        XCTAssertEqual(peer.id, "bbbb")
+    }
+
     @MainActor
     func testDeclinedPairingStoresNothing() async throws {
         delegateB.acceptPairing = false
