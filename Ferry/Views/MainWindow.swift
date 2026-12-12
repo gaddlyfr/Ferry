@@ -282,7 +282,9 @@ private struct TransfersPage: View {
                     .padding(.top, 34)
             }
             HistoryView()
+                .frame(maxWidth: 720 + 2 * Theme.Spacing.xl, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -294,7 +296,7 @@ private struct ClipboardPage: View {
         Page {
             PageHeader(symbol: "doc.on.clipboard", title: "Schowek",
                        subtitle: Text("Skopiowany tekst trafia na drugi komputer; ⌃⌥V wkleja jego schowek tutaj."))
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 Toggle(isOn: $model.clipboardSync) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Wspólny schowek")
@@ -304,12 +306,15 @@ private struct ClipboardPage: View {
                         }
                     }
                 }
-                Toggle("Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)", isOn: $model.allowClipboardPull)
+                Toggle(isOn: $model.allowClipboardPull) {
+                    ToggleLabel(title: "Pozwól sparowanym komputerom pobrać schowek tego Maca", detail: "Ich skrót ⌃⌥V / Ctrl+Alt+V")
+                }
             }
             .toggleStyle(.trailingSwitch)
             .card()
             if model.clipHistory.isEmpty {
-                Text("Historia schowka jest pusta.").font(.callout).foregroundStyle(Theme.Colors.textSecondary)
+                EmptyStateCard(symbol: "doc.on.clipboard", title: "Historia schowka jest pusta.",
+                               subtitle: "Tu pojawi się tekst skopiowany na tym i na sparowanych komputerach.")
             } else {
                 ClipHistoryList().card()
             }
