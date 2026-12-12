@@ -410,6 +410,7 @@ final class FerryModel {
         let syncTimer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.syncTick() }
         }
+        syncTimer.tolerance = 1 // łączone wybudzenia — mniej zużycia baterii w tle
         RunLoop.main.add(syncTimer, forMode: .common)
         self.syncTimer = syncTimer
         injector.viewBounds = { [capturer] in capturer.currentBounds }
@@ -421,6 +422,7 @@ final class FerryModel {
         let tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.prune() }
         }
+        tick.tolerance = 1
         RunLoop.main.add(tick, forMode: .common)
         self.tick = tick
         updates.startAutomaticChecks()

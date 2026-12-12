@@ -27,6 +27,7 @@ final class ClipboardWatcher {
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        timer.tolerance = 0.1 // system może łączyć wybudzenia (mniej zużycia baterii w tle)
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
