@@ -10,11 +10,7 @@ struct HistoryView: View {
         let entries = model.history.all
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             HStack(spacing: Theme.Spacing.m) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.title2)
-                    .foregroundStyle(Theme.accentGradient)
-                    .frame(width: 44, height: 44)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.Colors.accent.opacity(0.14)))
+                IconTile(symbol: "clock.arrow.circlepath", size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Historia przesyłania").font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
                     Text(summary(entries)).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
@@ -25,19 +21,20 @@ struct HistoryView: View {
                 }
             }
             if entries.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "tray").font(.title).foregroundStyle(Theme.accentGradient)
-                    Text("Jeszcze nic nie przesłano").font(.callout.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                    Text("Tu pojawią się wysłane i odebrane pliki.").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .card()
+                EmptyStateCard(symbol: "tray", title: "Jeszcze nic nie przesłano", subtitle: "Tu pojawią się wysłane i odebrane pliki.")
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVStack(spacing: Theme.Spacing.s) {
-                        ForEach(entries) { entry in row(entry) }
+                    LazyVStack(spacing: 0) {
+                        ForEach(entries) { entry in
+                            row(entry)
+                            if entry.id != entries.last?.id {
+                                Divider().overlay(Theme.Colors.border).padding(.leading, 34 + 2 * Theme.Spacing.m)
+                            }
+                        }
                     }
+                    .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.Colors.surface))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.Colors.border))
                 }
             }
             if let message {
@@ -61,15 +58,11 @@ struct HistoryView: View {
 
     private func row(_ entry: HistoryEntry) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
-            Image(systemName: entry.incoming ? "arrow.down" : "arrow.up")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(Theme.Colors.accentLight)
-                .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 9).fill(Theme.Colors.accent.opacity(0.14)))
+            IconTile(symbol: entry.ok ? (entry.incoming ? "arrow.down" : "arrow.up") : "exclamationmark", active: entry.ok)
             VStack(alignment: .leading, spacing: 2) {
                 let files = String(localized: "\(entry.files) plików")
                 Text(entry.incoming ? String(localized: "Od: \(entry.peerName) · \(files)") : String(localized: "Do: \(entry.peerName) · \(files)"))
-                    .font(.callout.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary).lineLimit(1)
+                    .font(.callout.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary).lineLimit(1)
                 Text(entry.names).font(.caption).foregroundStyle(Theme.Colors.textPrimary).lineLimit(1).truncationMode(.middle)
                 Text(entry.detail).font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
                 if let error = entry.error {
@@ -87,7 +80,6 @@ struct HistoryView: View {
         .buttonStyle(.borderless)
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Colors.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Colors.border))
+        .contentShape(Rectangle())
     }
 }
