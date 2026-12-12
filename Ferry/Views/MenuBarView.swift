@@ -69,7 +69,7 @@ struct MenuBarView: View {
                     }
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.trailingSwitch)
             if !model.guestActive {
                 Button("Przyjmij od gościa (10 min)", systemImage: "person.badge.plus") { model.setGuestMode(true) }
                     .buttonStyle(.borderless)

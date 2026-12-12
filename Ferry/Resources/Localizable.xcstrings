@@ -1231,11 +1231,22 @@
       }
     },
     "Grupy działają między Macami z Ferry 1.8 lub nowszym. Ferry na Windows jeszcze ich nie obsługuje — z PC paruj się kodem.": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Groups work between Macs with Ferry 1.8 or later. Ferry for Windows doesn’t support them yet — pair with a PC using the code."
+          }
+        }
+      }
+    },
+    "Grupy działają na Macu i Windows z Ferry 1.8.3 lub nowszym.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups work on Mac and Windows with Ferry 1.8.3 or later."
           }
         }
       }

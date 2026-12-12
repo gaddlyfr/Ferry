@@ -17,7 +17,7 @@ struct GroupsPage: View {
                     ForEach(nearby) { NearbyGroupRow(group: $0) }
                 }
                 NewGroupCard()
-                Text("Grupy działają między Macami z Ferry 1.8 lub nowszym. Ferry na Windows jeszcze ich nie obsługuje — z PC paruj się kodem.")
+                Text("Grupy działają na Macu i Windows z Ferry 1.8.3 lub nowszym.")
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -110,7 +110,7 @@ private struct GroupCard: View {
                     globalAccessWarning
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.trailingSwitch)
             HStack(spacing: Theme.Spacing.s) {
                 Text("PIN:").font(.callout).foregroundStyle(Theme.Colors.textSecondary)
                 Text(verbatim: showPIN ? group.pin : String(repeating: "•", count: group.pin.count))
@@ -182,16 +182,17 @@ private struct GroupSyncRow: View {
         let on = model.isGroupSyncing(group.id)
         let state = model.groupSyncState(group.id)
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            HStack(spacing: Theme.Spacing.m) {
+                Text("Wspólny folder grupy")
+                Spacer(minLength: Theme.Spacing.m)
+                if on {
+                    if state.syncing { ProgressView().controlSize(.small) }
+                    Button("Otwórz folder", systemImage: "folder") { model.openGroupSyncFolder(group) }.controlSize(.small)
+                }
                 Toggle(isOn: Binding(get: { on }, set: { model.setGroupSync($0, for: group) })) {
                     Text("Wspólny folder grupy")
                 }
-                .toggleStyle(.switch)
-                Spacer()
-                if on {
-                    if state.syncing { ProgressView().controlSize(.small) }
-                    Button("Otwórz folder", systemImage: "folder") { model.openGroupSyncFolder(group) }
-                }
+                .toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
             if on {
                 Group {

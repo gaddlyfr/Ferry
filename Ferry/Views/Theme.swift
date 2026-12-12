@@ -61,6 +61,26 @@ extension View {
     func card() -> some View { modifier(CardModifier()) }
 }
 
+/// Przełącznik jak w Ustawieniach systemowych: opis po lewej, przełącznik równo przy prawej krawędzi (systemowy `.switch`
+/// stawiał go tuż za tekstem — w każdym wierszu w innym miejscu).
+struct TrailingSwitchToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: Theme.Spacing.m) {
+            configuration.label
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+        }
+    }
+}
+
+extension ToggleStyle where Self == TrailingSwitchToggleStyle {
+    static var trailingSwitch: TrailingSwitchToggleStyle { TrailingSwitchToggleStyle() }
+}
+
 /// Przycisk-odnośnik w kolorze Ferry (systemowy `.link` jest zawsze niebieski i odstawał od fioletu reszty okna).
 struct AccentLinkButtonStyle: ButtonStyle {
     @State private var hovering = false

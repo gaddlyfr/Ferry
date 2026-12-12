@@ -306,7 +306,7 @@ private struct ClipboardPage: View {
                 }
                 Toggle("Pozwól sparowanym komputerom pobrać schowek tego Maca (ich ⌃⌥V / Ctrl+Alt+V)", isOn: $model.allowClipboardPull)
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.trailingSwitch)
             .card()
             if model.clipHistory.isEmpty {
                 Text("Historia schowka jest pusta.").font(.callout).foregroundStyle(Theme.Colors.textSecondary)
