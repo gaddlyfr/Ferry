@@ -97,3 +97,50 @@ struct AccentLinkButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == AccentLinkButtonStyle {
     static var accentLink: AccentLinkButtonStyle { AccentLinkButtonStyle() }
 }
+
+/// Ikona w zaokrąglonym kafelku — ta sama w wierszach urządzeń, historii i pustych stanach.
+struct IconTile: View {
+    let symbol: String
+    var size: CGFloat = 34
+    var active = true
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(size > 40 ? .title2 : .callout.weight(.semibold))
+            .foregroundStyle(active ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.Colors.textSecondary))
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+                .fill(active ? Theme.Colors.accent.opacity(0.14) : Theme.Colors.elevated))
+    }
+}
+
+/// Pusty stan strony: ikona, tytuł i jedno zdanie wyjaśnienia, wyśrodkowane w karcie.
+struct EmptyStateCard: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.s) {
+            IconTile(symbol: symbol, size: 44)
+            Text(title).font(.callout.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+            Text(subtitle).font(.caption).foregroundStyle(Theme.Colors.textSecondary).multilineTextAlignment(.center)
+        }
+        .padding(.vertical, Theme.Spacing.l)
+        .frame(maxWidth: .infinity)
+        .card()
+    }
+}
+
+/// Opis przełącznika: tytuł i drobny dopisek pod spodem (zamiast długich nawiasów w jednej linii).
+struct ToggleLabel: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+            Text(detail).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+        }
+    }
+}
