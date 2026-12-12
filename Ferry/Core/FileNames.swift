@@ -28,8 +28,26 @@ enum FileNames {
         guard !text.isEmpty else { return nil }
         let stem = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? text
         if reserved.contains(stem.lowercased()) { text = "_" + text }
-        if text.count > 200 { text = String(text.prefix(200)) }
-        return text
+        return limited(text)
+    }
+
+    /// Najwyżej 200 znaków (PROTOCOL 4.1) i 250 bajtów UTF-8 (system plików Maca: 255 bajtów na nazwę), z zachowanym
+    /// rozszerzeniem. Wcześniej ucinane w znakach od końca — znikało rozszerzenie, a długa polska nazwa (2 bajty na znak)
+    /// kończyła się błędem zapisu. Krótsze nazwy bez zmian.
+    static func limited(_ name: String, maxCharacters: Int = 200, maxBytes: Int = 250) -> String {
+        guard name.count > maxCharacters || name.utf8.count > maxBytes else { return name }
+        var (stem, ext) = split(name)
+        if ext.count > 20 { (stem, ext) = (name, "") }
+        var result = ""
+        var bytes = ext.utf8.count
+        for character in stem {
+            let size = String(character).utf8.count
+            if result.count + 1 + ext.count > maxCharacters || bytes + size > maxBytes { break }
+            result.append(character)
+            bytes += size
+        }
+        while let last = result.last, last == "." || last == " " { result.removeLast() }
+        return (result.isEmpty ? fallback : result) + ext
     }
 
     /// Pierwsza wolna nazwa w katalogu: „a.txt”, „a (1).txt”, „a (2).txt”…

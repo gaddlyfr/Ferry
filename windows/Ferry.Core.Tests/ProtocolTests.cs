@@ -120,4 +120,14 @@ public class ProtocolTests
         Assert.Null(Beacon.Parse("{\"ferry\":2,\"id\":\"x\",\"port\":1}"u8.ToArray(), "x"));
         Assert.Null(Beacon.Parse("śmieci"u8.ToArray(), "x"));
     }
+
+    [Fact]
+    public void LongNameKeepsExtensionAndFitsNtfs()
+    {
+        var name = string.Concat(Enumerable.Repeat("żółć😀", 50)) + ".txt";
+        var clean = FileNames.Sanitize(name);
+        Assert.EndsWith(".txt", clean);
+        Assert.True(clean.Length <= 250);
+        Assert.Equal("krótka nazwa.pdf", FileNames.Sanitize("krótka nazwa.pdf"));
+    }
 }

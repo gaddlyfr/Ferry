@@ -39,9 +39,30 @@ public static class FileNames
         if (text.Length == 0) return null;
         var stem = text.Split('.', 2)[0];
         if (Reserved.Contains(stem)) text = "_" + text;
-        var info = new StringInfo(text);
-        if (info.LengthInTextElements > 200) text = info.SubstringByTextElements(0, 200);
-        return text;
+        return Limited(text);
+    }
+
+    /// <summary>Najwyżej 200 znaków (PROTOCOL 4.1) i 250 jednostek UTF-16 (NTFS: 255 na nazwę), z zachowanym rozszerzeniem.
+    /// Wcześniej ucinane od końca — znikało rozszerzenie, a 200 „znaków” z emoji mogło przekroczyć limit NTFS.</summary>
+    public static string Limited(string name, int maxCharacters = 200, int maxUnits = 250)
+    {
+        var info = new StringInfo(name);
+        if (info.LengthInTextElements <= maxCharacters && name.Length <= maxUnits) return name;
+        var (stem, ext) = Split(name);
+        if (new StringInfo(ext).LengthInTextElements > 20) (stem, ext) = (name, "");
+        int extCount = new StringInfo(ext).LengthInTextElements;
+        var elements = new StringInfo(stem);
+        var kept = new StringBuilder();
+        int count = 0;
+        for (int i = 0; i < elements.LengthInTextElements; i++)
+        {
+            var element = elements.SubstringByTextElements(i, 1);
+            if (count + 1 + extCount > maxCharacters || kept.Length + element.Length + ext.Length > maxUnits) break;
+            kept.Append(element);
+            count++;
+        }
+        var trimmed = kept.ToString().TrimEnd('.', ' ');
+        return (trimmed.Length == 0 ? Fallback : trimmed) + ext;
     }
 
     /// <summary>Pierwsza wolna nazwa w katalogu: „a.txt”, „a (1).txt”, „a (2).txt”…</summary>
