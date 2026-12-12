@@ -149,6 +149,34 @@ public sealed class LoopbackTests : IDisposable
         Assert.Null(store.Get("cccc")!.ManualHost);
     }
 
+    /// <summary>Uzgadnianie przerwane po zarezerwowaniu parowania (zły klucz) nie blokuje kolejnych parowań.</summary>
+    [Fact]
+    public async Task BrokenPairingHelloDoesNotBlockPairing()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            await client.ConnectAsync("127.0.0.1", _b.Port);
+            var stream = client.GetStream();
+            var badKey = new byte[65];
+            badKey[0] = 4; // poprawna długość, ale to nie jest punkt na krzywej
+            var hello = new System.Text.Json.Nodes.JsonObject
+            {
+                ["t"] = "hello", ["v"] = 1, ["id"] = "zzzz", ["name"] = "Zły", ["platform"] = "windows", ["mode"] = "pair",
+                ["key"] = Convert.ToBase64String(badKey), ["nonce"] = Convert.ToBase64String(new byte[32]),
+            };
+            var body = System.Text.Encoding.UTF8.GetBytes(hello.ToJsonString());
+            var frame = new byte[4 + body.Length];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(frame, (uint)body.Length);
+            body.CopyTo(frame, 4);
+            await stream.WriteAsync(frame);
+            var buffer = new byte[256];
+            try { while (await stream.ReadAsync(buffer) > 0) { } } catch (IOException) { }
+        }
+        var peer = await PairAB();
+        Assert.Equal("bbbb", peer.Id);
+    }
+
     [Fact]
     public async Task DeclinedPairingStoresNothing()
     {

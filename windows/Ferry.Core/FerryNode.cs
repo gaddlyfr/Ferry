@@ -217,22 +217,29 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
 
     private async Task HandleIncomingAsync(FrameChannel channel)
     {
+        // Rezerwacje z uzgadniania zwalniane zawsze — także gdy uzgadnianie przerwie się po rezerwacji
+        // (zła wiadomość, zerwana sieć). Inaczej parowanie / dołączanie do grup zostawało „zajęte” do restartu.
+        bool reservedPairing = false, reservedGroup = false;
         using (channel)
         {
             try
             {
                 channel.SetTimeout(TimeSpan.FromSeconds(10));
-                var session = await Handshake.ServerAsync(channel, Identity, Store.KeyFor, BeginPairing, () => GuestAllowed?.Invoke() == true,
-                    ReserveGroupJoin);
+                var session = await Handshake.ServerAsync(channel, Identity, Store.KeyFor,
+                    () => reservedPairing = BeginPairing(), () => GuestAllowed?.Invoke() == true,
+                    id =>
+                    {
+                        var refusal = ReserveGroupJoin(id);
+                        reservedGroup = refusal == null;
+                        return refusal;
+                    });
                 if (session.Mode == PairMode.Group)
                 {
-                    try { await RunGroupJoinAsync(session, session.Peer.Group ?? "", null, channel.RemoteHost, null); }
-                    finally { ReleaseGroupJoin(); }
+                    await RunGroupJoinAsync(session, session.Peer.Group ?? "", null, channel.RemoteHost, null);
                 }
                 else if (session.Mode == PairMode.Pair)
                 {
-                    try { await RunPairingAsync(session, channel.RemoteHost, null, incoming: true); }
-                    finally { EndPairing(); }
+                    await RunPairingAsync(session, channel.RemoteHost, null, incoming: true);
                 }
                 else if (session.Mode == PairMode.Guest)
                 {
@@ -258,6 +265,11 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
             catch (Exception)
             {
                 // Pojedyncze nieudane połączenie nie wymaga komunikatu.
+            }
+            finally
+            {
+                if (reservedPairing) EndPairing();
+                if (reservedGroup) ReleaseGroupJoin();
             }
         }
     }
