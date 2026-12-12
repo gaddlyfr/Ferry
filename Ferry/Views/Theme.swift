@@ -60,3 +60,20 @@ struct CardModifier: ViewModifier {
 extension View {
     func card() -> some View { modifier(CardModifier()) }
 }
+
+/// Przycisk-odnośnik w kolorze Ferry (systemowy `.link` jest zawsze niebieski i odstawał od fioletu reszty okna).
+struct AccentLinkButtonStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(configuration.isPressed ? Theme.Colors.accentDeep : hovering ? Theme.Colors.accentLight : Theme.Colors.accent)
+            .underline(hovering)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+
+extension ButtonStyle where Self == AccentLinkButtonStyle {
+    static var accentLink: AccentLinkButtonStyle { AccentLinkButtonStyle() }
+}

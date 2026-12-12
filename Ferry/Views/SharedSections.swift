@@ -34,7 +34,7 @@ struct GuestBanner: View {
                     .foregroundStyle(Theme.Colors.accentLight)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Button("Wyłącz") { model.setGuestMode(false) }.buttonStyle(.link).font(.caption)
+                Button("Wyłącz") { model.setGuestMode(false) }.buttonStyle(.accentLink).font(.caption)
             }
             ProgressView(value: model.guestRemaining, total: FerryModel.guestDuration).controlSize(.small).tint(Theme.Colors.accent)
             Text("Jeszcze \(Int((model.guestRemaining / 60).rounded(.up))) min")
@@ -97,32 +97,40 @@ struct SyncSettings: View {
         if paired.isEmpty {
             Text("Najpierw sparuj komputer.").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
         }
+        // Wiersze: opis po lewej, przyciski i przełącznik równo przy prawej krawędzi (wcześniej przełącznik stał tuż za nazwą,
+        // w innym miejscu w każdym wierszu).
         ForEach(paired) { device in
-            HStack {
-                Toggle(isOn: Binding(get: { model.isSyncing(with: device.id) }, set: { model.setSync($0, with: device) })) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(verbatim: device.name)
-                        if model.isSyncing(with: device.id) {
-                            Text(verbatim: "~/Ferry Sync/\(model.syncFolderName(for: device.id))")
-                                .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
-                        }
+            let syncing = model.isSyncing(with: device.id)
+            HStack(spacing: Theme.Spacing.m) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: device.name)
+                    if syncing {
+                        Text(verbatim: "~/Ferry Sync/\(model.syncFolderName(for: device.id))")
+                            .font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
                     }
                 }
-                .toggleStyle(.switch)
-                Spacer()
-                if model.isSyncing(with: device.id) {
-                    Button("Otwórz") { model.openSyncFolder(device.id) }
+                Spacer(minLength: Theme.Spacing.m)
+                if syncing {
+                    Button("Otwórz") { model.openSyncFolder(device.id) }.controlSize(.small)
                 }
+                Toggle(isOn: Binding(get: { syncing }, set: { model.setSync($0, with: device) })) { Text(verbatim: device.name) }
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
         }
-        HStack {
+        Divider().overlay(Theme.Colors.border)
+        HStack(spacing: Theme.Spacing.m) {
             Text("Folder główny: \(model.syncRoot.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
                 .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-            Spacer()
-            Button("Otwórz") { model.openSyncFolder() }
+            Spacer(minLength: Theme.Spacing.m)
+            Button("Otwórz") { model.openSyncFolder() }.controlSize(.small)
         }
-        Toggle("Pytaj, zanim drugi komputer zmieni albo usunie moje pliki (Akceptuj / Odrzuć)", isOn: $model.confirmSyncChanges)
-            .toggleStyle(.switch)
+        HStack(spacing: Theme.Spacing.m) {
+            Text("Pytaj, zanim drugi komputer zmieni albo usunie moje pliki (Akceptuj / Odrzuć)")
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Theme.Spacing.m)
+            Toggle("Pytaj, zanim drugi komputer zmieni albo usunie moje pliki (Akceptuj / Odrzuć)", isOn: $model.confirmSyncChanges)
+                .toggleStyle(.switch).controlSize(.small).labelsHidden()
+        }
         Text("Każdy komputer ma własny folder w Ferry Sync, a jego zawartość jest taka sama na obu komputerach. Usunięte pliki trafiają do Kosza, a przy zmianie po obu stronach naraz zostają obie wersje. Odrzucona zmiana nie ginie — Twoja wersja zostaje. Na drugim komputerze wybierz ten komputer.")
             .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
@@ -165,7 +173,7 @@ struct DeviceList: View {
                 }
             } else {
                 Button("Połącz po adresie IP…") { showManual = true }
-                    .buttonStyle(.link)
+                    .buttonStyle(.accentLink)
                     .font(.caption)
             }
         }
@@ -190,7 +198,7 @@ struct TransferList: View {
                 Spacer()
                 if model.transfers.contains(where: { $0.state != .running }) {
                     Button("Wyczyść") { model.clearFinishedTransfers() }
-                        .buttonStyle(.link)
+                        .buttonStyle(.accentLink)
                         .font(.caption)
                 }
             }
@@ -214,12 +222,12 @@ struct ClipHistoryList: View {
                 Spacer()
                 if compact {
                     Button(showAll ? "Mniej" : "Więcej") { showAll.toggle() }
-                        .buttonStyle(.link)
+                        .buttonStyle(.accentLink)
                         .font(.caption)
                         .opacity(model.clipHistory.count > 4 ? 1 : 0)
                 }
                 Button("Wyczyść") { model.clearHistory() }
-                    .buttonStyle(.link)
+                    .buttonStyle(.accentLink)
                     .font(.caption)
             }
             if compact {

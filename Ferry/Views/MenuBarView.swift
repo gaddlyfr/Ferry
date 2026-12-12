@@ -190,7 +190,7 @@ struct DeviceRow: View {
                     Image(systemName: "tray.full").font(.caption2)
                     Text(queued).font(.caption).lineLimit(2)
                     Spacer(minLength: 4)
-                    Button("Anuluj") { model.cancelQueue(device) }.buttonStyle(.link).font(.caption)
+                    Button("Anuluj") { model.cancelQueue(device) }.buttonStyle(.accentLink).font(.caption)
                 }
                 .foregroundStyle(Theme.Colors.accentLight)
             }

@@ -21,7 +21,7 @@ struct HistoryView: View {
                 }
                 Spacer()
                 if !entries.isEmpty {
-                    Button("Wyczyść") { model.clearHistoryLog() }.buttonStyle(.link).font(.caption)
+                    Button("Wyczyść") { model.clearHistoryLog() }.buttonStyle(.accentLink).font(.caption)
                 }
             }
             if entries.isEmpty {

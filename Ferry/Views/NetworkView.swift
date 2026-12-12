@@ -405,7 +405,7 @@ private struct NodeDetail: View {
                     .help(Text("Własny kolor"))
             }
             if customColor != nil {
-                Button("Przywróć domyślny") { setColor(nil) }.buttonStyle(.link).font(.caption)
+                Button("Przywróć domyślny") { setColor(nil) }.buttonStyle(.accentLink).font(.caption)
             }
         }
     }

@@ -117,7 +117,7 @@ private struct GroupCard: View {
                     .font(.callout.monospacedDigit().weight(.semibold))
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .textSelection(.enabled)
-                Button(showPIN ? "Ukryj" : "Pokaż") { showPIN.toggle() }.buttonStyle(.link).font(.caption)
+                Button(showPIN ? "Ukryj" : "Pokaż") { showPIN.toggle() }.buttonStyle(.accentLink).font(.caption)
             }
             HStack(spacing: Theme.Spacing.m) {
                 Button("Wyślij pliki do grupy…", systemImage: "paperplane") { pickAndSend() }
