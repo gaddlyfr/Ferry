@@ -7,6 +7,26 @@ final class SyncTests: XCTestCase {
         Trash.move = { try? FileManager.default.removeItem(at: $0) } // testy nie zostawiają nic w Koszu
     }
 
+    func testVanishedFolderRestoresInsteadOfDeleting() {
+        let base = Dictionary(uniqueKeysWithValues: (0..<6).map { ("plik\($0).txt", "h\($0)") })
+        // Mój folder pusty (zniknął) → pliki wracają do mnie, nic nie znika po drugiej stronie.
+        let mine = SyncPlanner.protectVanishedFolder(SyncPlanner.plan(local: [:], remote: base, base: base), local: [:], remote: base, base: base)
+        XCTAssertEqual(mine.count, 6)
+        XCTAssertTrue(mine.allSatisfy { if case .pull = $0 { true } else { false } })
+        // Folder po drugiej stronie pusty → moje pliki idą tam, u mnie nic nie znika.
+        let theirs = SyncPlanner.protectVanishedFolder(SyncPlanner.plan(local: base, remote: [:], base: base), local: base, remote: [:], base: base)
+        XCTAssertTrue(theirs.allSatisfy { if case .push = $0 { true } else { false } })
+        // Usunięcie części plików (folder nie jest pusty) — zwykłe usuwanie.
+        var some = base
+        some.removeValue(forKey: "plik0.txt")
+        let partial = SyncPlanner.protectVanishedFolder(SyncPlanner.plan(local: some, remote: base, base: base), local: some, remote: base, base: base)
+        XCTAssertEqual(partial, [.deleteRemote("plik0.txt")])
+        // Mało plików w bazie — usunięcie wszystkiego jest możliwe celowo.
+        let small = ["a.txt": "1"]
+        XCTAssertEqual(SyncPlanner.protectVanishedFolder(SyncPlanner.plan(local: [:], remote: small, base: small), local: [:], remote: small, base: small),
+                       [.deleteRemote("a.txt")])
+    }
+
     func testPlannerCases() {
         let base = ["same": "1", "delL": "1", "delR": "1", "chgL": "1", "chgR": "1", "both": "1"]
         let local = ["same": "1", "newL": "x", "delR": "1", "chgL": "2", "chgR": "1", "both": "2", "dupe": "9"]

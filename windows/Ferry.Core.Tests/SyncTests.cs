@@ -12,6 +12,24 @@ public sealed class SyncTests : IDisposable
     private SyncFolder _folderA = null!, _folderB = null!;
 
     [Fact]
+    public void VanishedFolderRestoresInsteadOfDeleting()
+    {
+        var @base = Enumerable.Range(0, 6).ToDictionary(i => $"plik{i}.txt", i => $"h{i}");
+        var empty = new Dictionary<string, string>();
+        var mine = SyncPlanner.ProtectVanishedFolder(SyncPlanner.Plan(empty, @base, @base), empty, @base, @base);
+        Assert.Equal(6, mine.Count);
+        Assert.All(mine, a => Assert.Equal(SyncKind.Pull, a.Kind));
+        var theirs = SyncPlanner.ProtectVanishedFolder(SyncPlanner.Plan(@base, empty, @base), @base, empty, @base);
+        Assert.All(theirs, a => Assert.Equal(SyncKind.Push, a.Kind));
+        var some = new Dictionary<string, string>(@base);
+        some.Remove("plik0.txt");
+        var partial = SyncPlanner.ProtectVanishedFolder(SyncPlanner.Plan(some, @base, @base), some, @base, @base);
+        Assert.Equal([new SyncAction(SyncKind.DeleteRemote, "plik0.txt")], partial);
+        var small = new Dictionary<string, string> { ["a.txt"] = "1" };
+        Assert.Equal([new SyncAction(SyncKind.DeleteRemote, "a.txt")], SyncPlanner.ProtectVanishedFolder(SyncPlanner.Plan(empty, small, small), empty, small, small));
+    }
+
+    [Fact]
     public void PlannerCases()
     {
         var @base = new Dictionary<string, string> { ["same"] = "1", ["delL"] = "1", ["delR"] = "1", ["chgL"] = "1", ["chgR"] = "1", ["both"] = "1" };

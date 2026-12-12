@@ -140,6 +140,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
   - tylko L: L = B → usunięto zdalnie → usuń lokalnie; inaczej → wyślij
   - tylko R: R = B → usunięto lokalnie → usuń zdalnie; inaczej → pobierz
   - L ≠ R: L = B → pobierz; R = B → wyślij; inaczej **konflikt** → lokalny plik zostaje jako `nazwa (konflikt <nazwa urządzenia>).ext` i jest wysyłany, zdalny jest pobierany.
+- Zabezpieczenie (od 2.0): gdy po jednej stronie folder jest pusty, a baza ma ≥ 5 plików, prowadzący nie usuwa plików po drugiej stronie, tylko je przywraca do pustego folderu (zniknięty / przeniesiony folder, odłączony dysk — nie celowe usunięcie).
 
 ### 6.4 Podgląd ekranu i sterowanie (`screen`)
 

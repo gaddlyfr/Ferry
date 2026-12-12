@@ -205,7 +205,9 @@ public sealed partial class FerryNode
         await channel.SendAsync(M(new JsonObject { ["t"] = "sync-list" }));
         var remote = await ReceiveListAsync(channel);
         var local = folder.Scan();
-        var actions = SyncPlanner.Plan(local.ToDictionary(p => p.Key, p => p.Value.Sha256), remote.ToDictionary(p => p.Key, p => p.Value.Sha256), @base);
+        var localHashes = local.ToDictionary(p => p.Key, p => p.Value.Sha256);
+        var remoteHashes = remote.ToDictionary(p => p.Key, p => p.Value.Sha256);
+        var actions = SyncPlanner.ProtectVanishedFolder(SyncPlanner.Plan(localHashes, remoteHashes, @base), localHashes, remoteHashes, @base);
         var localPaths = local.Keys.ToHashSet();
         var risky = SyncPlanner.Risky(actions, localPaths);
         if (approval != null && risky.Count > 0)

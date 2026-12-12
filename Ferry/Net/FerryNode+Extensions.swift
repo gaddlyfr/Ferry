@@ -193,7 +193,9 @@ extension FerryNode {
         try await channel.send(["t": "sync-list"].merging(scope) { a, _ in a })
         let remote = try await receiveList(on: channel)
         let local = folder.scan()
-        var actions = SyncPlanner.plan(local: local.mapValues(\.sha256), remote: remote.mapValues(\.sha256), base: base)
+        let localHashes = local.mapValues(\.sha256), remoteHashes = remote.mapValues(\.sha256)
+        var actions = SyncPlanner.protectVanishedFolder(SyncPlanner.plan(local: localHashes, remote: remoteHashes, base: base),
+                                                        local: localHashes, remote: remoteHashes, base: base)
         let localPaths = Set(local.keys)
         let risky = SyncPlanner.risky(actions, local: localPaths)
         if let approval, !risky.isEmpty {

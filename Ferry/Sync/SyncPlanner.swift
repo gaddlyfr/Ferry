@@ -61,6 +61,26 @@ enum SyncPlanner {
         return actions
     }
 
+    /// Od tylu plików w bazie pusty folder po jednej stronie traktujemy jako zniknięty folder, nie celowe usunięcie.
+    static let vanishedFolderMinimum = 5
+
+    /// Zabezpieczenie przed utratą danych: folder po jednej stronie jest pusty, choć po ostatniej synchronizacji było w nim
+    /// wiele plików (przeniesiony, usunięty, odłączony dysk, nieudany odczyt) — wtedy nie usuwamy wszystkiego po drugiej
+    /// stronie, tylko przywracamy pliki do pustego folderu.
+    static func protectVanishedFolder(_ actions: [SyncAction], local: [String: String], remote: [String: String],
+                                      base: [String: String]) -> [SyncAction] {
+        guard base.count >= vanishedFolderMinimum else { return actions }
+        let localGone = local.isEmpty, remoteGone = remote.isEmpty
+        guard localGone || remoteGone else { return actions }
+        return actions.map {
+            switch $0 {
+            case let .deleteRemote(path) where localGone: .pull(path)
+            case let .deleteLocal(path) where remoteGone: .push(path)
+            default: $0
+            }
+        }
+    }
+
     /// Zmiany, które nadpisują albo usuwają plik po tej stronie („Pytaj przed zmianą plików w Ferry Sync”).
     static func risky(_ actions: [SyncAction], local: Set<String>) -> [SyncAction] {
         actions.filter {

@@ -25,6 +25,24 @@ public sealed record SyncAction(SyncKind Kind, string Path);
 /// <summary>Porównanie trzech stanów: lokalny (L), zdalny (R) i baza po ostatniej synchronizacji (B) — PROTOCOL 6.3.</summary>
 public static class SyncPlanner
 {
+    /// <summary>Od tylu plików w bazie pusty folder po jednej stronie traktujemy jako zniknięty folder, nie celowe usunięcie.</summary>
+    public const int VanishedFolderMinimum = 5;
+
+    /// <summary>Zabezpieczenie przed utratą danych: folder po jednej stronie jest pusty, choć po ostatniej synchronizacji było
+    /// w nim wiele plików (przeniesiony, usunięty, odłączony dysk, nieudany odczyt) — wtedy nie usuwamy wszystkiego po drugiej
+    /// stronie, tylko przywracamy pliki do pustego folderu.</summary>
+    public static List<SyncAction> ProtectVanishedFolder(List<SyncAction> actions, IReadOnlyDictionary<string, string> local,
+        IReadOnlyDictionary<string, string> remote, IReadOnlyDictionary<string, string> @base)
+    {
+        if (@base.Count < VanishedFolderMinimum || (local.Count > 0 && remote.Count > 0)) return actions;
+        return actions.Select(a => a.Kind switch
+        {
+            SyncKind.DeleteRemote when local.Count == 0 => a with { Kind = SyncKind.Pull },
+            SyncKind.DeleteLocal when remote.Count == 0 => a with { Kind = SyncKind.Push },
+            _ => a,
+        }).ToList();
+    }
+
     public static List<SyncAction> Plan(IReadOnlyDictionary<string, string> local, IReadOnlyDictionary<string, string> remote,
         IReadOnlyDictionary<string, string> @base)
     {
