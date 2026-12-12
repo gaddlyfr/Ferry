@@ -415,6 +415,7 @@ final class FerryNode: @unchecked Sendable {
         var batch: String?
         var image: ImageReceiver?
         var drag: URL?
+        var lastIncomingReport = Date.distantPast
         defer {
             receiver?.abort()
             if let batch, let receiver { rememberBatch(batch, topLevel: receiver.topLevel) }
@@ -428,6 +429,11 @@ final class FerryNode: @unchecked Sendable {
                     try image.append(data)
                 } else if let receiver {
                     try receiver.append(data)
+                    // Postęp także w trakcie dużego pliku (wcześniej tylko po każdym pliku — pasek skakał z 0 na 100%).
+                    if drag == nil, Date().timeIntervalSince(lastIncomingReport) > 0.2 {
+                        lastIncomingReport = Date()
+                        await report(receiver.transferID, peer, .incoming, .progress(bytes: receiver.totalBytes))
+                    }
                 } else {
                     throw FerryError.protocolViolation("dane bez pliku")
                 }

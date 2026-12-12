@@ -297,6 +297,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         string? batch = null;
         ImageReceiver? image = null;
         string? drag = null;
+        var lastIncomingReport = DateTime.MinValue;
         try
         {
             while (true)
@@ -306,7 +307,16 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                 if (incoming.Chunk is { } chunk)
                 {
                     if (image != null) image.Append(chunk);
-                    else if (receiver != null) receiver.Append(chunk);
+                    else if (receiver != null)
+                    {
+                        receiver.Append(chunk);
+                        // Postęp także w trakcie dużego pliku (wcześniej tylko po każdym pliku — pasek skakał z 0 na 100%).
+                        if (drag == null && DateTime.UtcNow - lastIncomingReport > TimeSpan.FromMilliseconds(200))
+                        {
+                            lastIncomingReport = DateTime.UtcNow;
+                            Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Progress, Bytes: receiver.TotalBytes));
+                        }
+                    }
                     else throw new FerryException(FerryError.Protocol, "dane bez pliku");
                     continue;
                 }
