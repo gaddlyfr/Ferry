@@ -144,12 +144,30 @@ public sealed partial class FerryNode
             throw new FileReceiver.Failure("bad-name");
         }
         using var receiver = new FileReceiver(folder.Root, Guid.NewGuid(), "");
-        receiver.Begin(path, size, exactTarget: target, modified: mtime is { } m ? SyncFolder.FromMtime(m) : null);
+        // Błąd zapisu u nas: resztę danych i tak odczytujemy — kanał zostaje w porządku i runda idzie dalej
+        // (wcześniej pozostałe kawałki zrywały całe połączenie).
+        try
+        {
+            receiver.Begin(path, size, exactTarget: target, modified: mtime is { } m ? SyncFolder.FromMtime(m) : null);
+        }
+        catch (FileReceiver.Failure)
+        {
+            while ((await channel.ReceiveAsync()).Type != "file-end") { }
+            throw;
+        }
         while (true)
         {
             channel.Frames.SetTimeout(TimeSpan.FromSeconds(30));
             var incoming = await channel.ReceiveAsync();
-            if (incoming.Chunk is { } chunk) receiver.Append(chunk);
+            if (incoming.Chunk is { } chunk)
+            {
+                try { receiver.Append(chunk); }
+                catch (FileReceiver.Failure)
+                {
+                    while ((await channel.ReceiveAsync()).Type != "file-end") { }
+                    throw;
+                }
+            }
             else if (incoming.Type == "file-end")
             {
                 receiver.Finish(Str(incoming.Message!, "sha256") ?? "");

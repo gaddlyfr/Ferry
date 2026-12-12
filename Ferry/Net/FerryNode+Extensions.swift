@@ -130,12 +130,24 @@ extension FerryNode {
         }
         let receiver = FileReceiver(directory: folder.root, transferID: UUID(), peerName: "")
         defer { receiver.abort() }
-        try receiver.begin(name: path, size: size, destination: .exact(target, modified: mtime.map { Date(timeIntervalSince1970: $0) }))
+        // Błąd zapisu u nas: resztę danych i tak odczytujemy — kanał zostaje w porządku i runda idzie dalej
+        // (wcześniej pozostałe kawałki zrywały całe połączenie).
+        do {
+            try receiver.begin(name: path, size: size, destination: .exact(target, modified: mtime.map { Date(timeIntervalSince1970: $0) }))
+        } catch let failure as FileReceiver.Failure {
+            try await drainFile(on: channel)
+            throw failure
+        }
         while true {
             channel.channel.setTimeout(30)
             switch try await channel.receive() {
             case let .chunk(data):
-                try receiver.append(data)
+                do {
+                    try receiver.append(data)
+                } catch let failure as FileReceiver.Failure {
+                    try await drainFile(on: channel)
+                    throw failure
+                }
             case let .message(json) where json["t"] as? String == "file-end":
                 try receiver.finish(sha256: json["sha256"] as? String ?? "")
                 return
