@@ -374,7 +374,7 @@ private struct NodeDetail: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(model.streamers(in: String(node.id.dropFirst("group:".count)))) { device in
                     Button("Oglądaj: \(device.name)", systemImage: "play.rectangle") { model.watchStream(of: device) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glow)
                 }
                 if let group = model.group(String(node.id.dropFirst("group:".count))) {
                     Button("Wyślij pliki do grupy…", systemImage: "paperplane") { chooseForGroup(group) }

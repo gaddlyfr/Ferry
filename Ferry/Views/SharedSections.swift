@@ -117,7 +117,7 @@ struct SyncSettings: View {
                     .toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
         }
-        Divider().overlay(Theme.Colors.border)
+        Hairline()
         HStack(spacing: Theme.Spacing.m) {
             Text("Folder główny: \(model.syncRoot.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
                 .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
@@ -263,7 +263,7 @@ struct ApprovalBanner: View {
                 Spacer(minLength: 4)
                 Button("Odrzuć") { model.answerApproval(request.id, accept: false) }
                 Button("Akceptuj") { model.answerApproval(request.id, accept: true) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glow)
                     .keyboardShortcut(.defaultAction)
             }
             .padding(Theme.Spacing.m)

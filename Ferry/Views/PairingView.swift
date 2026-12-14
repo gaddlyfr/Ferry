@@ -64,7 +64,7 @@ struct PairingView: View {
                             .keyboardShortcut(.cancelAction)
                         Button("Kody są takie same — paruj") { model.answerPairing(true) }
                             .keyboardShortcut(.defaultAction)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.glow)
                     }
                 }
             } else {
@@ -73,7 +73,7 @@ struct PairingView: View {
         }
         .padding(Theme.Spacing.xl)
         .frame(width: 380)
-        .background(Theme.Colors.background)
+        .background(AuroraBackground())
         .tint(Theme.Colors.accent)
     }
 }

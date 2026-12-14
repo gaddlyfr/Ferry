@@ -22,28 +22,32 @@ struct MenuBarView: View {
             ForEach(model.syncPeerIDs, id: \.self) { SyncStatusRow(peerID: $0) }
             if !model.transfers.isEmpty { TransferList(limit: 4) }
             if !model.clipHistory.isEmpty { ClipHistoryList(compact: true) }
-            Divider().overlay(Theme.Colors.border)
+            Hairline()
             footer
         }
         .padding(Theme.Spacing.l)
         .frame(width: 360)
-        .background(Theme.Colors.background)
+        .background(AuroraBackground(radius: 300))
         .tint(Theme.Colors.accent)
+        .buttonStyle(.subtle)
         .onAppear { model.refreshNow() }
     }
 
     private var header: some View {
         HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: "point.3.connected.trianglepath.dotted")
-                .font(.title2)
-                .foregroundStyle(Theme.accentGradient)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 30, height: 30)
+                .shadow(color: Theme.Colors.accent.opacity(0.35), radius: 8)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text("Ferry").font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                Text("Ferry").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.Colors.textPrimary)
                 Text(model.deviceName).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
             }
             Spacer()
             Button("Otwórz okno", systemImage: "macwindow") { MainWindow.show(model: model) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.subtle)
                 .controlSize(.small)
                 .help(Text("Ferry jako zwykła aplikacja: urządzenia, sieć 3D, przesyłanie, schowek, telefon i ustawienia"))
             Button {
@@ -51,8 +55,9 @@ struct MenuBarView: View {
             } label: {
                 Image(systemName: "gearshape")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.circleIcon)
             .help(Text("Ustawienia"))
+            .accessibilityLabel(Text("Ustawienia"))
         }
     }
 
@@ -102,7 +107,7 @@ struct DeviceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Theme.Spacing.m) {
-                IconTile(symbol: device.symbol, active: device.online)
+                IconTile(symbol: device.symbol, size: 34, isActive: device.online)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.name).font(.callout.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                     HStack(spacing: 4) {
@@ -113,7 +118,7 @@ struct DeviceRow: View {
                 Spacer()
                 if device.paired, device.disconnected {
                     Button("Połącz") { model.connect(device) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glow)
                         .controlSize(.small)
                         .help(Text("Połącz z powrotem po obu stronach: pliki, schowek i synchronizacja"))
                     Menu {
@@ -169,7 +174,7 @@ struct DeviceRow: View {
                             .help(Text("Ten komputer przyjmuje teraz pliki od gości — bez parowania"))
                     }
                     Button("Sparuj") { model.pair(device) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glow)
                         .controlSize(.small)
                 }
             }

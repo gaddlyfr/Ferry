@@ -172,8 +172,7 @@ struct PhoneView: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.Colors.surface))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.Colors.border))
+        .panel(padding: 0)
     }
 
     private var sharedCard: some View {

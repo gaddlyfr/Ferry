@@ -52,7 +52,7 @@ struct WelcomePage: View {
                     Button("Pomiń") { model.welcomeDone = true }.buttonStyle(.accentLink)
                     Spacer()
                     Button("Gotowe — przejdź do Ferry") { model.welcomeDone = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glow)
                         .keyboardShortcut(.defaultAction)
                 }
             }

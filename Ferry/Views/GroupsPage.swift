@@ -61,7 +61,7 @@ private struct GroupCard: View {
                         .foregroundStyle(Theme.Colors.accentLight)
                     Spacer()
                     Button("Oglądaj", systemImage: "play.rectangle") { model.watchStream(of: device) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glow)
                 }
                 .padding(Theme.Spacing.s)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Theme.Colors.accent.opacity(0.12)))

@@ -121,7 +121,7 @@ struct MainView: View {
                 if model.welcomeDone { detail(navigation.section ?? .devices) } else { WelcomePage() }
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.Colors.background)
+                .background(AuroraBackground(radius: 620))
                 .safeAreaInset(edge: .top) {
                     // Prośby („X chce wysłać pliki”) widać w każdej sekcji.
                     if !model.approvals.isEmpty {
@@ -133,6 +133,7 @@ struct MainView: View {
                 }
         }
         .tint(Theme.Colors.accent)
+        .buttonStyle(.subtle)
         .onAppear { model.refreshNow() }
         // Wybór sekcji w pasku bocznym przy ekranie powitalnym = przejście do Ferry (inaczej klik nic nie zmieniał).
         .onChange(of: navigation.section) { _, _ in
@@ -163,12 +164,15 @@ struct MainView: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        .background(Theme.Colors.surface)
+        .background(Theme.Colors.surface.opacity(0.6))
         .safeAreaInset(edge: .top) {
-            HStack(spacing: Theme.Spacing.s) {
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(Theme.accentGradient)
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 30, height: 30)
+                    .shadow(color: Theme.Colors.accent.opacity(0.35), radius: 8)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Ferry").font(.title3.weight(.bold)).foregroundStyle(Theme.Colors.textPrimary)
                     Text(verbatim: model.deviceName).font(.caption).foregroundStyle(Theme.Colors.textSecondary).lineLimit(1)
@@ -215,13 +219,13 @@ struct PageHeader: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: symbol)
-                .font(.title2)
-                .foregroundStyle(Theme.accentGradient)
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.Colors.accent.opacity(0.14)))
+            IconTile(symbol: symbol, size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(title)
+                    .font(.system(size: 26, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 if let subtitle { subtitle.font(.caption).foregroundStyle(Theme.Colors.textSecondary) }
             }
             Spacer()

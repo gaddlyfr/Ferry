@@ -52,8 +52,7 @@ struct LayoutView: View {
             if let layout {
                 canvas(layout)
                     .frame(width: board.width, height: board.height)
-                    .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.Colors.surface))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.Colors.border))
+                    .panel(padding: 0)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             }
             HStack {
@@ -68,7 +67,7 @@ struct LayoutView: View {
                     model.saveKvmLayout(layout)
                     close()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glow)
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -76,7 +75,7 @@ struct LayoutView: View {
         .padding(.top, 34)
         .padding(.bottom, 20)
         .frame(width: 720)
-        .background(Theme.Colors.background)
+        .background(AuroraBackground())
         .tint(Theme.Colors.accent)
         .task { await load() }
     }

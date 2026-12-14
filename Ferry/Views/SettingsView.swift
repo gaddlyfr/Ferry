@@ -143,7 +143,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minWidth: 480, minHeight: 560)
-        .background(Theme.Colors.background)
+        .background(AuroraBackground())
         .tint(Theme.Colors.accent)
         .onAppear { launchAtLogin = model.launchAtLogin }
     }

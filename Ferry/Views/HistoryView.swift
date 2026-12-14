@@ -29,12 +29,11 @@ struct HistoryView: View {
                         ForEach(entries) { entry in
                             row(entry)
                             if entry.id != entries.last?.id {
-                                Divider().overlay(Theme.Colors.border).padding(.leading, 34 + 2 * Theme.Spacing.m)
+                                Hairline().padding(.leading, 34 + 2 * Theme.Spacing.m)
                             }
                         }
                     }
-                    .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.Colors.surface))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.Colors.border))
+                    .panel(padding: 0)
                 }
             }
             if let message {
@@ -45,7 +44,7 @@ struct HistoryView: View {
         .padding(.top, 34)
         .padding(.bottom, Theme.Spacing.l)
         .frame(minWidth: 420, minHeight: 320)
-        .background(Theme.Colors.background)
+        .background(AuroraBackground())
         .tint(Theme.Colors.accent)
     }
 
@@ -58,7 +57,7 @@ struct HistoryView: View {
 
     private func row(_ entry: HistoryEntry) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
-            IconTile(symbol: entry.ok ? (entry.incoming ? "arrow.down" : "arrow.up") : "exclamationmark", active: entry.ok)
+            IconTile(symbol: entry.ok ? (entry.incoming ? "arrow.down" : "arrow.up") : "exclamationmark", size: 34, isActive: entry.ok)
             VStack(alignment: .leading, spacing: 2) {
                 let files = String(localized: "\(entry.files) plików")
                 Text(entry.incoming ? String(localized: "Od: \(entry.peerName) · \(files)") : String(localized: "Do: \(entry.peerName) · \(files)"))
