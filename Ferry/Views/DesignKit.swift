@@ -51,9 +51,6 @@ extension View {
     }
 }
 
-/// Cienka linia oddzielająca wiersze w panelu.
-
-
 // MARK: - Nagłówki
 
 /// Nagłówek aplikacji: prawdziwa ikona, nazwa i podpis, po prawej dowolne elementy.
