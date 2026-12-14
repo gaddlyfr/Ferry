@@ -46,14 +46,10 @@ extension Color {
     }
 }
 
-/// Karta z zaokrągleniem 16 pt i obramowaniem 1 px.
+/// Karta = panel „ze szkła” z DesignKit (wspólny wygląd aplikacji).
 struct CardModifier: ViewModifier {
     func body(content: Content) -> some View {
-        content
-            .padding(Theme.Spacing.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.Colors.surface))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.Colors.border))
+        content.panel(padding: Theme.Spacing.l)
     }
 }
 
@@ -96,22 +92,6 @@ struct AccentLinkButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == AccentLinkButtonStyle {
     static var accentLink: AccentLinkButtonStyle { AccentLinkButtonStyle() }
-}
-
-/// Ikona w zaokrąglonym kafelku — ta sama w wierszach urządzeń, historii i pustych stanach.
-struct IconTile: View {
-    let symbol: String
-    var size: CGFloat = 34
-    var active = true
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(size > 40 ? .title2 : .callout.weight(.semibold))
-            .foregroundStyle(active ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.Colors.textSecondary))
-            .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                .fill(active ? Theme.Colors.accent.opacity(0.14) : Theme.Colors.elevated))
-    }
 }
 
 /// Pusty stan strony: ikona, tytuł i jedno zdanie wyjaśnienia, wyśrodkowane w karcie.
