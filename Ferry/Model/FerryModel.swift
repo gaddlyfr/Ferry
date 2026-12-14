@@ -61,7 +61,14 @@ struct Transfer: Identifiable, Equatable {
     var retry = 0
     /// Przesyłka w grupie.
     var groupID: String?
-    fileprivate var sample: (date: Date, bytes: Int64)?
+    private var sample: (date: Date, bytes: Int64)?
+
+    init(id: UUID, peerName: String, incoming: Bool, totalBytes: Int64 = 0) {
+        self.id = id
+        self.peerName = peerName
+        self.incoming = incoming
+        self.totalBytes = totalBytes
+    }
 
     var progress: Double { totalBytes > 0 ? min(1, Double(doneBytes) / Double(totalBytes)) : (state == .running ? 0 : 1) }
 
