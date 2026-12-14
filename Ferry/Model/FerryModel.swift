@@ -321,7 +321,8 @@ final class FerryModel {
 
     static var isRunningTests: Bool { ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
 
-    init(defaults: UserDefaults = .standard) {
+    /// `dataDirectory` — inny katalog danych (testy, zrzuty interfejsu); domyślnie ~/Library/Application Support/Ferry.
+    init(defaults: UserDefaults = .standard, dataDirectory: URL? = nil) {
         self.defaults = defaults
         let id: String
         if let saved = defaults.string(forKey: "deviceID") {
@@ -342,7 +343,8 @@ final class FerryModel {
         allowClipboardPull = defaults.object(forKey: "allowClipboardPull") as? Bool ?? true
         pasteHotkey = defaults.object(forKey: "pasteHotkey") as? Bool ?? true
         identity = LocalIdentity(id: id, name: String(name.prefix(64)))
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
+        let support = dataDirectory
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
         syncPeerIDs = defaults.stringArray(forKey: "syncPeerIDs") ?? []
         syncGroupIDs = defaults.stringArray(forKey: "syncGroupIDs") ?? []
@@ -597,7 +599,7 @@ final class FerryModel {
         if on { autoConnectOff.remove(device.id) } else { autoConnectOff.insert(device.id) }
     }
 
-    private func heard(_ beacon: Beacon) {
+    func heard(_ beacon: Beacon) {
         let wasOnline = beacons[beacon.id].map { Date().timeIntervalSince($0.seen) < Self.onlineWindow } ?? false
         beacons[beacon.id] = beacon
         if store.peer(beacon.id) != nil {
@@ -1287,7 +1289,7 @@ final class FerryModel {
 
     // MARK: Historia schowka
 
-    private func remember(_ content: ClipboardContent, from: String?) {
+    func remember(_ content: ClipboardContent, from: String?) {
         if clipHistory.first?.content == content { return }
         clipHistory.removeAll { $0.content == content }
         clipHistory.insert(ClipItem(content: content, from: from, date: Date()), at: 0)
