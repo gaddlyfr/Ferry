@@ -362,6 +362,7 @@ struct PillPicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, title: Text)]
     var fullWidth = true
+    @FocusState private var focusedOption: Int?
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -373,7 +374,7 @@ struct PillPicker<Value: Hashable>: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 let selected = option.value == selection
                 Button {
                     withAnimation(reduceMotion ? nil : Theme.spring) { selection = option.value }
@@ -397,6 +398,17 @@ struct PillPicker<Value: Hashable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focused($focusedOption, equals: index)
+                .onKeyPress(keys: [.leftArrow, .rightArrow]) { key in
+                    guard key.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+                        return .ignored
+                    }
+                    let next = index + (key.key == .rightArrow ? 1 : -1)
+                    guard options.indices.contains(next) else { return .ignored }
+                    focusedOption = next
+                    selection = options[next].value
+                    return .handled
+                }
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
