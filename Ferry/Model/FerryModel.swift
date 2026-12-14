@@ -743,7 +743,8 @@ final class FerryModel {
         paired = store.all
     }
 
-    var localAddresses: [String] { Discovery.localAddresses() }
+    @ObservationIgnored var addressProvider: () -> [String] = { Discovery.localAddresses() }
+    var localAddresses: [String] { addressProvider() }
 
     /// Rozgłoszenie od razu (np. po zmianie grup).
     func announce() { discovery?.announceNow() }

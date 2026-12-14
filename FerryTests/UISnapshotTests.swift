@@ -27,6 +27,8 @@ final class UISnapshotTests: XCTestCase {
         defaults.set("Mac Studio", forKey: "deviceName")
         defaults.set(true, forKey: "welcomeDone")
         let model = FerryModel(defaults: defaults, dataDirectory: support)
+        // Stały adres dokumentacyjny uniezależnia układ od sieci komputera.
+        model.addressProvider = { ["192.0.2.10"] }
         model.heard(Beacon(id: "pc-1", name: "PC w pokoju", platform: "windows", host: "192.168.1.20", port: 47800, seen: Date()))
         model.remember(.text("https://github.com/gaddlyfr/Ferry"), from: "PC w pokoju")
         model.remember(.text("Spotkanie o 17:00 — sala 12"), from: nil)
