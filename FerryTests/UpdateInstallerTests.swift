@@ -85,7 +85,6 @@ final class UpdateInstallerTests: XCTestCase {
         } catch let error as UpdateInstaller.InstallError {
             XCTAssertEqual(error, .wrongVersion("1.0.0"))
         }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
         XCTAssertEqual(try Data(contentsOf: target), Data("old".utf8))
     }
 
