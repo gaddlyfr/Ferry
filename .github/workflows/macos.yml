@@ -1,0 +1,22 @@
+name: macOS
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Testy i widoki PL oraz EN
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qa"
+          source "$RUNNER_TEMP/qa/bin/activate"
+          python -m pip install 'Pillow>=11,<14'
+          bash scripts/quality.sh "$RUNNER_TEMP/views"
