@@ -21,12 +21,17 @@ settings:
     Release:
       ARCHS: "arm64 x86_64"
       ONLY_ACTIVE_ARCH: NO
+packages:
+  GaddlyUI:
+    path: Packages/GaddlyUI
 targets:
   Ferry:
     type: application
     platform: macOS
     sources:
       - path: Ferry
+    dependencies:
+      - package: GaddlyUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.local.ferry

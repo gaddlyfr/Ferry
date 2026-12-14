@@ -1,19 +1,10 @@
 import AppKit
 import SwiftUI
 
-// Wspólny wygląd aplikacji (Sift, Lumen, Period, Flurry, Orbit) — plik IDENTYCZNY we wszystkich,
-// zmieniać w jednej aplikacji i kopiować (jak Updates/*). Korzysta tylko z Theme.Colors i Theme.accentGradient.
+import GaddlyUI
 
-/// Stałe wyglądu wspólne dla wszystkich aplikacji.
-enum Kit {
-    static let panelRadius: CGFloat = 18
-    static let controlRadius: CGFloat = 9
-    static let success = Color(red: 0.19, green: 0.82, blue: 0.35)
-    /// Krawędź „szkła”: jaśniejsza u góry, gasnąca w dół.
-    static let edge = LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)
-    static let hairline = Color.white.opacity(0.07)
-    static let press = Animation.easeOut(duration: 0.12)
-}
+typealias Kit = GaddlyUI.Kit
+typealias Hairline = GaddlyUI.Hairline
 
 // MARK: - Tło
 
@@ -61,11 +52,7 @@ extension View {
 }
 
 /// Cienka linia oddzielająca wiersze w panelu.
-struct Hairline: View {
-    var body: some View {
-        Rectangle().fill(Kit.hairline).frame(height: 1).accessibilityHidden(true)
-    }
-}
+
 
 // MARK: - Nagłówki
 
@@ -189,23 +176,8 @@ struct ToggleRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(Theme.Colors.textPrimary)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 12)
-            Toggle(isOn: $isOn) { Text(title) }
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
-        .contentShape(Rectangle())
+        SettingSwitch(title, subtitle: subtitle, isOn: $isOn,
+                      primary: Theme.Colors.textPrimary, secondary: Theme.Colors.textSecondary)
     }
 }
 
@@ -283,6 +255,7 @@ struct StatusPill: View {
 
 /// Główny przycisk: gradient akcentu, połysk u góry i lekka poświata.
 struct GlowButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var fullWidth = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.controlSize) private var controlSize
@@ -300,9 +273,9 @@ struct GlowButtonStyle: ButtonStyle {
             .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
             .shadow(color: Theme.Colors.accent.opacity(isEnabled ? 0.45 : 0), radius: configuration.isPressed ? 4 : 9, y: 2)
             .brightness(configuration.isPressed ? -0.08 : 0)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .opacity(isEnabled ? 1 : 0.4)
-            .animation(Kit.press, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : Kit.press, value: configuration.isPressed)
             .contentShape(shape)
     }
 }
@@ -317,6 +290,7 @@ struct SubtleButtonStyle: ButtonStyle {
     }
 
     private struct SubtleButton: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         let configuration: ButtonStyleConfiguration
         let tint: Color
         let fullWidth: Bool
@@ -336,7 +310,7 @@ struct SubtleButtonStyle: ButtonStyle {
                 .background(shape.fill(Color.white.opacity(configuration.isPressed ? 0.12 : hovering ? 0.09 : 0.06)))
                 .overlay(shape.strokeBorder(Color.white.opacity(hovering ? 0.14 : 0.08), lineWidth: 1))
                 .opacity(isEnabled ? 1 : 0.4)
-                .animation(Kit.press, value: hovering)
+                .animation(reduceMotion ? nil : Kit.press, value: hovering)
                 .contentShape(shape)
                 .onHover { hovering = $0 && isEnabled }
         }
@@ -350,6 +324,7 @@ struct CircleIconButtonStyle: ButtonStyle {
     }
 
     private struct CircleIconButton: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         let configuration: ButtonStyleConfiguration
         @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
@@ -361,7 +336,7 @@ struct CircleIconButtonStyle: ButtonStyle {
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(Color.white.opacity(configuration.isPressed ? 0.14 : hovering ? 0.08 : 0)))
                 .opacity(isEnabled ? 1 : 0.4)
-                .animation(Kit.press, value: hovering)
+                .animation(reduceMotion ? nil : Kit.press, value: hovering)
                 .contentShape(Circle())
                 .onHover { hovering = $0 && isEnabled }
         }
