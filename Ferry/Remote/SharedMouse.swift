@@ -38,6 +38,16 @@ final class SharedMouseController {
     nonisolated static let marker: Int64 = 0x4645_5259
 
     var isRunning: Bool { tap.isRunning }
+    var options: SharedMouseTap.Options {
+        get { tap.options }
+        set { tap.options = newValue }
+    }
+    /// Kursor zablokowany na tym Macu (⌃⌥L).
+    var onLockChange: ((Bool) -> Void)?
+    var isLocked: Bool {
+        get { tap.withState { $0.locked } }
+        set { tap.withState { $0.locked = newValue } }
+    }
     /// Ten Mac jest teraz sterowany wspólną myszą drugiego komputera — sam nie przejmuje kursora.
     var suspended: Bool {
         get { tap.withState { $0.suspended } }
@@ -55,6 +65,9 @@ final class SharedMouseController {
         }
         tap.onEscape = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.release(at: nil) } }
+        }
+        tap.onLockChange = { [weak self] locked in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.onLockChange?(locked) } }
         }
         tap.onCatchEnd = {
             DispatchQueue.main.async { MainActor.assumeIsolated { DropCatcher.shared.hide(after: 0.3) } }
@@ -235,6 +248,24 @@ final class SharedMouseTap: @unchecked Sendable {
         var layout: KvmLayout?
         var suspended = false
         var cooldownUntil = Date.distantPast
+        var options = Options()
+        /// Kursor „przyklejony” do tego Maca (⌃⌥L) — nie wyjeżdża przez krawędź.
+        var locked = false
+        var gate = EdgeGate()
+    }
+
+    /// Ustawienia wspólnej myszy (z ustawień Ferry).
+    struct Options: Equatable, Sendable {
+        /// Mnożnik ruchu na drugim komputerze (inna gęstość ekranu, inna czułość myszy).
+        var speed = 1.0
+        /// Ile trzeba „docisnąć” kursor do krawędzi (0 = od razu).
+        var edgeDelay: TimeInterval = 0
+        /// Bez przejścia przy rogach monitora.
+        var deadCorners = false
+        /// Skróty ⌃⌥K (przełącz na drugi komputer i z powrotem) i ⌃⌥L (zablokuj kursor na tym Macu).
+        var hotkeys = true
+
+        static let speedRange = 0.5...3.0
     }
 
     struct Crossing {
@@ -248,6 +279,7 @@ final class SharedMouseTap: @unchecked Sendable {
     var onLeftDown: (@Sendable () -> Void)?
     var onEscape: (@Sendable () -> Void)?
     var onCatchEnd: (@Sendable () -> Void)?
+    var onLockChange: (@Sendable (Bool) -> Void)?
 
     private let lock = NSLock()
     private var state = State()
@@ -259,6 +291,16 @@ final class SharedMouseTap: @unchecked Sendable {
 
     func withState<T>(_ body: (inout State) -> T) -> T {
         lock.withLock { body(&state) }
+    }
+
+    var options: Options {
+        get { withState { $0.options } }
+        set {
+            withState {
+                $0.options = newValue
+                $0.gate = EdgeGate(delay: newValue.edgeDelay, cornerMargin: newValue.deadCorners ? EdgeGate.corner : 0)
+            }
+        }
     }
 
     /// Tworzy przechwytywanie na nowym wątku; false = brak zgody „Dostępność” (macOS nie dał przechwytywania).
@@ -330,7 +372,8 @@ final class SharedMouseTap: @unchecked Sendable {
             state.active = true
             state.pump = pump
             if state.pendingMove.dx != 0 || state.pendingMove.dy != 0 {
-                pump.push(.relative(dx: state.pendingMove.dx, dy: state.pendingMove.dy))
+                let speed = state.options.speed
+                pump.push(.relative(dx: state.pendingMove.dx * speed, dy: state.pendingMove.dy * speed))
             }
             state.pendingMove = (0, 0)
         }
@@ -425,8 +468,9 @@ final class SharedMouseTap: @unchecked Sendable {
         let endCatch = type == .leftMouseUp && state.catching
         if endCatch { state.catching = false }
         let parked = state.parked
+        let options = state.options
         lock.unlock()
-        forward(type, event, pump: pump, parked: parked)
+        forward(type, event, pump: pump, parked: parked, options: options)
         if endCatch {
             onCatchEnd?()
             return Unmanaged.passUnretained(event)
@@ -446,13 +490,59 @@ final class SharedMouseTap: @unchecked Sendable {
         // Łączenie w toku z już schowanym kursorem: mysz należy do drugiego komputera (ruch zebrany wyżej), klawiatura jeszcze tutaj.
         if state.hidden, ![.keyDown, .keyUp, .flagsChanged].contains(type) { return nil }
         if moving { checkEdge(event.location, dragging: type == .leftMouseDragged) }
+        if (type == .keyDown || type == .keyUp), state.options.hotkeys, handleHotkey(event, down: type == .keyDown) { return nil }
         return Unmanaged.passUnretained(event)
+    }
+
+    /// ⌃⌥K — kursor na drugi komputer (na środek wspólnej krawędzi) bez ruszania myszą; ⌃⌥L — blokada kursora na tym Macu.
+    /// true = skrót obsłużony (zdarzenie nie trafia do aplikacji).
+    private func handleHotkey(_ event: CGEvent, down: Bool) -> Bool {
+        let flags = event.flags
+        guard flags.contains(.maskControl), flags.contains(.maskAlternate), !flags.contains(.maskCommand) else { return false }
+        let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        switch keyCode {
+        case kVK_ANSI_L:
+            guard down, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return true }
+            state.locked.toggle()
+            onLockChange?(state.locked)
+            return true
+        case kVK_ANSI_K:
+            guard down, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return true }
+            guard !state.suspended, !state.connecting, let layout = state.layout else { return true }
+            let (start, end) = layout.segment
+            let middle = (start + end) / 2
+            let point: (x: Int, y: Int) = switch layout.edge {
+            case .right: (layout.monitor.right - 1, middle)
+            case .left: (layout.monitor.x, middle)
+            case .top: (middle, layout.monitor.y)
+            case .bottom: (middle, layout.monitor.bottom - 1)
+            }
+            guard let position = layout.exit(x: point.x, y: point.y) else { return true }
+            if state.locked {
+                state.locked = false
+                onLockChange?(false)
+            }
+            beginCrossing(at: CGPoint(x: point.x, y: point.y), position: position, dragging: false, layout: layout)
+            return true
+        default:
+            return false
+        }
     }
 
     /// Najpierw tania geometria (to wołane przy każdym ruchu myszy), dopiero przy krawędzi — zgłoszenie do wątku głównego.
     private func checkEdge(_ point: CGPoint, dragging: Bool) {
-        guard !state.suspended, !state.connecting, let layout = state.layout, Date() > state.cooldownUntil,
-              let position = layout.exit(x: Int(point.x.rounded(.down)), y: Int(point.y.rounded(.down))) else { return }
+        guard !state.suspended, !state.connecting, !state.locked, let layout = state.layout, Date() > state.cooldownUntil else { return }
+        let x = Int(point.x.rounded(.down)), y = Int(point.y.rounded(.down))
+        guard let position = layout.exit(x: x, y: y) else {
+            state.gate.reset()
+            return
+        }
+        guard state.gate.allows(layout, x: x, y: y) else { return }
+        beginCrossing(at: point, position: position, dragging: dragging, layout: layout)
+    }
+
+    /// Start przejścia (pod blokadą): kursor znika przy krawędzi, wątek główny łączy się z drugim komputerem.
+    private func beginCrossing(at point: CGPoint, position: Double, dragging: Bool, layout: KvmLayout) {
         state.connecting = true
         state.pendingMove = (0, 0)
         // Bez przeciągania kursor znika od razu (jak na Windows), a nie dopiero po połączeniu — przejście bez zatrzymania przy krawędzi.
@@ -475,11 +565,12 @@ final class SharedMouseTap: @unchecked Sendable {
         onEdge?(Crossing(point: point, position: position, dragging: dragging, layout: layout))
     }
 
-    private func forward(_ type: CGEventType, _ event: CGEvent, pump: InputPump, parked: CGPoint?) {
+    private func forward(_ type: CGEventType, _ event: CGEvent, pump: InputPump, parked: CGPoint?, options: Options) {
         let send: (InputEvent) -> Void = { pump.push($0) }
         switch type {
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            send(.relative(dx: event.getDoubleValueField(.mouseEventDeltaX), dy: event.getDoubleValueField(.mouseEventDeltaY)))
+            send(.relative(dx: event.getDoubleValueField(.mouseEventDeltaX) * options.speed,
+                           dy: event.getDoubleValueField(.mouseEventDeltaY) * options.speed))
             // Kursor Maca ruszył się mimo odczepienia (macOS czasem je cofa, np. przy zmianie aplikacji) — z powrotem na miejsce.
             if let parked, abs(event.location.x - parked.x) > 2 || abs(event.location.y - parked.y) > 2 {
                 CGWarpMouseCursorPosition(parked)
@@ -503,9 +594,10 @@ final class SharedMouseTap: @unchecked Sendable {
             if dx != 0 || dy != 0 { send(.scroll(dx: -dx, dy: -dy)) }
         case .keyDown, .keyUp:
             let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
-            // Awaryjny powrót: ⌃⌥⎋.
-            if type == .keyDown, keyCode == 53, event.flags.contains(.maskControl), event.flags.contains(.maskAlternate) {
-                onEscape?()
+            let controlOption = event.flags.contains(.maskControl) && event.flags.contains(.maskAlternate)
+            // Awaryjny powrót: ⌃⌥⎋; ze skrótami także ⌃⌥K (przełącz z powrotem).
+            if controlOption, keyCode == kVK_Escape || (options.hotkeys && keyCode == kVK_ANSI_K) {
+                if type == .keyDown { onEscape?() }
                 return
             }
             if let code = KeyMap.codeByMac[keyCode] { send(.key(code: code, down: type == .keyDown)) }

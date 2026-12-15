@@ -16,6 +16,14 @@ struct ActivityBanner: View {
             Label("Mysz i klawiatura sterują: \(active) (⌃⌥⎋ — powrót)", systemImage: "cursorarrow.motionlines")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.Colors.accentLight)
+        } else if model.sharedLocked, model.sharedPeerID != nil {
+            HStack {
+                Label("Kursor zablokowany na tym Macu", systemImage: "lock.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.Colors.accentLight)
+                Spacer(minLength: 4)
+                Button("Odblokuj") { model.sharedLocked = false }.buttonStyle(.accentLink).font(.caption)
+            }
         } else if let error = model.sharedError {
             Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Theme.Colors.warning)
         }

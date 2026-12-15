@@ -284,6 +284,40 @@ final class FerryModel {
     var sharedEdge: ScreenEdge {
         didSet { defaults.set(sharedEdge.rawValue, forKey: "sharedEdge") }
     }
+    /// Szybkość kursora na drugim komputerze (mnożnik ruchu).
+    var sharedSpeed: Double {
+        didSet {
+            defaults.set(sharedSpeed, forKey: "sharedSpeed")
+            applySharedOptions()
+        }
+    }
+    /// Ochrona przed przypadkowym przejściem: „dociśnięcie” do krawędzi w sekundach (0 = od razu).
+    var sharedEdgeDelay: Double {
+        didSet {
+            defaults.set(sharedEdgeDelay, forKey: "sharedEdgeDelay")
+            applySharedOptions()
+        }
+    }
+    /// Bez przejścia przy rogach monitora.
+    var sharedDeadCorners: Bool {
+        didSet {
+            defaults.set(sharedDeadCorners, forKey: "sharedDeadCorners")
+            applySharedOptions()
+        }
+    }
+    /// Skróty ⌃⌥K (przełącz) i ⌃⌥L (zablokuj kursor na tym Macu).
+    var sharedHotkeys: Bool {
+        didSet {
+            defaults.set(sharedHotkeys, forKey: "sharedHotkeys")
+            applySharedOptions()
+        }
+    }
+    /// Kursor zablokowany na tym Macu (⌃⌥L albo przełącznik) — nie wyjeżdża przez krawędź. Nie zapamiętywane.
+    var sharedLocked = false {
+        didSet {
+            if sharedMouse.isLocked != sharedLocked { sharedMouse.isLocked = sharedLocked }
+        }
+    }
     /// Układ ekranów (drugi komputer przy krawędzi jednego monitora); nil = cała krawędź pulpitu jak przed 1.4.
     private(set) var savedKvmLayout: KvmLayout? {
         didSet { defaults.set(savedKvmLayout.flatMap { try? JSONEncoder().encode($0) }, forKey: "kvmLayout") }
@@ -363,6 +397,11 @@ final class FerryModel {
         sendHotkey = defaults.object(forKey: "sendHotkey") as? Bool ?? true
         sharedPeerID = defaults.string(forKey: "sharedPeerID")
         sharedEdge = ScreenEdge(rawValue: defaults.string(forKey: "sharedEdge") ?? "") ?? .right
+        sharedSpeed = min(max(defaults.object(forKey: "sharedSpeed") as? Double ?? 1, SharedMouseTap.Options.speedRange.lowerBound),
+                          SharedMouseTap.Options.speedRange.upperBound)
+        sharedEdgeDelay = defaults.object(forKey: "sharedEdgeDelay") as? Double ?? 0
+        sharedDeadCorners = defaults.bool(forKey: "sharedDeadCorners")
+        sharedHotkeys = defaults.object(forKey: "sharedHotkeys") as? Bool ?? true
         savedKvmLayout = defaults.data(forKey: "kvmLayout").flatMap { try? JSONDecoder().decode(KvmLayout.self, from: $0) }
         store = PeerStore(directory: support)
         history = TransferHistory(directory: support)
@@ -439,6 +478,8 @@ final class FerryModel {
         sharedMouse.target = { [weak self] in self?.sharedTarget }
         sharedMouse.onChange = { [weak self] name in self?.sharedActive = name }
         sharedMouse.onError = { [weak self] message in self?.sharedError = message }
+        sharedMouse.onLockChange = { [weak self] locked in self?.sharedLocked = locked }
+        applySharedOptions()
         updateSharedMouse()
         let tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.prune() }
@@ -1065,6 +1106,12 @@ final class FerryModel {
         guard let (peer, host, port) = address(of: device),
               let list = try? await node.displays(of: peer, host: host, port: port), !list.isEmpty else { return nil }
         return list
+    }
+
+    /// Ustawienia wspólnej myszy do wątku przechwytywania.
+    func applySharedOptions() {
+        sharedMouse.options = SharedMouseTap.Options(speed: sharedSpeed, edgeDelay: sharedEdgeDelay, deadCorners: sharedDeadCorners,
+                                                     hotkeys: sharedHotkeys)
     }
 
     /// Ekran zablokowany / uśpiony: wspólna mysz oddaje kursor w obie strony.

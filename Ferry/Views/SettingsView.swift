@@ -89,6 +89,21 @@ struct SettingsView: View {
                         }
                         .disabled(model.sharedPeerID == nil)
                     }
+                    HStack {
+                        Text("Szybkość kursora na drugim komputerze")
+                        Slider(value: $model.sharedSpeed, in: SharedMouseTap.Options.speedRange, step: 0.1)
+                        Text(model.sharedSpeed, format: .number.precision(.fractionLength(1))).monospacedDigit()
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                        Text("×").foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    Picker("Przejście przez krawędź", selection: $model.sharedEdgeDelay) {
+                        Text("od razu").tag(0.0)
+                        Text("po krótkim dociśnięciu").tag(0.15)
+                        Text("po dłuższym dociśnięciu").tag(0.35)
+                    }
+                    Toggle("Bez przejścia przy rogach ekranu", isOn: $model.sharedDeadCorners)
+                    Toggle("Skróty: ⌃⌥K — przełącz komputer, ⌃⌥L — zablokuj kursor na tym Macu", isOn: $model.sharedHotkeys)
+                    Toggle("Kursor zablokowany na tym Macu", isOn: $model.sharedLocked)
                     if let error = model.sharedError {
                         Text(error).font(.caption).foregroundStyle(Theme.Colors.warning)
                     }
