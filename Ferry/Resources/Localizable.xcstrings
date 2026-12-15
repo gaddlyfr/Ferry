@@ -618,6 +618,16 @@
         }
       }
     },
+    "Bez przejścia przy rogach ekranu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No crossing at screen corners"
+          }
+        }
+      }
+    },
     "Bez układu — jak w starszych wersjach": {
       "localizations": {
         "en": {
@@ -698,6 +708,16 @@
         }
       }
     },
+    "Brak sparowanych komputerów.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No paired computers."
+          }
+        }
+      }
+    },
     "Brak trasy do komputera — jest w innej sieci albo VPN (np. Tailscale) jest rozłączony.": {
       "localizations": {
         "en": {
@@ -774,6 +794,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Waiting for confirmation on the other computer…"
+          }
+        }
+      }
+    },
+    "Do 100 MB, między Makami z Ferry 2.3 — ⌘V wkleja je na drugim Macu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to 100 MB, between Macs with Ferry 2.3 — ⌘V pastes them on the other Mac"
           }
         }
       }
@@ -1351,6 +1381,16 @@
         }
       }
     },
+    "Inny komputer wspólnej myszy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another shared mouse computer"
+          }
+        }
+      }
+    },
     "Instalowanie…": {
       "localizations": {
         "en": {
@@ -1527,6 +1567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cursor leaves through the edge"
+          }
+        }
+      }
+    },
+    "Kursor zablokowany na tym Macu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pointer locked to this Mac"
           }
         }
       }
@@ -2195,6 +2245,16 @@
         }
       }
     },
+    "Pamiętaj historię schowka po ponownym uruchomieniu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep clipboard history after restart"
+          }
+        }
+      }
+    },
     "Parowanie odrzucone.": {
       "localizations": {
         "en": {
@@ -2293,6 +2353,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Files take the color of their computer: received — full, sent — lighter."
+          }
+        }
+      }
+    },
+    "Pliki skopiowane w Finderze też przez schowek": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share files copied in Finder via the clipboard too"
+          }
+        }
+      }
+    },
+    "Pliki skopiowane w Finderze też przez schowek (do 100 MB, między Makami)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share files copied in Finder via the clipboard too (up to 100 MB, between Macs)"
           }
         }
       }
@@ -2427,6 +2507,16 @@
         }
       }
     },
+    "Pobrana paczka różni się od wydania na GitHubie (inna suma SHA-256).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The downloaded package differs from the GitHub release (SHA-256 mismatch)."
+          }
+        }
+      }
+    },
     "Pobrane/Ferry": {
       "localizations": {
         "en": {
@@ -2493,6 +2583,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The app signature in the package is invalid."
+          }
+        }
+      }
+    },
+    "Podświetl kursor po przejściu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Highlight the pointer after crossing"
           }
         }
       }
@@ -2839,6 +2939,16 @@
         }
       }
     },
+    "Przejście przez krawędź": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crossing the edge"
+          }
+        }
+      }
+    },
     "Przenieś do Aplikacji": {
       "localizations": {
         "en": {
@@ -3133,6 +3243,16 @@
         }
       }
     },
+    "Skróty: ⌃⌥K — przełącz komputer, ⌃⌥L — zablokuj kursor na tym Macu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcuts: ⌃⌥K — switch computer, ⌃⌥L — lock the pointer to this Mac"
+          }
+        }
+      }
+    },
     "Sparowane urządzenia": {
       "localizations": {
         "en": {
@@ -3224,6 +3344,7 @@
       }
     },
     "Steruj komputerem": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3290,6 +3411,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Looking for computers on the network…"
+          }
+        }
+      }
+    },
+    "Szybkość kursora na drugim komputerze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pointer speed on the other computer"
           }
         }
       }
@@ -3430,6 +3561,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "These files no longer exist."
+          }
+        }
+      }
+    },
+    "Tylko tekst, zapisany na tym Macu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text only, stored on this Mac"
           }
         }
       }
@@ -4122,6 +4263,7 @@
       }
     },
     "Wyłączone": {
+      "extractionState": "stale",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -4523,6 +4665,36 @@
         }
       }
     },
+    "od razu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "immediately"
+          }
+        }
+      }
+    },
+    "po dłuższym dociśnięciu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "after a longer push"
+          }
+        }
+      }
+    },
+    "po krótkim dociśnięciu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "after a short push"
+          }
+        }
+      }
+    },
     "po lewej": {
       "localizations": {
         "en": {
@@ -4622,6 +4794,9 @@
           }
         }
       }
+    },
+    "×": {
+      "extractionState": "stale"
     },
     "Łącz automatycznie": {
       "localizations": {

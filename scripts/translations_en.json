@@ -494,6 +494,23 @@
   "Średnia": "Medium",
   "Żaden sparowany komputer nie jest teraz w sieci.": "No paired computer is on the network right now.",
   "„Rozłącz” wstrzymuje wymianę z komputerem bez zapominania go. Bez „Łącz automatycznie” komputer po uruchomieniu Ferry czeka na „Połącz”.": "“Disconnect” pauses everything with a computer without forgetting it. Without “Connect automatically”, the computer waits for “Connect” after Ferry starts.",
-  "⌃⌥V działa, gdy w sieci jest jeden sparowany komputer albo wybrano wspólną mysz.": "⌃⌥V works when one paired computer is online or a shared mouse is set up."
+  "⌃⌥V działa, gdy w sieci jest jeden sparowany komputer albo wybrano wspólną mysz.": "⌃⌥V works when one paired computer is online or a shared mouse is set up.",
+  "Bez przejścia przy rogach ekranu": "No crossing at screen corners",
+  "Brak sparowanych komputerów.": "No paired computers.",
+  "Do 100 MB, między Makami z Ferry 2.3 — ⌘V wkleja je na drugim Macu": "Up to 100 MB, between Macs with Ferry 2.3 — ⌘V pastes them on the other Mac",
+  "Inny komputer wspólnej myszy": "Another shared mouse computer",
+  "Kursor zablokowany na tym Macu": "Pointer locked to this Mac",
+  "Pamiętaj historię schowka po ponownym uruchomieniu": "Keep clipboard history after restart",
+  "Pliki skopiowane w Finderze też przez schowek": "Share files copied in Finder via the clipboard too",
+  "Pliki skopiowane w Finderze też przez schowek (do 100 MB, między Makami)": "Share files copied in Finder via the clipboard too (up to 100 MB, between Macs)",
+  "Pobrana paczka różni się od wydania na GitHubie (inna suma SHA-256).": "The downloaded package differs from the GitHub release (SHA-256 mismatch).",
+  "Podświetl kursor po przejściu": "Highlight the pointer after crossing",
+  "Przejście przez krawędź": "Crossing the edge",
+  "Skróty: ⌃⌥K — przełącz komputer, ⌃⌥L — zablokuj kursor na tym Macu": "Shortcuts: ⌃⌥K — switch computer, ⌃⌥L — lock the pointer to this Mac",
+  "Szybkość kursora na drugim komputerze": "Pointer speed on the other computer",
+  "Tylko tekst, zapisany na tym Macu": "Text only, stored on this Mac",
+  "od razu": "immediately",
+  "po dłuższym dociśnięciu": "after a longer push",
+  "po krótkim dociśnięciu": "after a short push"
  }
 }

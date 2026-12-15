@@ -79,7 +79,7 @@ struct SettingsView: View {
                         Slider(value: $model.sharedSpeed, in: SharedMouseTap.Options.speedRange, step: 0.1)
                         Text(model.sharedSpeed, format: .number.precision(.fractionLength(1))).monospacedDigit()
                             .foregroundStyle(Theme.Colors.textSecondary)
-                        Text("×").foregroundStyle(Theme.Colors.textSecondary)
+                        Text(verbatim: "×").foregroundStyle(Theme.Colors.textSecondary)
                     }
                     Picker("Przejście przez krawędź", selection: $model.sharedEdgeDelay) {
                         Text("od razu").tag(0.0)
