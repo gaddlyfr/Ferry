@@ -274,15 +274,21 @@ final class FerryModel {
             sendHotkey ? SendHotKey.shared.register() : SendHotKey.shared.unregister()
         }
     }
-    /// Wspólna mysz: komputer i krawędź ekranu Maca, za którą wyjeżdża kursor.
-    var sharedPeerID: String? {
+    /// Wspólna mysz: komputery, na które wyjeżdża kursor — każdy przez swoją krawędź (od 2.3 kilka naraz).
+    var sharedPeerIDs: [String] {
         didSet {
-            defaults.set(sharedPeerID, forKey: "sharedPeerID")
+            defaults.set(sharedPeerIDs, forKey: "sharedPeerIDs")
             updateSharedMouse()
         }
     }
-    var sharedEdge: ScreenEdge {
-        didSet { defaults.set(sharedEdge.rawValue, forKey: "sharedEdge") }
+    /// Pierwszy komputer wspólnej myszy (⌃⌥K, ⌃⌥V); ustawienie zastępuje całą listę.
+    var sharedPeerID: String? {
+        get { sharedPeerIDs.first }
+        set { sharedPeerIDs = newValue.map { [$0] } ?? [] }
+    }
+    /// Krawędź całego pulpitu dla komputera bez własnego układu.
+    private var sharedEdges: [String: ScreenEdge] {
+        didSet { defaults.set(sharedEdges.mapValues(\.rawValue), forKey: "sharedEdges") }
     }
     /// Szybkość kursora na drugim komputerze (mnożnik ruchu).
     var sharedSpeed: Double {
@@ -325,9 +331,9 @@ final class FerryModel {
             if sharedMouse.isLocked != sharedLocked { sharedMouse.isLocked = sharedLocked }
         }
     }
-    /// Układ ekranów (drugi komputer przy krawędzi jednego monitora); nil = cała krawędź pulpitu jak przed 1.4.
-    private(set) var savedKvmLayout: KvmLayout? {
-        didSet { defaults.set(savedKvmLayout.flatMap { try? JSONEncoder().encode($0) }, forKey: "kvmLayout") }
+    /// Układy ekranów (komputer przy krawędzi jednego monitora); brak = cała krawędź pulpitu jak przed 1.4.
+    private var kvmLayouts: [String: KvmLayout] {
+        didSet { defaults.set(try? JSONEncoder().encode(kvmLayouts), forKey: "kvmLayouts") }
     }
     /// Kto teraz ogląda ten ekran / steruje nim (nazwy).
     private(set) var remoteViewers: [String] = []
@@ -402,8 +408,25 @@ final class FerryModel {
         allowControl = defaults.bool(forKey: "allowControl")
         swapCommandControl = defaults.object(forKey: "swapCommandControl") as? Bool ?? true
         sendHotkey = defaults.object(forKey: "sendHotkey") as? Bool ?? true
-        sharedPeerID = defaults.string(forKey: "sharedPeerID")
-        sharedEdge = ScreenEdge(rawValue: defaults.string(forKey: "sharedEdge") ?? "") ?? .right
+        // Przed 2.3 jeden komputer: „sharedPeerID”, „sharedEdge”, „kvmLayout” — przenoszone do list.
+        let legacyPeer = defaults.string(forKey: "sharedPeerID")
+        let peerIDs = defaults.stringArray(forKey: "sharedPeerIDs") ?? legacyPeer.map { [$0] } ?? []
+        sharedPeerIDs = peerIDs
+        var edges = (defaults.dictionary(forKey: "sharedEdges") as? [String: String] ?? [:]).compactMapValues(ScreenEdge.init(rawValue:))
+        var layouts = defaults.data(forKey: "kvmLayouts").flatMap { try? JSONDecoder().decode([String: KvmLayout].self, from: $0) } ?? [:]
+        if let legacyPeer, defaults.object(forKey: "sharedPeerIDs") == nil {
+            if let edge = ScreenEdge(rawValue: defaults.string(forKey: "sharedEdge") ?? "") { edges[legacyPeer] = edge }
+            if let legacy = defaults.data(forKey: "kvmLayout").flatMap({ try? JSONDecoder().decode(KvmLayout.self, from: $0) }) {
+                layouts[legacyPeer] = legacy
+            }
+        }
+        sharedEdges = edges
+        kvmLayouts = layouts
+        if legacyPeer != nil, defaults.object(forKey: "sharedPeerIDs") == nil {
+            defaults.set(peerIDs, forKey: "sharedPeerIDs")
+            defaults.set(edges.mapValues(\.rawValue), forKey: "sharedEdges")
+            defaults.set(try? JSONEncoder().encode(layouts), forKey: "kvmLayouts")
+        }
         sharedSpeed = min(max(defaults.object(forKey: "sharedSpeed") as? Double ?? 1, SharedMouseTap.Options.speedRange.lowerBound),
                           SharedMouseTap.Options.speedRange.upperBound)
         sharedEdgeDelay = defaults.object(forKey: "sharedEdgeDelay") as? Double ?? 0
@@ -412,7 +435,6 @@ final class FerryModel {
         let highlight = defaults.object(forKey: "sharedHighlight") as? Bool ?? true
         sharedHighlight = highlight
         CursorRing.isEnabled = highlight
-        savedKvmLayout = defaults.data(forKey: "kvmLayout").flatMap { try? JSONDecoder().decode(KvmLayout.self, from: $0) }
         store = PeerStore(directory: support)
         history = TransferHistory(directory: support)
         queue = SendQueue(directory: support)
@@ -485,7 +507,8 @@ final class FerryModel {
         self.syncTimer = syncTimer
         injector.viewBounds = { [capturer] in capturer.currentBounds }
         sharedMouse.node = node
-        sharedMouse.target = { [weak self] in self?.sharedTarget }
+        sharedMouse.target = { [weak self] id in self?.sharedTarget(id) }
+        sharedMouse.layouts = { [weak self] in self?.sharedLayouts ?? [] }
         sharedMouse.onChange = { [weak self] name in self?.sharedActive = name }
         sharedMouse.onError = { [weak self] message in self?.sharedError = message }
         sharedMouse.onLockChange = { [weak self] locked in self?.sharedLocked = locked }
@@ -598,7 +621,7 @@ final class FerryModel {
         peerStatus[peerID] = nil
         node.dropSessions(of: peerID)
         ScreenViewerWindow.close(peerID: peerID)
-        if sharedPeerID == peerID, sharedActive != nil {
+        if sharedPeerIDs.contains(peerID), sharedActive != nil {
             sharedMouse.stop()
             updateSharedMouse()
         }
@@ -862,7 +885,7 @@ final class FerryModel {
     /// Zapomina urządzenie i wszystko, co było z nim związane (Sync, wspólna mysz, kolejka, rozłączenie, trwające rozmowy).
     func forget(_ device: DeviceItem) {
         if isSyncing(with: device.id) { setSync(false, with: device) }
-        if sharedPeerID == device.id { sharedPeerID = nil }
+        if sharedPeerIDs.contains(device.id) { setSharing(false, with: device.id) }
         disconnectedIDs.remove(device.id)
         remotePausedIDs.remove(device.id)
         autoConnectOff.remove(device.id)
@@ -1023,7 +1046,7 @@ final class FerryModel {
     /// Komputer, z którego wkleja ⌃⌥V: ten ze wspólnej myszy, a jeśli go nie ma — jedyny sparowany w sieci.
     var pasteSource: DeviceItem? {
         let online = onlinePaired
-        return online.first { $0.id == sharedPeerID } ?? (online.count == 1 ? online[0] : nil)
+        return sharedPeerIDs.lazy.compactMap { id in online.first { $0.id == id } }.first ?? (online.count == 1 ? online[0] : nil)
     }
 
     /// ⌃⌥V: pobiera schowek i od razu wkleja w aktywnym oknie.
@@ -1071,41 +1094,80 @@ final class FerryModel {
 
     // MARK: Ekran
 
-    private var sharedTarget: (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)? {
-        guard let id = sharedPeerID, let device = devices.first(where: { $0.id == id }), device.online,
+    /// Komputer wspólnej myszy, jeśli jest w sieci (adres + układ).
+    func sharedTarget(_ id: String) -> SharedMouseController.Target? {
+        guard sharedPeerIDs.contains(id), let device = devices.first(where: { $0.id == id }), device.online,
               let (peer, host, port) = address(of: device) else { return nil }
-        return (peer, host, port, currentKvmLayout)
+        return (peer, host, port, currentKvmLayout(for: id))
+    }
+
+    /// Układy wszystkich komputerów wspólnej myszy, które są teraz w sieci (kolejność = pierwszeństwo przy wspólnej krawędzi).
+    var sharedLayouts: [(id: String, layout: KvmLayout)] {
+        sharedPeerIDs.compactMap { id in sharedTarget(id).map { (id, $0.layout) } }
+    }
+
+    func isSharing(with id: String) -> Bool { sharedPeerIDs.contains(id) }
+
+    /// Włącza / wyłącza wspólną mysz z komputerem; nowy dostaje pierwszą wolną krawędź pulpitu.
+    func setSharing(_ on: Bool, with id: String) {
+        if on {
+            guard !sharedPeerIDs.contains(id) else { return }
+            if sharedEdges[id] == nil, kvmLayouts[id] == nil {
+                let used = Set(sharedPeerIDs.map { sharedEdge(for: $0) })
+                sharedEdges[id] = [ScreenEdge.right, .left, .top, .bottom].first { !used.contains($0) } ?? .right
+            }
+            sharedPeerIDs.append(id)
+        } else {
+            sharedPeerIDs.removeAll { $0 == id }
+        }
     }
 
     static var monitorBoxes: [Box] { SharedMouseController.monitors.map(Box.init) }
 
-    /// Zapisany układ, jeśli pasuje do obecnych monitorów; inaczej cała krawędź pulpitu (jak przed 1.4).
-    var currentKvmLayout: KvmLayout {
-        let monitors = Self.monitorBoxes
-        if let saved = savedKvmLayout, monitors.contains(saved.monitor), !monitors.contains(where: { $0.overlaps(saved.remote) }) {
-            return saved
-        }
-        return KvmLayout.whole(Box(SharedMouseController.desktop), edge: sharedEdge)
+    /// Krawędź pulpitu dla komputera (bez własnego układu): zapisana albo prawa.
+    func sharedEdge(for id: String) -> ScreenEdge {
+        kvmLayouts[id]?.edge ?? sharedEdges[id] ?? .right
     }
 
-    var hasCustomKvmLayout: Bool { savedKvmLayout != nil && currentKvmLayout == savedKvmLayout }
-
-    func saveKvmLayout(_ layout: KvmLayout?) {
-        savedKvmLayout = layout
-        if let layout { sharedEdge = layout.edge }
+    /// Inna krawędź całego pulpitu — własny układ ekranów przestaje obowiązywać.
+    func setSharedEdge(_ edge: ScreenEdge, for id: String) {
+        kvmLayouts[id] = nil
+        sharedEdges[id] = edge
         sharedMouse.refreshTarget()
     }
 
+    /// Zapisany układ, jeśli pasuje do obecnych monitorów; inaczej cała krawędź pulpitu (jak przed 1.4).
+    func currentKvmLayout(for id: String) -> KvmLayout {
+        let monitors = Self.monitorBoxes
+        if let saved = kvmLayouts[id], monitors.contains(saved.monitor), !monitors.contains(where: { $0.overlaps(saved.remote) }) {
+            return saved
+        }
+        return KvmLayout.whole(Box(SharedMouseController.desktop), edge: sharedEdges[id] ?? kvmLayouts[id]?.edge ?? .right)
+    }
+
+    func hasCustomKvmLayout(for id: String) -> Bool { kvmLayouts[id] != nil && currentKvmLayout(for: id) == kvmLayouts[id] }
+
+    func saveKvmLayout(_ layout: KvmLayout?, for id: String) {
+        kvmLayouts[id] = layout
+        if let layout { sharedEdges[id] = layout.edge }
+        sharedMouse.refreshTarget()
+    }
+
+    /// Prostokąty pozostałych komputerów wspólnej myszy (do edytora układu — żeby ich nie zasłaniać).
+    func otherSharedRemotes(than id: String) -> [Box] {
+        sharedPeerIDs.filter { $0 != id }.map { currentKvmLayout(for: $0).remote }
+    }
+
     /// „Po prawej od monitora głównego” — opis w ustawieniach.
-    var kvmLayoutText: String {
-        let layout = currentKvmLayout
+    func kvmLayoutText(for id: String) -> String {
+        let layout = currentKvmLayout(for: id)
         let side = switch layout.edge {
         case .left: String(localized: "Po lewej")
         case .right: String(localized: "Po prawej")
         case .top: String(localized: "Nad")
         case .bottom: String(localized: "Pod")
         }
-        guard hasCustomKvmLayout else { return String(localized: "\(side) od całego pulpitu") }
+        guard hasCustomKvmLayout(for: id) else { return String(localized: "\(side) od całego pulpitu") }
         if Self.monitorBoxes.count == 1 { return String(localized: "\(side) od ekranu") }
         let isMain = layout.monitor == Box(CGDisplayBounds(CGMainDisplayID()))
         return isMain ? String(localized: "\(side) od monitora głównego") : String(localized: "\(side) od monitora bocznego")
@@ -1133,7 +1195,7 @@ final class FerryModel {
     /// Włącza nasłuch krawędzi, gdy wybrano komputer (wymaga zgody „Dostępność”).
     func updateSharedMouse() {
         guard !Self.isRunningTests else { return }
-        if sharedPeerID == nil {
+        if sharedPeerIDs.isEmpty {
             sharedMouse.stop()
             sharedError = nil
         } else if !sharedMouse.start() {

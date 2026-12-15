@@ -148,11 +148,11 @@ struct DeviceRow: View {
                                systemImage: "arrow.triangle.2.circlepath") {
                             model.setSync(!model.isSyncing(with: device.id), with: device)
                         }
-                        Button(model.sharedPeerID == device.id ? "Wyłącz wspólną mysz" : "Wspólna mysz i klawiatura",
+                        Button(model.isSharing(with: device.id) ? "Wyłącz wspólną mysz" : "Wspólna mysz i klawiatura",
                                systemImage: "cursorarrow.motionlines") {
-                            model.sharedPeerID = model.sharedPeerID == device.id ? nil : device.id
+                            model.setSharing(!model.isSharing(with: device.id), with: device.id)
                         }
-                        if model.sharedPeerID == device.id {
+                        if model.isSharing(with: device.id) {
                             Button("Układ ekranów…", systemImage: "rectangle.split.2x1") { LayoutWindow.show(model: model, device: device) }
                         }
                         if device.manualHost != nil {

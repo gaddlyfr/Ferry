@@ -32,6 +32,8 @@ struct LayoutView: View {
     /// Monitory drugiego komputera w tych samych współrzędnych co `monitors` (przesuwane razem). Starsza wersja — jeden prostokąt.
     @State private var screens: [RemoteScreen] = []
     @State private var dragOffset: CGSize = .zero
+    /// Pozostałe komputery wspólnej myszy — szare, nie można na nie nachodzić.
+    @State private var others: [Box] = []
 
     struct RemoteScreen: Equatable {
         var id: Int?
@@ -59,12 +61,12 @@ struct LayoutView: View {
                 Text(hint).font(.caption).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Cała krawędź pulpitu") {
-                    model.saveKvmLayout(nil)
+                    model.saveKvmLayout(nil, for: device.id)
                     close()
                 }
                 .help(Text("Bez układu — jak w starszych wersjach"))
                 Button("Zapisz") {
-                    model.saveKvmLayout(layout)
+                    model.saveKvmLayout(layout, for: device.id)
                     close()
                 }
                 .buttonStyle(.glow)
@@ -83,8 +85,10 @@ struct LayoutView: View {
     private func load() async {
         // Na start: zapisany układ albo drugi komputer (16:10, wysokość głównego) przy krawędzi pulpitu.
         let main = mainBox
-        let start = model.hasCustomKvmLayout ? model.currentKvmLayout : place(w: main.h * 16 / 10, h: main.h, edge: model.currentKvmLayout.edge)
+        let current = model.currentKvmLayout(for: device.id)
+        let start = model.hasCustomKvmLayout(for: device.id) ? current : place(w: main.h * 16 / 10, h: main.h, edge: current.edge)
         layout = start
+        others = model.otherSharedRemotes(than: device.id)
         screens = [RemoteScreen(id: start.display, box: start.remote, main: true)]
         guard let displays = await model.remoteDisplays(of: device), let remoteMain = displays.first(where: \.main) ?? displays.first else { return }
         // Wszystkie monitory drugiego komputera w prawdziwym ułożeniu (od 1.8.7); skala: jego główny = wysokość naszego głównego.
@@ -123,7 +127,7 @@ struct LayoutView: View {
 
     /// Skala i przesunięcie: wszystko (z zapasem na przeciąganie) mieści się na planszy.
     private func transform(_ layout: KvmLayout) -> (scale: CGFloat, dx: CGFloat, dy: CGFloat) {
-        let all = monitors + [layout.remote] + screens.map(\.box)
+        let all = monitors + [layout.remote] + screens.map(\.box) + others
         let left = all.map(\.x).min()!, top = all.map(\.y).min()!, right = all.map(\.right).max()!, bottom = all.map(\.bottom).max()!
         let margin = CGFloat(max(layout.remote.w, layout.remote.h)) * 0.35
         let scale = min(board.width / (CGFloat(right - left) + 2 * margin), board.height / (CGFloat(bottom - top) + 2 * margin))
@@ -155,6 +159,15 @@ struct LayoutView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.Colors.border))
                 .offset(x: r.minX, y: r.minY)
             }
+            ForEach(Array(others.enumerated()), id: \.offset) { _, box in
+                let r = rect(box, t)
+                Image(systemName: "desktopcomputer").font(.title3).foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(width: r.width, height: r.height)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Colors.elevated.opacity(0.6)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.Colors.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    .offset(x: r.minX, y: r.minY)
+                    .help(Text("Inny komputer wspólnej myszy"))
+            }
             ForEach(Array(screens.enumerated()), id: \.offset) { _, screen in
                 let r = rect(screen.box, t)
                 let touching = screen.box == layout.remote
@@ -180,7 +193,11 @@ struct LayoutView: View {
                         let dx = Int((value.translation.width / t.scale).rounded()), dy = Int((value.translation.height / t.scale).rounded())
                         dragOffset = .zero
                         let moved = screens.map { (id: $0.id, box: Box($0.box.x + dx, $0.box.y + dy, $0.box.w, $0.box.h)) }
-                        if let snapped = KvmLayout.snapGroup(monitors, moved) {
+                        if let snapped = KvmLayout.snapGroup(monitors, moved),
+                           !moved.contains(where: { item in
+                               let box = Box(item.box.x + snapped.dx, item.box.y + snapped.dy, item.box.w, item.box.h)
+                               return others.contains { $0.overlaps(box) }
+                           }) {
                             self.layout = snapped.layout
                             screens = zip(moved, screens).map { item, old in
                                 RemoteScreen(id: item.id, box: Box(item.box.x + snapped.dx, item.box.y + snapped.dy, item.box.w, item.box.h), main: old.main)

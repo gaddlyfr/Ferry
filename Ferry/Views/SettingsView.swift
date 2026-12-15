@@ -65,29 +65,12 @@ struct SettingsView: View {
                         .font(.caption2).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 section("Wspólna mysz i klawiatura") {
-                    Picker("Steruj komputerem", selection: $model.sharedPeerID) {
-                        Text("Wyłączone").tag(String?.none)
-                        ForEach(model.devices.filter(\.paired)) { device in Text(device.name).tag(Optional(device.id)) }
+                    let paired = model.devices.filter(\.paired)
+                    if paired.isEmpty {
+                        Text("Brak sparowanych komputerów.").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
                     }
-                    Picker("Kursor wyjeżdża przez krawędź", selection: Binding(get: { model.sharedEdge }, set: { edge in
-                        // Inna krawędź całego pulpitu — własny układ ekranów przestaje obowiązywać.
-                        model.saveKvmLayout(nil)
-                        model.sharedEdge = edge
-                    })) {
-                        Text("prawą").tag(ScreenEdge.right)
-                        Text("lewą").tag(ScreenEdge.left)
-                        Text("górną").tag(ScreenEdge.top)
-                        Text("dolną").tag(ScreenEdge.bottom)
-                    }
-                    HStack {
-                        Text("Układ ekranów: \(model.kvmLayoutText)").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                        Spacer()
-                        Button("Ustaw…") {
-                            if let device = model.devices.first(where: { $0.id == model.sharedPeerID }) {
-                                LayoutWindow.show(model: model, device: device)
-                            }
-                        }
-                        .disabled(model.sharedPeerID == nil)
+                    ForEach(paired) { device in
+                        sharedMouseRow(device)
                     }
                     HStack {
                         Text("Szybkość kursora na drugim komputerze")
@@ -171,6 +154,31 @@ struct SettingsView: View {
             Text(title).font(.caption)
             Spacer()
             if !granted { Button("Zezwól…", action: request).controlSize(.small) }
+        }
+    }
+
+    /// Komputer wspólnej myszy: włączony, przez którą krawędź wyjeżdża kursor i układ ekranów.
+    @ViewBuilder
+    private func sharedMouseRow(_ device: DeviceItem) -> some View {
+        let on = model.isSharing(with: device.id)
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { on }, set: { model.setSharing($0, with: device.id) })) {
+                Label(device.name, systemImage: device.symbol)
+            }
+            if on {
+                Picker("Kursor wyjeżdża przez krawędź", selection: Binding(get: { model.sharedEdge(for: device.id) },
+                                                                          set: { model.setSharedEdge($0, for: device.id) })) {
+                    Text("prawą").tag(ScreenEdge.right)
+                    Text("lewą").tag(ScreenEdge.left)
+                    Text("górną").tag(ScreenEdge.top)
+                    Text("dolną").tag(ScreenEdge.bottom)
+                }
+                HStack {
+                    Text("Układ ekranów: \(model.kvmLayoutText(for: device.id))").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                    Spacer()
+                    Button("Ustaw…") { LayoutWindow.show(model: model, device: device) }
+                }
+            }
         }
     }
 

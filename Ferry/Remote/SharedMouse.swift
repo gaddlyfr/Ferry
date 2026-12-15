@@ -12,8 +12,10 @@ import Carbon.HIToolbox
 final class SharedMouseController {
     typealias Target = (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)
 
-    /// Dokąd kursor ma „wyjeżdżać”: urządzenie + układ ekranów (krawędź monitora i wspólny odcinek). nil = wyłączone.
-    var target: () -> Target? = { nil } {
+    /// Komputer o danym id, jeśli jest w sieci: adres + układ ekranów (krawędź monitora i wspólny odcinek).
+    var target: (String) -> Target? = { _ in nil }
+    /// Układy wszystkich komputerów, na które może wyjechać kursor (każdy przez swoją krawędź).
+    var layouts: () -> [(id: String, layout: KvmLayout)] = { [] } {
         didSet { refreshTarget() }
     }
     var node: FerryNode?
@@ -111,8 +113,8 @@ final class SharedMouseController {
 
     /// Kopia układu dla wątku przechwytywania (nil = nie ma dokąd wyjechać: brak urządzenia albo poza siecią).
     func refreshTarget() {
-        let layout = target()?.layout
-        tap.withState { $0.layout = layout }
+        let layouts = layouts()
+        tap.withState { $0.layouts = layouts }
     }
 
     /// Wszystkie ekrany razem (bez układu kursor wyjeżdża za krawędź całego pulpitu).
@@ -129,7 +131,7 @@ final class SharedMouseController {
 
     /// Kursor dotknął krawędzi (zgłoszone przez wątek przechwytywania, który już schował kursor, jeśli nie ma przeciągania).
     private func beginCrossing(_ crossing: SharedMouseTap.Crossing) {
-        guard let target = target(), let node else {
+        guard let target = target(crossing.peerID), let node else {
             tap.abortCrossing(cooldown: 1)
             return
         }
@@ -245,8 +247,8 @@ final class SharedMouseTap: @unchecked Sendable {
         var pump: InputPump?
         /// Ruch zebrany w trakcie łączenia (kursor stoi przy krawędzi, ale delty płyną) — wysyłany na start sesji.
         var pendingMove = (dx: 0.0, dy: 0.0)
-        /// Kopia układu (odświeżana przez wątek główny); nil = nie ma dokąd wyjechać.
-        var layout: KvmLayout?
+        /// Kopia układów (odświeżana przez wątek główny); pusta = nie ma dokąd wyjechać.
+        var layouts: [(id: String, layout: KvmLayout)] = []
         var suspended = false
         var cooldownUntil = Date.distantPast
         var options = Options()
@@ -273,6 +275,7 @@ final class SharedMouseTap: @unchecked Sendable {
     static let systemDefined = CGEventType(rawValue: 14)!
 
     struct Crossing {
+        let peerID: String
         let point: CGPoint
         let position: Double
         let dragging: Bool
@@ -522,7 +525,7 @@ final class SharedMouseTap: @unchecked Sendable {
             return true
         case kVK_ANSI_K:
             guard down, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return true }
-            guard !state.suspended, !state.connecting, let layout = state.layout else { return true }
+            guard !state.suspended, !state.connecting, let (peerID, layout) = state.layouts.first else { return true }
             let (start, end) = layout.segment
             let middle = (start + end) / 2
             let point: (x: Int, y: Int) = switch layout.edge {
@@ -536,7 +539,7 @@ final class SharedMouseTap: @unchecked Sendable {
                 state.locked = false
                 onLockChange?(false)
             }
-            beginCrossing(at: CGPoint(x: point.x, y: point.y), position: position, dragging: false, layout: layout)
+            beginCrossing(peerID, at: CGPoint(x: point.x, y: point.y), position: position, dragging: false, layout: layout)
             return true
         default:
             return false
@@ -545,18 +548,21 @@ final class SharedMouseTap: @unchecked Sendable {
 
     /// Najpierw tania geometria (to wołane przy każdym ruchu myszy), dopiero przy krawędzi — zgłoszenie do wątku głównego.
     private func checkEdge(_ point: CGPoint, dragging: Bool) {
-        guard !state.suspended, !state.connecting, !state.locked, let layout = state.layout, Date() > state.cooldownUntil else { return }
+        guard !state.suspended, !state.connecting, !state.locked, !state.layouts.isEmpty, Date() > state.cooldownUntil else { return }
         let x = Int(point.x.rounded(.down)), y = Int(point.y.rounded(.down))
-        guard let position = layout.exit(x: x, y: y) else {
+        // Pierwszy komputer, przez którego krawędź właśnie wyjeżdża kursor (kilka komputerów = kilka krawędzi).
+        guard let (peerID, layout, position) = state.layouts.lazy.compactMap({ item in
+            item.layout.exit(x: x, y: y).map { (item.id, item.layout, $0) }
+        }).first else {
             state.gate.reset()
             return
         }
         guard state.gate.allows(layout, x: x, y: y) else { return }
-        beginCrossing(at: point, position: position, dragging: dragging, layout: layout)
+        beginCrossing(peerID, at: point, position: position, dragging: dragging, layout: layout)
     }
 
     /// Start przejścia (pod blokadą): kursor znika przy krawędzi, wątek główny łączy się z drugim komputerem.
-    private func beginCrossing(at point: CGPoint, position: Double, dragging: Bool, layout: KvmLayout) {
+    private func beginCrossing(_ peerID: String, at point: CGPoint, position: Double, dragging: Bool, layout: KvmLayout) {
         state.connecting = true
         state.pendingMove = (0, 0)
         // Bez przeciągania kursor znika od razu (jak na Windows), a nie dopiero po połączeniu — przejście bez zatrzymania przy krawędzi.
@@ -576,7 +582,7 @@ final class SharedMouseTap: @unchecked Sendable {
                 }
             }
         }
-        onEdge?(Crossing(point: point, position: position, dragging: dragging, layout: layout))
+        onEdge?(Crossing(peerID: peerID, point: point, position: position, dragging: dragging, layout: layout))
     }
 
     /// Klawisz multimedialny z NX_SYSDEFINED (podtyp 8): kod W3C i wciśnięcie; nil = inne zdarzenie systemowe.
