@@ -16,7 +16,8 @@ plist="$src/Contents/Info.plist"
 [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist") == 'com.local.ferry' ]]
 version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")
 [[ $version =~ ^[0-9]+(\.[0-9]+)+$ ]]
-lipo "$src/Contents/MacOS/$app" -verify_arch arm64 x86_64
+lipo "$src/Contents/MacOS/$app" -verify_arch arm64
+lipo "$src/Contents/MacOS/$app" -verify_arch x86_64
 mkdir "$dest"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
