@@ -373,8 +373,8 @@ final class InputInjector: InputSink, @unchecked Sendable {
         let previous = location
         cursor = point
         let type: CGEventType = buttonsDown.contains(0) ? .leftMouseDragged : buttonsDown.contains(1) ? .rightMouseDragged
-            : buttonsDown.contains(2) ? .otherMouseDragged : .mouseMoved
-        let button: CGMouseButton = buttonsDown.contains(1) ? .right : buttonsDown.contains(2) ? .center : .left
+            : buttonsDown.isDisjoint(with: [2, 3, 4]) ? .mouseMoved : .otherMouseDragged
+        let button: CGMouseButton = buttonsDown.contains(1) ? .right : buttonsDown.isDisjoint(with: [2, 3, 4]) ? .left : .center
         guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
         // Przesunięcie też w polach delta — część programów (np. przeciąganie suwaków, gry) czyta tylko je.
         event.setDoubleValueField(.mouseEventDeltaX, value: point.x - previous.x)
@@ -443,7 +443,7 @@ final class InputInjector: InputSink, @unchecked Sendable {
         let point = location
         let (type, cgButton): (CGEventType, CGMouseButton) = switch button {
         case 1: (down ? .rightMouseDown : .rightMouseUp, .right)
-        case 2: (down ? .otherMouseDown : .otherMouseUp, .center)
+        case 2, 3, 4: (down ? .otherMouseDown : .otherMouseUp, .center)
         default: (down ? .leftMouseDown : .leftMouseUp, .left)
         }
         if down {
@@ -460,6 +460,8 @@ final class InputInjector: InputSink, @unchecked Sendable {
         }
         let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: cgButton)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(lastClick?.count ?? 1))
+        // Boczne przyciski (wstecz / dalej) to w macOS „inne” przyciski o numerach 3 i 4.
+        if button >= 2 { event?.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button)) }
         event?.flags = flags
         event?.postInjected()
     }

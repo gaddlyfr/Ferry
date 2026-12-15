@@ -407,7 +407,7 @@ final class RemoteTests: XCTestCase {
     }
 
     func testInputEventJSONRoundTrip() {
-        let events: [InputEvent] = [.move(x: 0.1, y: 0.9), .relative(dx: -3, dy: 4), .button(2, down: false), .scroll(dx: 0, dy: -3),
+        let events: [InputEvent] = [.move(x: 0.1, y: 0.9), .relative(dx: -3, dy: 4), .button(2, down: false), .button(4, down: true), .scroll(dx: 0, dy: -3),
                                     .key(code: "Digit7", down: true)]
         for event in events {
             let json = try! JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: event.json)) as! [String: Any]

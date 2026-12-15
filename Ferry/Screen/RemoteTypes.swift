@@ -6,7 +6,7 @@ enum InputEvent: Equatable, Sendable {
     case move(x: Double, y: Double)
     /// Ruch względny w punktach ekranu (wspólna mysz).
     case relative(dx: Double, dy: Double)
-    /// 0 lewy, 1 prawy, 2 środkowy.
+    /// 0 lewy, 1 prawy, 2 środkowy, 3 boczny „wstecz”, 4 boczny „dalej” (od Mac 2.3; starsze wersje pomijają 3 i 4).
     case button(Int, down: Bool)
     /// W liniach; dodatnie dy = w dół.
     case scroll(dx: Double, dy: Double)
@@ -33,7 +33,7 @@ enum InputEvent: Equatable, Sendable {
             guard let dx = number("dx"), let dy = number("dy") else { return nil }
             self = .relative(dx: min(max(dx, -2000), 2000), dy: min(max(dy, -2000), 2000))
         case "button":
-            guard let b = json["b"] as? Int, (0...2).contains(b), let down = json["down"] as? Bool else { return nil }
+            guard let b = json["b"] as? Int, (0...4).contains(b), let down = json["down"] as? Bool else { return nil }
             self = .button(b, down: down)
         case "scroll":
             self = .scroll(dx: min(max(number("dx") ?? 0, -50), 50), dy: min(max(number("dy") ?? 0, -50), 50))

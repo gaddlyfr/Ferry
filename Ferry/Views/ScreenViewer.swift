@@ -153,8 +153,11 @@ final class ScreenView: NSView {
     override func mouseUp(with event: NSEvent) { release(0, event) }
     override func rightMouseDown(with event: NSEvent) { press(1, event) }
     override func rightMouseUp(with event: NSEvent) { release(1, event) }
-    override func otherMouseDown(with event: NSEvent) { press(2, event) }
-    override func otherMouseUp(with event: NSEvent) { release(2, event) }
+    override func otherMouseDown(with event: NSEvent) { if let b = Self.otherButton(event) { press(b, event) } }
+    override func otherMouseUp(with event: NSEvent) { if let b = Self.otherButton(event) { release(b, event) } }
+
+    /// Środkowy (2) albo boczne wstecz / dalej (3, 4); dalsze przyciski pomijane.
+    private static func otherButton(_ event: NSEvent) -> Int? { (2...4).contains(event.buttonNumber) ? event.buttonNumber : nil }
 
     private func press(_ button: Int, _ event: NSEvent) {
         send(position(event))

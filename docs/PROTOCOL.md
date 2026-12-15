@@ -155,7 +155,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
   - `quality` wyznacza przepływność (ok. 4 / 8 / 16 Mbit/s dla 1080p przy jakości niskiej / średniej / wysokiej, proporcjonalnie do rozdzielczości)
 - Klient może w dowolnej chwili wysłać `input` (ignorowane, gdy sterowanie niedozwolone):
   - `{"t":"input","k":"move","x":0.5,"y":0.25}` — współrzędne 0…1 względem udostępnianego ekranu
-  - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora)
+  - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora); od Mac 2.3 także 3 boczny „wstecz” i 4 boczny „dalej” — starsze wersje i Windows 2.0 takie zdarzenie pomijają (nieznany numer przycisku = brak zdarzenia, nigdy „lewy”)
   - `{"t":"input","k":"scroll","dx":0,"dy":-3}` — w liniach (dodatnie dy = w dół)
   - `{"t":"input","k":"key","code":"KeyA","down":true}` — `code` jak w `KeyboardEvent.code` (W3C), lista w `testvectors/v1.json` → `keyCodes`
 - Koniec: klient `{"t":"bye"}` albo zamknięcie połączenia.
