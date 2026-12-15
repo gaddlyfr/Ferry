@@ -3,82 +3,103 @@ import ApplicationServices
 
 /// Wspólna mysz i klawiatura po stronie sterującej (PROTOCOL 6.5): kursor wyjeżdża za ustawioną krawędź ekranu Maca
 /// i steruje drugim komputerem. Wymaga zgody „Dostępność” (przechwytywanie zdarzeń).
+///
+/// Przechwytywanie (`SharedMouseTap`) działa na własnym wątku: każde zdarzenie myszy w systemie przechodzi przez nie,
+/// więc zajęty wątek główny Ferry (okno „Sieć”, długa lista) nie może spowalniać kursora w całym systemie.
+/// Tutaj (wątek główny) zostaje tylko to, co rzadkie: łączenie, przejęcie i oddanie kursora.
 @MainActor
 final class SharedMouseController {
+    typealias Target = (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)
+
     /// Dokąd kursor ma „wyjeżdżać”: urządzenie + układ ekranów (krawędź monitora i wspólny odcinek). nil = wyłączone.
-    var target: () -> (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)? = { nil }
+    var target: () -> Target? = { nil } {
+        didSet { refreshTarget() }
+    }
     var node: FerryNode?
     /// Zmiana stanu (do wskaźnika w pasku menu): nazwa sterowanego komputera albo nil.
     var onChange: ((String?) -> Void)?
     var onError: ((String) -> Void)?
 
     private(set) var activePeer: String?
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
+    private let tap = SharedMouseTap()
     private var session: SharedInput?
-    private var pump: InputPump?
     private var keepAlive: Task<Void, Never>?
-    private var connecting = false
-    private var cooldownUntil = Date.distantPast
+    /// Układ, przez który kursor wyjechał — tędy wraca.
     private var layout: KvmLayout?
-    /// Ruch zebrany w trakcie łączenia (kursor stoi przy krawędzi, ale delty płyną) — wysyłany na start sesji.
-    private var pendingMove = (dx: 0.0, dy: 0.0)
-    /// Gdzie stoi schowany kursor podczas sterowania — macOS potrafi go znów „przyczepić” do myszy, wtedy wraca tutaj.
-    private var parked: CGPoint?
-    /// Przeciąganie plików przez krawędź (PROTOCOL 7.5): licznik schowka przeciągania przy wciśnięciu przycisku
-    /// i czy łapacz pod kursorem czeka na puszczenie.
+    /// Odświeżanie zapamiętanego celu (urządzenie w sieci, układ ekranów) — wątek przechwytywania czyta tylko kopię.
+    private var refresher: Timer?
+    private var screenObserver: NSObjectProtocol?
+    /// Przeciąganie plików przez krawędź (PROTOCOL 7.5): licznik schowka przeciągania przy wciśnięciu przycisku.
     private var dragChangeCount = NSPasteboard(name: .drag).changeCount
-    private var catching = false
+
     /// Znacznik naszych własnych zdarzeń (łapacz, zdarzenia od drugiego komputera) — przepuszczane bez zmian
     /// i bez sprawdzania krawędzi (inaczej sterowany Mac „odbijał” kursor z powrotem na drugi komputer).
     nonisolated static let marker: Int64 = 0x4645_5259
 
-    var isRunning: Bool { tap != nil }
+    var isRunning: Bool { tap.isRunning }
     /// Ten Mac jest teraz sterowany wspólną myszą drugiego komputera — sam nie przejmuje kursora.
-    var suspended = false
+    var suspended: Bool {
+        get { tap.withState { $0.suspended } }
+        set { tap.withState { $0.suspended = newValue } }
+    }
     /// Kursor u drugiego komputera albo w drodze — wtedy nie przyjmujemy jego wspólnej myszy (`kvm-busy`).
-    var isBusy: Bool { activePeer != nil || connecting }
-    /// Kursor już schowany i odczepiony przy krawędzi, sesja jeszcze się łączy.
-    private var hidden = false
+    var isBusy: Bool { activePeer != nil || tap.withState { $0.active || $0.connecting } }
+
+    init() {
+        tap.onEdge = { [weak self] crossing in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.beginCrossing(crossing) } }
+        }
+        tap.onLeftDown = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.dragChangeCount = NSPasteboard(name: .drag).changeCount } }
+        }
+        tap.onEscape = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.release(at: nil) } }
+        }
+        tap.onCatchEnd = {
+            DispatchQueue.main.async { MainActor.assumeIsolated { DropCatcher.shared.hide(after: 0.3) } }
+        }
+    }
 
     /// Włącza nasłuch krawędzi (pasywny, zdarzenia przechodzą dalej). Zwraca false bez zgody „Dostępność”.
     @discardableResult
     func start() -> Bool {
-        guard tap == nil else { return true }
-        guard AXIsProcessTrusted() else { return false }
-        let types: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseDown, .leftMouseUp,
-                                    .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown, .keyUp, .flagsChanged]
-        let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
-        let callback: CGEventTapCallBack = { _, type, event, refcon in
-            guard let refcon else { return Unmanaged.passUnretained(event) }
-            let controller = Unmanaged<SharedMouseController>.fromOpaque(refcon).takeUnretainedValue()
-            return MainActor.assumeIsolated { controller.handle(type, event) }
+        guard !tap.isRunning else { return true }
+        guard AXIsProcessTrusted(), tap.start() else { return false }
+        refreshTarget()
+        let refresher = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshTarget() }
         }
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                          eventsOfInterest: mask, callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        else { return false }
-        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        self.tap = tap
-        self.source = source
+        refresher.tolerance = 0.3
+        RunLoop.main.add(refresher, forMode: .common)
+        self.refresher = refresher
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
+                                                                queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshTarget() }
+        }
         return true
     }
 
     func stop() {
         release(at: nil)
-        unhide()
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        tap = nil
-        source = nil
+        tap.abortCrossing(cooldown: 0)
+        refresher?.invalidate()
+        refresher = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
+        tap.stop()
+    }
+
+    /// Kopia układu dla wątku przechwytywania (nil = nie ma dokąd wyjechać: brak urządzenia albo poza siecią).
+    func refreshTarget() {
+        let layout = target()?.layout
+        tap.withState { $0.layout = layout }
     }
 
     /// Wszystkie ekrany razem (bez układu kursor wyjeżdża za krawędź całego pulpitu).
-    static var desktop: CGRect { monitors.reduce(CGRect.null) { $0.union($1) } }
+    nonisolated static var desktop: CGRect { monitors.reduce(CGRect.null) { $0.union($1) } }
 
     /// Monitory we współrzędnych z lewego górnego rogu ekranu głównego (CGDisplayBounds).
-    static var monitors: [CGRect] {
+    nonisolated static var monitors: [CGRect] {
         var count: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &count)
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
@@ -86,71 +107,29 @@ final class SharedMouseController {
         return ids.prefix(Int(count)).filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay }.map(CGDisplayBounds)
     }
 
-    private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return Unmanaged.passUnretained(event)
+    /// Kursor dotknął krawędzi (zgłoszone przez wątek przechwytywania, który już schował kursor, jeśli nie ma przeciągania).
+    private func beginCrossing(_ crossing: SharedMouseTap.Crossing) {
+        guard let target = target(), let node else {
+            tap.abortCrossing(cooldown: 1)
+            return
         }
-        if event.getIntegerValueField(.eventSourceUserData) == Self.marker { return Unmanaged.passUnretained(event) }
-        guard activePeer != nil else {
-            if type == .leftMouseDown { dragChangeCount = NSPasteboard(name: .drag).changeCount }
-            // Ruch zbierany tylko, gdy kursor jest już schowany (po powrocie kursora do pracy ruch należy do tego Maca).
-            if connecting, hidden, type == .mouseMoved || type == .leftMouseDragged {
-                pendingMove.dx += event.getDoubleValueField(.mouseEventDeltaX)
-                pendingMove.dy += event.getDoubleValueField(.mouseEventDeltaY)
-            }
-            // Łączenie w toku z już schowanym kursorem: mysz należy do drugiego komputera (ruch zebrany wyżej), klawiatura jeszcze tutaj.
-            if hidden, ![.keyDown, .keyUp, .flagsChanged].contains(type) { return nil }
-            if type == .mouseMoved || type == .leftMouseDragged { checkEdge(event.location, dragging: type == .leftMouseDragged) }
-            return Unmanaged.passUnretained(event)
-        }
-        // Puszczenie przycisku przy przeciąganiu plików: także tutaj, żeby trafiło w łapacz (Finder kończy przeciąganie).
-        if type == .leftMouseUp, catching {
-            forward(type, event)
-            catching = false
-            DropCatcher.shared.hide(after: 0.3)
-            return Unmanaged.passUnretained(event)
-        }
-        forward(type, event)
-        return nil // przechwycone — ten Mac ich nie dostaje
-    }
-
-    private func checkEdge(_ point: CGPoint, dragging: Bool) {
-        guard !suspended, !connecting, activePeer == nil, Date() > cooldownUntil, let target = target(), let node else { return }
-        guard let position = target.layout.exit(x: Int(point.x.rounded(.down)), y: Int(point.y.rounded(.down))) else { return }
+        layout = crossing.layout
         // Przy krawędzi z wciśniętym przyciskiem i plikami w schowku przeciągania — łapacz pod kursorem.
-        let files = dragging ? DropCatcher.draggedFiles(since: dragChangeCount) : []
+        let files = crossing.dragging ? DropCatcher.draggedFiles(since: dragChangeCount) : []
         if !files.isEmpty {
-            DropCatcher.shared.show(at: point)
-            wiggle(at: point, edge: target.layout.edge)
-        }
-        connecting = true
-        pendingMove = (0, 0)
-        layout = target.layout
-        // Bez przeciągania kursor znika od razu (jak na Windows), a nie dopiero po połączeniu — przejście bez zatrzymania przy krawędzi.
-        if !dragging {
-            hide(at: point)
-            // Wolne łączenie (słabe Wi-Fi, kilka adresów do sprawdzenia): mysz nie może być „zamrożona” — po chwili kursor
-            // wraca do pracy, a przejście i tak nastąpi po połączeniu.
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(1500))
-                guard let self, self.connecting, self.hidden else { return }
-                self.pendingMove = (0, 0)
-                self.unhide()
-            }
+            DropCatcher.shared.show(at: crossing.point)
+            Self.wiggle(at: crossing.point, edge: crossing.layout.edge)
         }
         Task {
-            defer { connecting = false }
             do {
                 let session = try await node.openShared(with: target.peer, host: target.host, port: target.port,
-                                                        edge: target.layout.edge.opposite, position: position,
-                                                        display: target.layout.display)
+                                                        edge: crossing.layout.edge.opposite, position: crossing.position,
+                                                        display: crossing.layout.display)
                 capture(session, peerName: target.peer.name)
                 if !files.isEmpty { sendDragged(files, session: session, target: target) }
             } catch {
                 if !files.isEmpty { DropCatcher.shared.hide() }
-                unhide()
-                cooldownUntil = Date().addingTimeInterval(3)
+                tap.abortCrossing(cooldown: 3)
                 onError?(error.localizedDescription)
             }
         }
@@ -159,18 +138,9 @@ final class SharedMouseController {
     private func capture(_ session: SharedInput, peerName: String) {
         self.session = session
         activePeer = peerName
-        // Kursor stoi w miejscu i znika; ruchy dalej przychodzą jako przesunięcia.
-        if !hidden {
-            CGAssociateMouseAndMouseCursorPosition(0)
-            CGDisplayHideCursor(CGMainDisplayID())
-            parked = CGEvent(source: nil)?.location
-        }
-        hidden = false
         // Jedna kolejka: kolejność zachowana, ruchy łączone, gdy sieć nie nadąża (bez narastającego opóźnienia).
-        pump = InputPump { try await session.send($0) }
-        // Ruch z czasu łączenia idzie pierwszy — szybki ruch przez krawędź nie ginie.
-        if pendingMove.dx != 0 || pendingMove.dy != 0 { pump?.push(.relative(dx: pendingMove.dx, dy: pendingMove.dy)) }
-        pendingMove = (0, 0)
+        let pump = InputPump { try await session.send($0) }
+        tap.capture(pump: pump)
         // Mysz stojąca na drugim komputerze dłużej niż 2 min nie może zakończyć sesji (kursor wracał sam).
         keepAlive = Task {
             while !Task.isCancelled {
@@ -186,24 +156,8 @@ final class SharedMouseController {
         onChange?(peerName)
     }
 
-    private func hide(at point: CGPoint) {
-        CGAssociateMouseAndMouseCursorPosition(0)
-        CGDisplayHideCursor(CGMainDisplayID())
-        parked = point
-        hidden = true
-    }
-
-    /// Połączenie się nie udało — kursor wraca do zwykłej pracy.
-    private func unhide() {
-        guard hidden else { return }
-        hidden = false
-        parked = nil
-        CGAssociateMouseAndMouseCursorPosition(1)
-        CGDisplayShowCursor(CGMainDisplayID())
-    }
-
     /// Ruch o 1 pt w głąb ekranu i z powrotem — przeciąganie zauważa łapacz pod kursorem.
-    private func wiggle(at point: CGPoint, edge: ScreenEdge) {
+    private static func wiggle(at point: CGPoint, edge: ScreenEdge) {
         let inward: CGPoint = switch edge {
         case .right: CGPoint(x: point.x - 1, y: point.y)
         case .left: CGPoint(x: point.x + 1, y: point.y)
@@ -212,14 +166,14 @@ final class SharedMouseController {
         }
         for location in [inward, point] {
             let event = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: location, mouseButton: .left)
-            event?.setIntegerValueField(.eventSourceUserData, value: Self.marker)
+            event?.setIntegerValueField(.eventSourceUserData, value: marker)
             event?.post(tap: .cgSessionEventTap)
         }
     }
 
     /// Pliki przeciągnięte przez krawędź: druga strona (z `kvm-drag`) upuści je pod kursorem, starsza — do Pobranych.
-    private func sendDragged(_ files: [URL], session: SharedInput, target: (peer: PairedPeer, host: String, port: UInt16, layout: KvmLayout)) {
-        catching = true
+    private func sendDragged(_ files: [URL], session: SharedInput, target: Target) {
+        tap.withState { $0.catching = true }
         guard let node else { return }
         let batch = UUID().uuidString.lowercased()
         let canDrag = session.canDrag
@@ -236,30 +190,247 @@ final class SharedMouseController {
     /// Oddaje kursor temu Macowi (przy krawędzi, w miejscu `position`).
     private func release(at position: Double?) {
         guard activePeer != nil else { return }
-        if catching {
-            catching = false
-            DropCatcher.shared.hide(after: 0.3)
-        }
-        pump?.finish()
-        pump = nil
+        if tap.endCapture() { DropCatcher.shared.hide(after: 0.3) }
         keepAlive?.cancel()
         keepAlive = nil
         session?.close()
         session = nil
         activePeer = nil
-        parked = nil
-        CGAssociateMouseAndMouseCursorPosition(1)
-        CGDisplayShowCursor(CGMainDisplayID())
         let back = layout ?? KvmLayout.whole(Box(Self.desktop), edge: .right)
         let entry = back.entry(position: position ?? 0.5, inset: 40)
-        let point = CGPoint(x: entry.x, y: entry.y)
-        CGWarpMouseCursorPosition(point)
-        cooldownUntil = Date().addingTimeInterval(0.6)
+        CGWarpMouseCursorPosition(CGPoint(x: entry.x, y: entry.y))
         onChange?(nil)
     }
+}
 
-    private func forward(_ type: CGEventType, _ event: CGEvent) {
-        let send: (InputEvent) -> Void = { [weak self] in self?.pump?.push($0) }
+/// Przechwytywanie zdarzeń wspólnej myszy na osobnym wątku (z własną pętlą zdarzeń). Stan pod blokadą — czyta go
+/// i zmienia także wątek główny (`SharedMouseController`). Rzadkie zdarzenia (krawędź, ⌃⌥⎋) idą do wątku głównego.
+final class SharedMouseTap: @unchecked Sendable {
+    struct State {
+        /// Kursor jest u drugiego komputera — zdarzenia idą do `pump`.
+        var active = false
+        /// Łączenie w toku (kursor dotknął krawędzi).
+        var connecting = false
+        /// Kursor schowany i odczepiony przy krawędzi, sesja jeszcze się łączy.
+        var hidden = false
+        /// Łapacz przeciągania czeka na puszczenie przycisku.
+        var catching = false
+        /// Gdzie stoi schowany kursor — macOS potrafi go znów „przyczepić” do myszy, wtedy wraca tutaj.
+        var parked: CGPoint?
+        var pump: InputPump?
+        /// Ruch zebrany w trakcie łączenia (kursor stoi przy krawędzi, ale delty płyną) — wysyłany na start sesji.
+        var pendingMove = (dx: 0.0, dy: 0.0)
+        /// Kopia układu (odświeżana przez wątek główny); nil = nie ma dokąd wyjechać.
+        var layout: KvmLayout?
+        var suspended = false
+        var cooldownUntil = Date.distantPast
+    }
+
+    struct Crossing {
+        let point: CGPoint
+        let position: Double
+        let dragging: Bool
+        let layout: KvmLayout
+    }
+
+    var onEdge: (@Sendable (Crossing) -> Void)?
+    var onLeftDown: (@Sendable () -> Void)?
+    var onEscape: (@Sendable () -> Void)?
+    var onCatchEnd: (@Sendable () -> Void)?
+
+    private let lock = NSLock()
+    private var state = State()
+    private var machPort: CFMachPort?
+    private var runLoop: CFRunLoop?
+    private var thread: Thread?
+
+    var isRunning: Bool { lock.withLock { machPort != nil } }
+
+    func withState<T>(_ body: (inout State) -> T) -> T {
+        lock.withLock { body(&state) }
+    }
+
+    /// Tworzy przechwytywanie na nowym wątku; false = brak zgody „Dostępność” (macOS nie dał przechwytywania).
+    func start() -> Bool {
+        let ready = DispatchSemaphore(value: 0)
+        var created = false
+        let thread = Thread { [self] in
+            let types: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseDown, .leftMouseUp,
+                                        .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown, .keyUp,
+                                        .flagsChanged]
+            let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+            let callback: CGEventTapCallBack = { _, type, event, refcon in
+                guard let refcon else { return Unmanaged.passUnretained(event) }
+                return Unmanaged<SharedMouseTap>.fromOpaque(refcon).takeUnretainedValue().handle(type, event)
+            }
+            guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                               eventsOfInterest: mask, callback: callback,
+                                               userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
+                ready.signal()
+                return
+            }
+            let source = CFMachPortCreateRunLoopSource(nil, port, 0)
+            let loop = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(loop, source, .commonModes)
+            CGEvent.tapEnable(tap: port, enable: true)
+            lock.withLock {
+                machPort = port
+                runLoop = loop
+            }
+            created = true
+            ready.signal()
+            CFRunLoopRun()
+            CGEvent.tapEnable(tap: port, enable: false)
+            CFRunLoopRemoveSource(loop, source, .commonModes)
+            CFMachPortInvalidate(port)
+        }
+        thread.name = "Ferry.SharedMouse"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        if created { self.thread = thread }
+        return created
+    }
+
+    func stop() {
+        let loop: CFRunLoop? = lock.withLock {
+            defer {
+                machPort = nil
+                runLoop = nil
+            }
+            return runLoop
+        }
+        if let loop { CFRunLoopStop(loop) }
+        thread = nil
+    }
+
+    // MARK: Wątek główny
+
+    /// Sesja gotowa: kursor schowany (jeśli jeszcze nie był), zdarzenia idą do `pump`, najpierw ruch z czasu łączenia.
+    func capture(pump: InputPump) {
+        lock.withLock {
+            if !state.hidden {
+                CGAssociateMouseAndMouseCursorPosition(0)
+                CGDisplayHideCursor(CGMainDisplayID())
+                state.parked = CGEvent(source: nil)?.location
+            }
+            state.hidden = false
+            state.connecting = false
+            state.active = true
+            state.pump = pump
+            if state.pendingMove.dx != 0 || state.pendingMove.dy != 0 {
+                pump.push(.relative(dx: state.pendingMove.dx, dy: state.pendingMove.dy))
+            }
+            state.pendingMove = (0, 0)
+        }
+    }
+
+    /// Koniec sterowania: kursor wraca do pracy. Zwraca true, jeśli czekał łapacz przeciągania (do schowania).
+    func endCapture() -> Bool {
+        lock.withLock {
+            guard state.active else { return false }
+            let catching = state.catching
+            state.active = false
+            state.catching = false
+            state.pump?.finish()
+            state.pump = nil
+            state.parked = nil
+            state.cooldownUntil = Date().addingTimeInterval(0.6)
+            CGAssociateMouseAndMouseCursorPosition(1)
+            CGDisplayShowCursor(CGMainDisplayID())
+            return catching
+        }
+    }
+
+    /// Łączenie się nie udało (albo nie ma już celu) — kursor wraca do zwykłej pracy.
+    func abortCrossing(cooldown: TimeInterval) {
+        lock.withLock {
+            guard state.connecting else { return }
+            state.connecting = false
+            state.pendingMove = (0, 0)
+            state.cooldownUntil = Date().addingTimeInterval(cooldown)
+            unhideLocked()
+        }
+    }
+
+    // MARK: Wątek przechwytywania
+
+    private func unhideLocked() {
+        guard state.hidden else { return }
+        state.hidden = false
+        state.parked = nil
+        CGAssociateMouseAndMouseCursorPosition(1)
+        CGDisplayShowCursor(CGMainDisplayID())
+    }
+
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let port = lock.withLock({ machPort }) { CGEvent.tapEnable(tap: port, enable: true) }
+            return Unmanaged.passUnretained(event)
+        }
+        if event.getIntegerValueField(.eventSourceUserData) == SharedMouseController.marker { return Unmanaged.passUnretained(event) }
+        lock.lock()
+        guard state.active, let pump = state.pump else {
+            let result = handleIdle(type, event)
+            lock.unlock()
+            return result
+        }
+        // Puszczenie przycisku przy przeciąganiu plików: także tutaj, żeby trafiło w łapacz (Finder kończy przeciąganie).
+        let endCatch = type == .leftMouseUp && state.catching
+        if endCatch { state.catching = false }
+        let parked = state.parked
+        lock.unlock()
+        forward(type, event, pump: pump, parked: parked)
+        if endCatch {
+            onCatchEnd?()
+            return Unmanaged.passUnretained(event)
+        }
+        return nil // przechwycone — ten Mac ich nie dostaje
+    }
+
+    /// Kursor u nas (pod blokadą): pilnujemy krawędzi, w trakcie łączenia zbieramy ruch.
+    private func handleIdle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .leftMouseDown { onLeftDown?() }
+        let moving = type == .mouseMoved || type == .leftMouseDragged
+        // Ruch zbierany tylko, gdy kursor jest już schowany (po powrocie kursora do pracy ruch należy do tego Maca).
+        if state.connecting, state.hidden, moving {
+            state.pendingMove.dx += event.getDoubleValueField(.mouseEventDeltaX)
+            state.pendingMove.dy += event.getDoubleValueField(.mouseEventDeltaY)
+        }
+        // Łączenie w toku z już schowanym kursorem: mysz należy do drugiego komputera (ruch zebrany wyżej), klawiatura jeszcze tutaj.
+        if state.hidden, ![.keyDown, .keyUp, .flagsChanged].contains(type) { return nil }
+        if moving { checkEdge(event.location, dragging: type == .leftMouseDragged) }
+        return Unmanaged.passUnretained(event)
+    }
+
+    /// Najpierw tania geometria (to wołane przy każdym ruchu myszy), dopiero przy krawędzi — zgłoszenie do wątku głównego.
+    private func checkEdge(_ point: CGPoint, dragging: Bool) {
+        guard !state.suspended, !state.connecting, let layout = state.layout, Date() > state.cooldownUntil,
+              let position = layout.exit(x: Int(point.x.rounded(.down)), y: Int(point.y.rounded(.down))) else { return }
+        state.connecting = true
+        state.pendingMove = (0, 0)
+        // Bez przeciągania kursor znika od razu (jak na Windows), a nie dopiero po połączeniu — przejście bez zatrzymania przy krawędzi.
+        if !dragging {
+            CGAssociateMouseAndMouseCursorPosition(0)
+            CGDisplayHideCursor(CGMainDisplayID())
+            state.parked = point
+            state.hidden = true
+            // Wolne łączenie (słabe Wi-Fi, kilka adresów do sprawdzenia): mysz nie może być „zamrożona” — po chwili kursor
+            // wraca do pracy, a przejście i tak nastąpi po połączeniu. Bez wątku głównego (może być zajęty).
+            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self else { return }
+                self.lock.withLock {
+                    guard self.state.connecting, self.state.hidden else { return }
+                    self.state.pendingMove = (0, 0)
+                    self.unhideLocked()
+                }
+            }
+        }
+        onEdge?(Crossing(point: point, position: position, dragging: dragging, layout: layout))
+    }
+
+    private func forward(_ type: CGEventType, _ event: CGEvent, pump: InputPump, parked: CGPoint?) {
+        let send: (InputEvent) -> Void = { pump.push($0) }
         switch type {
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             send(.relative(dx: event.getDoubleValueField(.mouseEventDeltaX), dy: event.getDoubleValueField(.mouseEventDeltaY)))
@@ -286,7 +457,7 @@ final class SharedMouseController {
             let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
             // Awaryjny powrót: ⌃⌥⎋.
             if type == .keyDown, keyCode == 53, event.flags.contains(.maskControl), event.flags.contains(.maskAlternate) {
-                release(at: nil)
+                onEscape?()
                 return
             }
             if let code = KeyMap.codeByMac[keyCode] { send(.key(code: code, down: type == .keyDown)) }

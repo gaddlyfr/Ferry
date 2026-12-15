@@ -1030,6 +1030,7 @@ final class FerryModel {
     func saveKvmLayout(_ layout: KvmLayout?) {
         savedKvmLayout = layout
         if let layout { sharedEdge = layout.edge }
+        sharedMouse.refreshTarget()
     }
 
     /// „Po prawej od monitora głównego” — opis w ustawieniach.
@@ -1064,6 +1065,7 @@ final class FerryModel {
             sharedError = String(localized: "Wspólna mysz potrzebuje zgody „Dostępność” (Ustawienia systemowe → Prywatność i ochrona).")
         } else {
             sharedError = nil
+            sharedMouse.refreshTarget()
         }
     }
 
