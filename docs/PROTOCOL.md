@@ -168,6 +168,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 - Klient przechwytuje swoją mysz i klawiaturę i wysyła `input` jak w 6.4, z ruchem względnym `{"t":"input","k":"rel","dx":3,"dy":-1}` (punkty ekranu).
 - Gdy kursor serwera wyjedzie z powrotem przez krawędź wejścia, serwer wysyła `{"t":"kvm-leave","pos":0.6}`. Klient oddaje kursor u siebie (w miejscu `pos` przy swojej krawędzi) i kończy `bye`.
 - Awaryjnie: zerwane połączenie albo skrót ⌃⌥⎋ / Ctrl+Alt+Esc u klienta kończy przechwytywanie.
+- Podtrzymanie (Mac 2.3): serwer kończy sesję po 120 s bez żadnej wiadomości, więc klient, którego mysz stoi, co 30 s wysyła `{"t":"input","k":"ping"}`. Nieznany rodzaj `input` każda wersja pomija (bez ruchu kursora i bez budzenia ekranu), więc to działa także ze starszymi serwerami.
 
 ## 7. Rozszerzenia 1.4
 

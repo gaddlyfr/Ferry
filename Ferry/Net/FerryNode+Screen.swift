@@ -352,6 +352,15 @@ final class SharedInput: @unchecked Sendable {
         try await channel.send(event.json)
     }
 
+    /// Co ile sekund podtrzymanie, gdy mysz stoi (strona sterowana zamyka sesję po 120 s ciszy).
+    static let keepAliveInterval: TimeInterval = 30
+
+    /// Podtrzymanie sesji (PROTOCOL 6.5): `input` z nieznanym rodzajem — każda wersja go pomija, nie rusza kursora
+    /// i nie budzi ekranu drugiego komputera.
+    func keepAlive() async throws {
+        try await channel.send(["t": "input", "k": "ping"])
+    }
+
     /// Kursor wjechał z przeciąganymi plikami; same pliki idą osobno (`files` z polem `drag` = batch).
     func sendDrag(batch: String, names: [String]) async throws {
         try await channel.send(["t": "drag", "batch": batch, "files": names])

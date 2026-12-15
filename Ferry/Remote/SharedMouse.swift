@@ -17,6 +17,7 @@ final class SharedMouseController {
     private var source: CFRunLoopSource?
     private var session: SharedInput?
     private var pump: InputPump?
+    private var keepAlive: Task<Void, Never>?
     private var connecting = false
     private var cooldownUntil = Date.distantPast
     private var layout: KvmLayout?
@@ -170,6 +171,14 @@ final class SharedMouseController {
         // Ruch z czasu łączenia idzie pierwszy — szybki ruch przez krawędź nie ginie.
         if pendingMove.dx != 0 || pendingMove.dy != 0 { pump?.push(.relative(dx: pendingMove.dx, dy: pendingMove.dy)) }
         pendingMove = (0, 0)
+        // Mysz stojąca na drugim komputerze dłużej niż 2 min nie może zakończyć sesji (kursor wracał sam).
+        keepAlive = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(SharedInput.keepAliveInterval))
+                guard !Task.isCancelled else { return }
+                try? await session.keepAlive()
+            }
+        }
         Task {
             let position = await session.waitForLeave()
             release(at: position)
@@ -233,6 +242,8 @@ final class SharedMouseController {
         }
         pump?.finish()
         pump = nil
+        keepAlive?.cancel()
+        keepAlive = nil
         session?.close()
         session = nil
         activePeer = nil

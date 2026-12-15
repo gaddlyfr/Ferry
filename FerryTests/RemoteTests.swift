@@ -323,6 +323,21 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(sink.ended, "Koniec sesji puszcza klawisze i przyciski")
     }
 
+    /// Podtrzymanie (PROTOCOL 6.5): ping nie trafia do wykonawcy i nie kończy sesji.
+    @MainActor
+    func testSharedKeepAliveIsIgnoredBySink() async throws {
+        let peerB = try await makeNodes()
+        let shared = try await a.openShared(with: peerB, host: "127.0.0.1", port: b.port, edge: .left, position: 0.5)
+        for _ in 0..<100 where sink.shared == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await shared.keepAlive()
+        try await shared.send(.relative(dx: 5, dy: 0))
+        for _ in 0..<100 where sink.events.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(sink.events, [.relative(dx: 5, dy: 0)], "Ping pominięty, sesja trwa dalej")
+        XCTAssertFalse(sink.ended)
+        XCTAssertNil(InputEvent(json: ["t": "input", "k": "ping"]))
+        shared.close()
+    }
+
     /// Numer ekranu z układu trafia do strony sterowanej (PROTOCOL 6.5, 1.8.7); bez niego — nil (starsze wersje).
     @MainActor
     func testSharedMouseCarriesDisplay() async throws {
