@@ -157,7 +157,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
   - `{"t":"input","k":"move","x":0.5,"y":0.25}` — współrzędne 0…1 względem udostępnianego ekranu
   - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora); od Mac 2.3 także 3 boczny „wstecz” i 4 boczny „dalej” — starsze wersje i Windows 2.0 takie zdarzenie pomijają (nieznany numer przycisku = brak zdarzenia, nigdy „lewy”)
   - `{"t":"input","k":"scroll","dx":0,"dy":-3}` — w liniach (dodatnie dy = w dół)
-  - `{"t":"input","k":"key","code":"KeyA","down":true}` — `code` jak w `KeyboardEvent.code` (W3C), lista w `testvectors/v1.json` → `keyCodes`
+  - `{"t":"input","k":"key","code":"KeyA","down":true}` — `code` jak w `KeyboardEvent.code` (W3C), lista w `testvectors/v1.json` → `keyCodes`. Od Mac 2.3 także F13–F20, `Insert`, `NumLock`, `NumpadEqual`, `ContextMenu`, `IntlYen`, `IntlRo`, `Lang1`, `Lang2` oraz multimedialne `AudioVolumeUp`, `AudioVolumeDown`, `AudioVolumeMute`, `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious` (Mac przyjmuje też `PrintScreen`, `ScrollLock`, `Pause` jako F13–F15). Nieznany kod strona sterowana pomija
 - Koniec: klient `{"t":"bye"}` albo zamknięcie połączenia.
 
 ### 6.5 Wspólna mysz i klawiatura (`kvm`)

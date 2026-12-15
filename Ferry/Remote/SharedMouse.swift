@@ -269,6 +269,9 @@ final class SharedMouseTap: @unchecked Sendable {
         static let speedRange = 0.5...3.0
     }
 
+    /// NX_SYSDEFINED — klawisze multimedialne (głośność, odtwarzanie) i jasność.
+    static let systemDefined = CGEventType(rawValue: 14)!
+
     struct Crossing {
         let point: CGPoint
         let position: Double
@@ -311,7 +314,7 @@ final class SharedMouseTap: @unchecked Sendable {
         let thread = Thread { [self] in
             let types: [CGEventType] = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseDown, .leftMouseUp,
                                         .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown, .keyUp,
-                                        .flagsChanged]
+                                        .flagsChanged, Self.systemDefined]
             let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
             let callback: CGEventTapCallBack = { _, type, event, refcon in
                 guard let refcon else { return Unmanaged.passUnretained(event) }
@@ -461,6 +464,10 @@ final class SharedMouseTap: @unchecked Sendable {
         if event.getIntegerValueField(.eventSourceUserData) == SharedMouseController.marker { return Unmanaged.passUnretained(event) }
         lock.lock()
         guard state.active, let pump = state.pump else {
+            if type == Self.systemDefined {
+                lock.unlock()
+                return Unmanaged.passUnretained(event)
+            }
             let result = handleIdle(type, event)
             lock.unlock()
             return result
@@ -471,6 +478,12 @@ final class SharedMouseTap: @unchecked Sendable {
         let parked = state.parked
         let options = state.options
         lock.unlock()
+        if type == Self.systemDefined {
+            // Klawisze multimedialne do drugiego komputera; jasność i inne zdarzenia systemowe zostają tutaj.
+            guard let code = Self.mediaCode(event) else { return Unmanaged.passUnretained(event) }
+            pump.push(.key(code: code.code, down: code.down))
+            return nil
+        }
         forward(type, event, pump: pump, parked: parked, options: options)
         if endCatch {
             onCatchEnd?()
@@ -564,6 +577,15 @@ final class SharedMouseTap: @unchecked Sendable {
             }
         }
         onEdge?(Crossing(point: point, position: position, dragging: dragging, layout: layout))
+    }
+
+    /// Klawisz multimedialny z NX_SYSDEFINED (podtyp 8): kod W3C i wciśnięcie; nil = inne zdarzenie systemowe.
+    private static func mediaCode(_ event: CGEvent) -> (code: String, down: Bool)? {
+        guard let ns = NSEvent(cgEvent: event), ns.subtype.rawValue == 8 else { return nil }
+        let key = (ns.data1 & 0xFFFF_0000) >> 16
+        let state = (ns.data1 & 0xFF00) >> 8
+        guard let code = KeyMap.codeByMedia[key], state == 0xA || state == 0xB else { return nil }
+        return (code, state == 0xA)
     }
 
     private func forward(_ type: CGEventType, _ event: CGEvent, pump: InputPump, parked: CGPoint?, options: Options) {

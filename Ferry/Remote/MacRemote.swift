@@ -483,7 +483,12 @@ final class InputInjector: InputSink, @unchecked Sendable {
     }
 
     private func key(_ code: String, down: Bool) {
-        guard let virtualKey = KeyMap.macByCode[code] else { return }
+        if let media = KeyMap.mediaByCode[code] {
+            if down { keysDown.insert(code) } else { keysDown.remove(code) }
+            Self.postMediaKey(media, down: down)
+            return
+        }
+        guard let virtualKey = KeyMap.macKey(for: code) else { return }
         if KeyMap.modifierCodes.contains(code) {
             if down { modifiers.insert(code) } else { modifiers.remove(code) }
         }
@@ -495,6 +500,14 @@ final class InputInjector: InputSink, @unchecked Sendable {
         event?.postInjected()
     }
 
+    /// Klawisz multimedialny (głośność, odtwarzanie) — w macOS zdarzenie systemowe NX_SYSDEFINED (podtyp 8), nie klawisz.
+    static func postMediaKey(_ key: Int, down: Bool) {
+        let state = down ? 0xA : 0xB
+        let event = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                                       timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: (key << 16) | (state << 8), data2: -1)
+        event?.cgEvent?.postInjected()
+    }
+
     /// Koniec sesji (podgląd ze sterowaniem albo wspólna mysz): puszczamy wszystko, co drugi komputer zostawił
     /// wciśnięte — inaczej np. zawieszony Ctrl zamieniał potem każde kliknięcie w menu kontekstowe.
     func releaseAll() {
@@ -503,7 +516,9 @@ final class InputInjector: InputSink, @unchecked Sendable {
         dragBatch = nil
         dragPressed = false
         for button in buttonsDown { click(button, down: false) }
-        for code in keysDown.union(modifiers) where KeyMap.macByCode[code] != nil { key(code, down: false) }
+        for code in keysDown.union(modifiers) where KeyMap.macKey(for: code) != nil || KeyMap.mediaByCode[code] != nil {
+            key(code, down: false)
+        }
         keysDown = []
         modifiers = []
         cursor = nil

@@ -423,6 +423,12 @@ final class RemoteTests: XCTestCase {
         let codes = try XCTUnwrap(vectors["keyCodes"] as? [String])
         XCTAssertEqual(Set(codes).subtracting(KeyMap.macByCode.keys), [], "Brak w tabeli Maca")
         for code in codes { XCTAssertEqual(KeyMap.codeByMac[KeyMap.macByCode[code]!], code) }
+        // Dodatkowe klawisze (2.3): w obie strony jednoznacznie; Print Screen tylko przychodzący (= F13).
+        for code in KeyMap.macByCode.keys { XCTAssertEqual(KeyMap.codeByMac[KeyMap.macByCode[code]!], code, code) }
+        XCTAssertEqual(KeyMap.macKey(for: "PrintScreen"), KeyMap.macByCode["F13"])
+        XCTAssertEqual(KeyMap.codeByMac[KeyMap.macByCode["F13"]!], "F13")
+        XCTAssertNil(KeyMap.macKey(for: "AudioVolumeUp"), "Multimedialne osobno (NX_SYSDEFINED)")
+        XCTAssertEqual(KeyMap.codeByMedia[KeyMap.mediaByCode["MediaPlayPause"]!], "MediaPlayPause")
         XCTAssertEqual(KeyMap.swapped("ControlLeft"), "MetaLeft")
         XCTAssertEqual(KeyMap.swapped("KeyC"), "KeyC")
     }

@@ -26,7 +26,23 @@ enum KeyMap {
         "Numpad8": kVK_ANSI_Keypad8, "Numpad9": kVK_ANSI_Keypad9, "NumpadDecimal": kVK_ANSI_KeypadDecimal,
         "NumpadEnter": kVK_ANSI_KeypadEnter, "NumpadAdd": kVK_ANSI_KeypadPlus, "NumpadSubtract": kVK_ANSI_KeypadMinus,
         "NumpadMultiply": kVK_ANSI_KeypadMultiply, "NumpadDivide": kVK_ANSI_KeypadDivide,
+        // Od 2.3 (poza wspólną listą testvectors — Windows 2.0 ich nie zna i po prostu pomija).
+        "F13": kVK_F13, "F14": kVK_F14, "F15": kVK_F15, "F16": kVK_F16, "F17": kVK_F17, "F18": kVK_F18, "F19": kVK_F19, "F20": kVK_F20,
+        "Insert": kVK_Help, "NumLock": kVK_ANSI_KeypadClear, "NumpadEqual": kVK_ANSI_KeypadEquals, "ContextMenu": kVK_ContextualMenu,
+        "IntlYen": kVK_JIS_Yen, "IntlRo": kVK_JIS_Underscore, "Lang1": kVK_JIS_Kana, "Lang2": kVK_JIS_Eisu,
     ]
+
+    /// Klawisze z drugiego komputera bez odpowiednika na Macu — tam, gdzie leżą na klawiaturach Apple z blokiem
+    /// rozszerzonym (Print Screen = F13, Scroll Lock = F14, Pause = F15). Tylko w tę stronę (F13 z Maca to nadal F13).
+    static let incomingOnly: [String: Int] = ["PrintScreen": kVK_F13, "ScrollLock": kVK_F14, "Pause": kVK_F15]
+
+    /// Kod wirtualny macOS dla klawisza od drugiego komputera.
+    static func macKey(for code: String) -> Int? { macByCode[code] ?? incomingOnly[code] }
+
+    /// Klawisze multimedialne (W3C) ↔ NX_KEYTYPE_* — macOS wysyła je jako zdarzenia systemowe (NX_SYSDEFINED), nie klawisze.
+    static let mediaByCode: [String: Int] = ["AudioVolumeUp": 0, "AudioVolumeDown": 1, "AudioVolumeMute": 7, "MediaPlayPause": 16,
+                                             "MediaTrackNext": 17, "MediaTrackPrevious": 18]
+    static let codeByMedia: [Int: String] = Dictionary(uniqueKeysWithValues: mediaByCode.map { ($0.value, $0.key) })
 
     static let codeByMac: [Int: String] = Dictionary(macByCode.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
 
