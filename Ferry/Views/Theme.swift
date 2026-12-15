@@ -21,7 +21,7 @@ enum Theme {
 
     static var accentGradient: LinearGradient {
         LinearGradient(
-            colors: [Colors.accentLight, Colors.accentDeep],
+            colors: [Colors.palette.gradientStart, Colors.accentDeep],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
