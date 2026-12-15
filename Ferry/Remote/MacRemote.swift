@@ -318,8 +318,12 @@ final class InputInjector: InputSink, @unchecked Sendable {
     /// Ostatnia pozycja ustawiona przez drugi komputer. Kliknięcia i ruchy względne liczymy od niej, nie od
     /// systemowej pozycji kursora — ta nadąża za wysłanymi zdarzeniami z opóźnieniem (klik trafiał obok, ruch się gubił).
     private var cursor: CGPoint?
-    /// Ułamki przewijania (gładzik po drugiej stronie wysyła np. 0,1 linii) — sumujemy do pełnych linii.
+    /// Ułamki przewijania w pikselach (gładzik po drugiej stronie wysyła np. 0,1 linii = 1 piksel).
     private var scrollRest = (dx: 0.0, dy: 0.0)
+    /// Pikseli na linię — tak samo liczy nadawca na Macu (punkty gładzika / 10).
+    static let pixelsPerLine = 10.0
+    /// Ostatnie przewinięcie ułamkiem linii — w trakcie gestu gładzika pełna linia też idzie w pikselach.
+    private var lastSmoothScroll = Date.distantPast
     /// Własne źródło zdarzeń bez „wyciszania” po przesunięciu kursora (inaczej pierwsze ruchy po wjeździe ginęły).
     private let source: CGEventSource? = {
         let source = CGEventSource(stateID: .combinedSessionState)
@@ -384,14 +388,26 @@ final class InputInjector: InputSink, @unchecked Sendable {
     }
 
     private func scroll(dx: Double, dy: Double) {
-        scrollRest.dx += dx
-        scrollRest.dy += dy
-        let lines = (dx: scrollRest.dx.rounded(.towardZero), dy: scrollRest.dy.rounded(.towardZero))
-        guard lines.dx != 0 || lines.dy != 0 else { return }
-        scrollRest.dx -= lines.dx
-        scrollRest.dy -= lines.dy
-        let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(-lines.dy), wheel2: Int32(-lines.dx),
+        // Kółko myszy (całe linie): zwykłe przewijanie liniami, z przyspieszeniem systemu.
+        let smooth = dx != dx.rounded() || dy != dy.rounded()
+        if smooth { lastSmoothScroll = Date() }
+        if !smooth, Date().timeIntervalSince(lastSmoothScroll) > 0.3 {
+            scrollRest = (0, 0)
+            let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(-dy), wheel2: Int32(-dx), wheel3: 0)
+            event?.flags = flags
+            event?.postInjected()
+            return
+        }
+        // Gładzik (ułamki linii): płynnie, w pikselach — wcześniej zaokrąglane do całych linii przewijało skokami.
+        scrollRest.dx += dx * Self.pixelsPerLine
+        scrollRest.dy += dy * Self.pixelsPerLine
+        let pixels = (dx: scrollRest.dx.rounded(.towardZero), dy: scrollRest.dy.rounded(.towardZero))
+        guard pixels.dx != 0 || pixels.dy != 0 else { return }
+        scrollRest.dx -= pixels.dx
+        scrollRest.dy -= pixels.dy
+        let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(-pixels.dy), wheel2: Int32(-pixels.dx),
                             wheel3: 0)
+        event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         event?.flags = flags
         event?.postInjected()
     }
