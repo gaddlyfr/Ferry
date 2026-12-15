@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 
 /// Instalacja aktualizacji jednym kliknięciem (bez zewnętrznych bibliotek):
@@ -34,6 +35,7 @@ enum UpdateInstaller {
         case wrongBundle(String)
         case wrongVersion(String)
         case badSignature
+        case badChecksum
         case cannotReplace(String)
 
         var errorDescription: String? {
@@ -43,6 +45,7 @@ enum UpdateInstaller {
             case let .wrongBundle(id): String(localized: "Paczka zawiera inną aplikację (\(id)).")
             case let .wrongVersion(version): String(localized: "Paczka ma inną wersję (\(version)).")
             case .badSignature: String(localized: "Podpis aplikacji w paczce jest nieprawidłowy.")
+            case .badChecksum: String(localized: "Pobrana paczka różni się od wydania na GitHubie (inna suma SHA-256).")
             case let .cannotReplace(message): String(localized: "Nie udało się podmienić aplikacji: \(message)")
             }
         }
@@ -60,6 +63,7 @@ enum UpdateInstaller {
         bundleID: String,
         target: URL,
         moveOldToTrash: Bool = true,
+        sha256: String? = nil,
         progress: @escaping @Sendable (State) -> Void = { _ in }
     ) async throws -> URL {
         guard isTrustedDownload(zip) || zip.isFileURL else { throw InstallError.untrustedSource }
@@ -79,6 +83,8 @@ enum UpdateInstaller {
         }
 
         progress(.verifying)
+        // Podpis ad hoc nie mówi, kto zbudował paczkę — suma z GitHuba potwierdza, że to dokładnie plik z wydania.
+        if let sha256, try sha256Hex(of: archive) != sha256.lowercased() { throw InstallError.badChecksum }
         let unpacked = work.appending(path: "unpacked")
         try run("/usr/bin/ditto", ["-x", "-k", archive.path, unpacked.path])
         let app = try validate(in: unpacked, bundleID: bundleID, expectedVersion: expectedVersion)
@@ -86,6 +92,15 @@ enum UpdateInstaller {
 
         progress(.installing)
         return try replace(target: target, with: app, moveOldToTrash: moveOldToTrash)
+    }
+
+    /// SHA-256 pliku (czytanego kawałkami), małymi literami w hex.
+    static func sha256Hex(of file: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Szuka pakietu .app w rozpakowanym katalogu i sprawdza go.

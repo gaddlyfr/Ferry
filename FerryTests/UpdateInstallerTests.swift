@@ -67,6 +67,28 @@ final class UpdateInstallerTests: XCTestCase {
         XCTAssertEqual(BundleInfo(appURL: target)?.bundleID, "com.local.test")
     }
 
+    /// Suma SHA-256 z GitHuba: zgodna — instalacja; inna — odrzucenie bez ruszania starej wersji.
+    func testChecksFileDigest() async throws {
+        let target = work.appending(path: "Test.app")
+        try Data("old".utf8).write(to: target)
+        let zip = try makeZip(bundleID: "com.local.test", version: "1.1.0")
+        do {
+            _ = try await UpdateInstaller.install(from: zip, expectedVersion: "1.1.0", bundleID: "com.local.test", target: target,
+                                                  moveOldToTrash: false, sha256: String(repeating: "0", count: 64))
+            XCTFail("Powinno odrzucić paczkę z inną sumą")
+        } catch let error as UpdateInstaller.InstallError {
+            XCTAssertEqual(error, .badChecksum)
+        }
+        XCTAssertEqual(try Data(contentsOf: target), Data("old".utf8))
+        let digest = try UpdateInstaller.sha256Hex(of: zip)
+        _ = try await UpdateInstaller.install(from: zip, expectedVersion: "1.1.0", bundleID: "com.local.test", target: target,
+                                              moveOldToTrash: false, sha256: digest.uppercased())
+        XCTAssertEqual(BundleInfo(appURL: target)?.version, "1.1.0")
+
+        let json = #"{"tag_name":"v1.1.0","html_url":"https://github.com/gaddlyfr/Ferry/releases/tag/v1.1.0","assets":[{"name":"Ferry.zip","browser_download_url":"https://github.com/gaddlyfr/Ferry/releases/download/v1.1.0/Ferry.zip","digest":"sha256:ABCDEF"}]}"#
+        XCTAssertEqual(try GitHubReleaseFetcher.parse(Data(json.utf8)).sha256, "abcdef")
+    }
+
     func testRejectsWrongBundleAndVersion() async throws {
         let target = work.appending(path: "Test.app")
         try Data("old".utf8).write(to: target)

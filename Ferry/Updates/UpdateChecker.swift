@@ -8,6 +8,8 @@ struct AppRelease: Equatable, Sendable {
     let publishedAt: Date?
     /// Paczka .zip z aplikacją (z załączników wydania) — do instalacji jednym kliknięciem.
     var downloadURL: URL? = nil
+    /// Suma SHA-256 paczki podana przez GitHuba (pole `digest` załącznika) — sprawdzana po pobraniu.
+    var sha256: String? = nil
 }
 
 /// Porównywanie numerów wersji („v1.10.0” > „1.9.2”).
@@ -72,11 +74,12 @@ struct GitHubReleaseFetcher: ReleaseFetching {
             throw URLError(.cannotParseResponse)
         }
         let published = (json["published_at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-        let zip = (json["assets"] as? [[String: Any]] ?? [])
-            .first { ($0["name"] as? String)?.lowercased().hasSuffix(".zip") == true }
+        let asset = (json["assets"] as? [[String: Any]] ?? []).first { ($0["name"] as? String)?.lowercased().hasSuffix(".zip") == true }
+        let zip = asset
             .flatMap { ($0["browser_download_url"] as? String).flatMap(URL.init(string:)) }
             .flatMap { UpdateInstaller.isTrustedDownload($0) ? $0 : nil }
-        return AppRelease(version: tag, url: page, publishedAt: published, downloadURL: zip)
+        let digest = (asset?["digest"] as? String).flatMap { $0.lowercased().hasPrefix("sha256:") ? String($0.dropFirst(7)).lowercased() : nil }
+        return AppRelease(version: tag, url: page, publishedAt: published, downloadURL: zip, sha256: zip == nil ? nil : digest)
     }
 }
 
@@ -233,7 +236,8 @@ final class UpdateChecker {
                 from: zip,
                 expectedVersion: release.version,
                 bundleID: Bundle.main.bundleIdentifier ?? "",
-                target: target
+                target: target,
+                sha256: release.sha256
             ) { [weak self] state in
                 Task { @MainActor in self?.installState = state }
             }
