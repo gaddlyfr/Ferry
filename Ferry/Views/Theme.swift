@@ -1,26 +1,31 @@
 import SwiftUI
+import GaddlyUI
 
 /// Paleta i odstępy interfejsu (czarny motyw, akcent fioletowy).
 enum Theme {
     enum Colors {
+        static var palette: AppAccent { AccentStore.shared.accent(for: "com.local.ferry") }
+        static var onAccent: Color { palette.ink }
         static let background = Color(hex: 0x000000)
         static let surface = Color(hex: 0x0E0E10)
         static let elevated = Color(hex: 0x16161A)
         static let border = Color(hex: 0x232328)
         static let textPrimary = Color(hex: 0xF5F5F7)
         static let textSecondary = Color(hex: 0x8E8E93)
-        static let accentLight = Color(hex: 0xB79CFF)
-        static let accent = Color(hex: 0x8B5CF6)
-        static let accentDeep = Color(hex: 0x6A3CF0)
+        static var accentLight: Color { palette.light }
+        static var accent: Color { palette.base }
+        static var accentDeep: Color { palette.deep }
         static let warning = Color(hex: 0xFFD60A)
         static let error = Color(hex: 0xFF453A)
     }
 
-    static let accentGradient = LinearGradient(
-        colors: [Colors.accentLight, Colors.accentDeep],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    static var accentGradient: LinearGradient {
+        LinearGradient(
+            colors: [Colors.accentLight, Colors.accentDeep],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
 
     enum Spacing {
         static let xs: CGFloat = 4

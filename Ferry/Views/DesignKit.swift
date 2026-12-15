@@ -262,7 +262,7 @@ struct GlowButtonStyle: ButtonStyle {
         let small = controlSize == .small || controlSize == .mini
         configuration.label
             .font((small ? Font.caption : .callout).weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.Colors.onAccent)
             .padding(.horizontal, small ? 10 : 14)
             .padding(.vertical, small ? 4 : 7)
             .frame(maxWidth: fullWidth ? .infinity : nil)
