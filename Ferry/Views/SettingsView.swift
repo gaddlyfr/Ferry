@@ -26,6 +26,8 @@ struct SettingsView: View {
                 }
                 section("Odbieranie") {
                     Toggle("Wspólny schowek (wysyłaj i odbieraj tekst)", isOn: $model.clipboardSync)
+                    Toggle("Pliki skopiowane w Finderze też przez schowek (do 100 MB, między Makami)", isOn: $model.clipboardFiles)
+                    Toggle("Pamiętaj historię schowka po ponownym uruchomieniu", isOn: $model.keepClipHistory)
                     Toggle(isOn: $model.allowClipboardPull) {
                         ToggleLabel(title: "Pozwól sparowanym komputerom pobrać schowek tego Maca", detail: "Ich skrót ⌃⌥V / Ctrl+Alt+V")
                     }

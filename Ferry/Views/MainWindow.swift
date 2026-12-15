@@ -313,6 +313,13 @@ private struct ClipboardPage: View {
                 Toggle(isOn: $model.allowClipboardPull) {
                     ToggleLabel(title: "Pozwól sparowanym komputerom pobrać schowek tego Maca", detail: "Ich skrót ⌃⌥V / Ctrl+Alt+V")
                 }
+                Toggle(isOn: $model.clipboardFiles) {
+                    ToggleLabel(title: "Pliki skopiowane w Finderze też przez schowek",
+                                detail: "Do 100 MB, między Makami z Ferry 2.3 — ⌘V wkleja je na drugim Macu")
+                }
+                Toggle(isOn: $model.keepClipHistory) {
+                    ToggleLabel(title: "Pamiętaj historię schowka po ponownym uruchomieniu", detail: "Tylko tekst, zapisany na tym Macu")
+                }
             }
             .toggleStyle(.trailingSwitch)
             .card()

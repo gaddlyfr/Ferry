@@ -105,10 +105,8 @@ struct ClipItem: Identifiable, Equatable {
     let date: Date
 
     var preview: String {
-        switch content {
-        case let .text(text): text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
-        case .image: String(localized: "Obrazek")
-        }
+        guard let text = content.plainText else { return String(localized: "Obrazek") }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
     }
 }
 
@@ -157,7 +155,17 @@ final class FerryModel {
     var pairingError: String?
     var lastClipboard: (from: String, date: Date)?
     /// Ostatnie 20 wpisów schowka z obu komputerów.
-    private(set) var clipHistory: [ClipItem] = []
+    private(set) var clipHistory: [ClipItem] = [] {
+        didSet { if keepClipHistory { clipHistoryStore.save(clipHistory) } }
+    }
+    /// Historia schowka zostaje po ponownym uruchomieniu (tekst, bez obrazków). Wyłączenie usuwa ją z dysku.
+    var keepClipHistory: Bool {
+        didSet {
+            defaults.set(keepClipHistory, forKey: "keepClipHistory")
+            keepClipHistory ? clipHistoryStore.save(clipHistory) : clipHistoryStore.remove()
+        }
+    }
+    let clipHistoryStore: ClipHistoryStore
     static let historyLimit = 20
     private(set) var startError: String?
     private var pairingContinuation: CheckedContinuation<Bool, Never>?
@@ -213,6 +221,11 @@ final class FerryModel {
     var receiveFiles: Bool {
         didSet { defaults.set(receiveFiles, forKey: "receiveFiles") }
     }
+    /// Pliki skopiowane w Finderze też przez wspólny schowek (do `clipboardFilesLimit`, tylko między Makami z Ferry 2.3+).
+    var clipboardFiles: Bool {
+        didSet { defaults.set(clipboardFiles, forKey: "clipboardFiles") }
+    }
+    static let clipboardFilesLimit: Int64 = 100 * 1024 * 1024
     var revealReceived: Bool {
         didSet { defaults.set(revealReceived, forKey: "revealReceived") }
     }
@@ -401,6 +414,7 @@ final class FerryModel {
         deviceName = name
         clipboardSync = defaults.object(forKey: "clipboardSync") as? Bool ?? true
         receiveFiles = defaults.object(forKey: "receiveFiles") as? Bool ?? true
+        clipboardFiles = defaults.object(forKey: "clipboardFiles") as? Bool ?? true
         showWindowAtLaunch = defaults.object(forKey: "showWindowAtLaunch") as? Bool ?? true
         confirmIncomingFiles = defaults.bool(forKey: "confirmIncomingFiles")
         confirmSyncChanges = defaults.bool(forKey: "confirmSyncChanges")
@@ -412,6 +426,10 @@ final class FerryModel {
         let support = dataDirectory
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Ferry")
         supportDirectory = support
+        clipHistoryStore = ClipHistoryStore(directory: support)
+        let keepHistory = defaults.bool(forKey: "keepClipHistory")
+        keepClipHistory = keepHistory
+        if keepHistory { clipHistory = clipHistoryStore.load() }
         syncPeerIDs = defaults.stringArray(forKey: "syncPeerIDs") ?? []
         syncGroupIDs = defaults.stringArray(forKey: "syncGroupIDs") ?? []
         groupControlIDs = defaults.stringArray(forKey: "groupControlIDs") ?? []
@@ -471,6 +489,7 @@ final class FerryModel {
             self?.remember(content, from: nil)
             self?.broadcastClipboard(content)
         }
+        clipboard.onFiles = { [weak self] urls in self?.broadcastClipboardFiles(urls) }
         guard !Self.isRunningTests else { return }
         start()
     }
@@ -1212,6 +1231,14 @@ extension FerryModel: FerryNodeDelegate {
 
     func node(_ node: FerryNode, dragReceived batch: String, urls: [URL]) {
         dropDragged(batch: batch, urls: urls)
+    }
+
+    func nodeAcceptsClipboardFiles(_ node: FerryNode) -> Bool { clipboardSync && clipboardFiles }
+
+    func node(_ node: FerryNode, clipboardFiles urls: [URL], from peer: PairedPeer) {
+        guard clipboardSync, clipboardFiles else { return }
+        clipboard.writeFiles(urls)
+        lastClipboard = (peer.name, Date())
     }
 
     func node(_ node: FerryNode, syncPokedBy peer: PairedPeer) {

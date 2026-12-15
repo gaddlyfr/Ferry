@@ -95,6 +95,40 @@ extension FerryModel {
         send(content, to: device, manual: true)
     }
 
+    /// Pliki skopiowane w Finderze → schowek Maców w sieci (PROTOCOL 7.7). Za duże albo za dużo — pomijane.
+    /// Windows 2.0 (bez `clip-files`) odmawia bez wysyłania danych, po cichu.
+    func broadcastClipboardFiles(_ urls: [URL]) {
+        guard clipboardSync, clipboardFiles else { return }
+        let limit = Self.clipboardFilesLimit
+        Task {
+            // Liczenie rozmiaru poza wątkiem głównym (skopiowany folder może być duży); przerwane po przekroczeniu limitu.
+            let fits = await Task.detached(priority: .utility) { () -> Bool in
+                var total: Int64 = 0, count = 0
+                func add(_ entry: URL) -> Bool {
+                    let values = try? entry.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                    guard values?.isRegularFile == true else { return true }
+                    total += Int64(values?.fileSize ?? 0)
+                    count += 1
+                    return total <= limit && count <= 500
+                }
+                for url in urls {
+                    guard add(url) else { return false }
+                    let walk = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
+                    while let entry = walk?.nextObject() as? URL {
+                        guard add(entry) else { return false }
+                    }
+                }
+                return count > 0
+            }.value
+            guard fits else { return }
+            let batch = "clip-\(UUID().uuidString.lowercased())"
+            for device in onlinePaired {
+                guard let (peer, host, port) = address(of: device) else { continue }
+                Task { try? await node.sendFiles(urls, to: peer, host: host, port: port, clipBatch: batch) }
+            }
+        }
+    }
+
     func broadcastClipboard(_ content: ClipboardContent) {
         guard clipboardSync else { return }
         for device in onlinePaired { send(content, to: device, manual: false) }
