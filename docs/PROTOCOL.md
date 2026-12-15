@@ -213,6 +213,16 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Gdy pliki dotrą, a przycisk jest nadal wciśnięty, serwer zaczyna u siebie systemowe przeciąganie tych plików — puszczenie przycisku (`input` `button` `down:false`) upuszcza je tam, gdzie wskazuje kursor (np. w folderze). Jeśli przycisk puszczono wcześniej — pliki trafiają do zwykłego folderu odbioru.
 - Bez `kvm-drag` po którejś stronie klient wysyła pliki zwyczajnie (do Pobranych).
 
+### 7.6 Tekst sformatowany w schowku (`clip-rich`, Mac 2.3)
+
+- Gdy obie strony mają `clip-rich`, `clip` może mieć oprócz `text` pola `"rtf": "<base64>"` i/lub `"html": "…"` (formatowanie tego samego tekstu). Odbiorca wstawia do schowka tekst i formatowanie. Całość mieści się w jednej ramce — za duże formatowanie nadawca pomija (sam `text`).
+- To samo w odpowiedzi na `clip-get` (7.2). Bez `clip-rich` po którejś stronie — tylko `text`, jak wcześniej.
+
+### 7.7 Pliki skopiowane do schowka (`clip-files`, Mac 2.3)
+
+- Pliki skopiowane u nadawcy (np. ⌘C w Finderze, razem do 100 MB) idą jak w rozdziale 4, z polem `"clip": "<id>"` w `files` (`id` jak `batch` w 7.5). Nadawca wysyła je tylko stronie z `clip-files`; bez niej — nic nie wysyła.
+- Odbiorca przyjmuje je, gdy ma włączony wspólny schowek i pliki w schowku (inaczej `error` `disabled`), bez pytania „Akceptuj” i bez listy przesyłania: zapisuje je w folderze tymczasowym paczki i po `bye` wstawia ich ścieżki do schowka (⌘V w Finderze je kopiuje).
+
 ## 8. Zgody użytkownika i wiele folderów (Mac 1.6, Windows 1.8.2, bez nowych wiadomości)
 
 ### 8.1 „Pytaj przed przyjęciem plików”

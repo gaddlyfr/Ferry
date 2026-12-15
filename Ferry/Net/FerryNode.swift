@@ -32,6 +32,40 @@ enum ClipboardContent: Equatable, Sendable {
     case text(String)
     /// PNG.
     case image(Data)
+    /// Tekst sformatowany (PROTOCOL 7.6, `clip-rich`): zwykły tekst + RTF i/lub HTML. Bez `clip-rich` po drugiej stronie — sam tekst.
+    case rich(RichText)
+
+    /// Sam tekst (zwykły albo z formatowania); nil = obrazek.
+    var plainText: String? {
+        switch self {
+        case let .text(text): text
+        case let .rich(rich): rich.text
+        case .image: nil
+        }
+    }
+}
+
+/// Tekst z formatowaniem ze schowka.
+struct RichText: Equatable, Sendable {
+    var text: String
+    var rtf: Data?
+    var html: String?
+
+    /// Pola formatowania do wiadomości `clip` (RTF w base64).
+    var fields: [String: Any] {
+        var fields: [String: Any] = [:]
+        if let rtf { fields["rtf"] = rtf.base64EncodedString() }
+        if let html { fields["html"] = html }
+        return fields
+    }
+
+    /// Z wiadomości `clip`: tekst z formatowaniem albo zwykły tekst (bez pól `rtf` / `html`).
+    static func content(text: String, json: [String: Any]) -> ClipboardContent {
+        let rtf = (json["rtf"] as? String).flatMap { Data(base64Encoded: $0) }
+        let html = json["html"] as? String
+        guard rtf != nil || html != nil else { return .text(text) }
+        return .rich(RichText(text: text, rtf: rtf, html: html))
+    }
 }
 
 /// Zdarzenia sieci dla interfejsu. Wywoływane na wątku głównym.
@@ -60,6 +94,10 @@ protocol FerryNodeDelegate: AnyObject {
     func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull
     /// Pliki przeciągnięte przez krawędź dotarły (id paczki, ścieżki najwyższego poziomu w folderze tymczasowym).
     func node(_ node: FerryNode, dragReceived batch: String, urls: [URL])
+    /// Pliki skopiowane do schowka po drugiej stronie (PROTOCOL 7.7): czy je przyjmować.
+    func nodeAcceptsClipboardFiles(_ node: FerryNode) -> Bool
+    /// Pliki ze schowka drugiej strony dotarły (w folderze tymczasowym) — do wstawienia do schowka.
+    func node(_ node: FerryNode, clipboardFiles urls: [URL], from peer: PairedPeer)
     /// „Pytaj przed przyjęciem plików”: decyzja użytkownika (najwyżej `FerryNode.approvalTimeout`, potem odmowa).
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool
     /// false = ten komputer jest rozłączony (sparowany, ale nic z nim nie wymieniamy) — połączenie dostaje błąd `paused`.
@@ -84,6 +122,8 @@ protocol FerryNodeDelegate: AnyObject {
 }
 
 extension FerryNodeDelegate {
+    func nodeAcceptsClipboardFiles(_ node: FerryNode) -> Bool { false }
+    func node(_ node: FerryNode, clipboardFiles urls: [URL], from peer: PairedPeer) {}
     func node(_ node: FerryNode, allowsSessionFrom peerID: String) -> Bool { true }
     func node(_ node: FerryNode, peer peerID: String, pausedUs: Bool, reason: String?) {}
     func node(_ node: FerryNode, approveFiles count: Int, bytes: Int64, from peer: PairedPeer, timeout: TimeInterval) async -> Bool { true }
@@ -415,6 +455,8 @@ final class FerryNode: @unchecked Sendable {
         var batch: String?
         var image: ImageReceiver?
         var drag: URL?
+        /// Paczka to pliki ze schowka (PROTOCOL 7.7), nie przeciąganie.
+        var clipboardFiles = false
         var lastIncomingReport = Date.distantPast
         defer {
             receiver?.abort()
@@ -449,7 +491,8 @@ final class FerryNode: @unchecked Sendable {
                         try await channel.send(["t": "error", "code": "too-big"])
                         continue
                     }
-                    let accepted = await MainActor.run { delegate?.node(self, receivedClipboard: .text(text), from: peer) ?? false }
+                    let content = session.has(Caps.clipRich) ? RichText.content(text: text, json: json) : .text(text)
+                    let accepted = await MainActor.run { delegate?.node(self, receivedClipboard: content, from: peer) ?? false }
                     try await channel.send(accepted ? ["t": "ok"] : ["t": "error", "code": "disabled"])
                 case "clip-image":
                     let size = (json["size"] as? NSNumber)?.int64Value ?? -1
@@ -468,7 +511,15 @@ final class FerryNode: @unchecked Sendable {
                     let accepted = await MainActor.run { delegate?.node(self, receivedClipboard: .image(png), from: peer) ?? false }
                     try await channel.send(accepted ? ["t": "ok"] : ["t": "error", "code": "disabled"])
                 case "files":
-                    let accepts = guest != nil ? true : await MainActor.run { delegate?.nodeAcceptsFiles(self) ?? false }
+                    // Pliki ze schowka (PROTOCOL 7.7): zależą od wspólnego schowka, nie od „Odbieraj pliki”, i bez pytania.
+                    let clipFolder = guest == nil && session.has(Caps.clipFiles) ? Self.dragFolder(json["clip"] as? String) : nil
+                    let accepts = if clipFolder != nil {
+                        await MainActor.run { delegate?.nodeAcceptsClipboardFiles(self) ?? false }
+                    } else if guest != nil {
+                        true
+                    } else {
+                        await MainActor.run { delegate?.nodeAcceptsFiles(self) ?? false }
+                    }
                     guard accepts else {
                         try await channel.send(["t": "error", "code": "disabled"])
                         continue
@@ -477,7 +528,7 @@ final class FerryNode: @unchecked Sendable {
                     let bytes = (json["bytes"] as? NSNumber)?.int64Value ?? 0
                     // Przeciąganie przez krawędź robi sam użytkownik — bez pytania; reszta może czekać na „Akceptuj”.
                     let dragging = guest == nil && session.has(Caps.kvmDrag) && Self.dragFolder(json["drag"] as? String) != nil
-                    if !dragging {
+                    if !dragging, clipFolder == nil {
                         let delegate = await MainActor.run { self.delegate }
                         let approved = await waitForDecision(on: session, short: Self.approvalTimeout) { timeout in
                             await delegate?.node(self, approveFiles: count, bytes: bytes, from: peer, timeout: timeout) ?? true
@@ -491,6 +542,8 @@ final class FerryNode: @unchecked Sendable {
                     batch = session.has(Caps.resume) ? json["batch"] as? String : nil
                     // Przeciąganie przez krawędź: pliki do folderu tymczasowego, potem upuszczenie pod kursorem.
                     drag = guest == nil && session.has(Caps.kvmDrag) ? Self.dragFolder(json["drag"] as? String) : nil
+                    clipboardFiles = clipFolder != nil
+                    if let clipFolder { drag = clipFolder }
                     if let drag { try? FileManager.default.createDirectory(at: drag, withIntermediateDirectories: true) }
                     receiver = FileReceiver(directory: drag ?? downloads, transferID: UUID(), peerName: peer.name,
                                             topLevel: batch.flatMap(recalledBatch) ?? [:])
@@ -532,7 +585,10 @@ final class FerryNode: @unchecked Sendable {
                         await report(receiver.transferID, peer, .incoming, .failed(code == "io" ? Self.localWriteFailure : FerryError.describe(code)))
                     }
                 case "bye":
-                    if let drag, let receiver, !receiver.saved.isEmpty {
+                    if clipboardFiles, let receiver, !receiver.saved.isEmpty {
+                        let saved = receiver.saved
+                        await MainActor.run { delegate?.node(self, clipboardFiles: saved, from: peer) }
+                    } else if let drag, let receiver, !receiver.saved.isEmpty {
                         let saved = receiver.saved
                         await MainActor.run { delegate?.node(self, dragReceived: drag.lastPathComponent, urls: saved) }
                     } else if let receiver, !receiver.saved.isEmpty {
@@ -730,9 +786,8 @@ final class FerryNode: @unchecked Sendable {
         let channel = session.channel
         channel.channel.setTimeout(30)
         switch content {
-        case let .text(text):
-            guard text.utf8.count <= Self.maxClipboardBytes else { throw FerryError.remote(code: "too-big", message: nil) }
-            try await channel.send(["t": "clip", "text": text])
+        case .text, .rich:
+            try await channel.send(try Self.clipMessage(content, session: session))
         case let .image(png):
             guard session.has(Caps.clipImage) else { throw FerryError.remote(code: "unsupported", message: nil) }
             guard Int64(png.count) <= Self.maxImageBytes else { throw FerryError.remote(code: "too-big", message: nil) }
@@ -749,19 +804,35 @@ final class FerryNode: @unchecked Sendable {
         try? await channel.send(["t": "bye"])
     }
 
+    /// Wiadomość `clip` z tekstem; formatowanie tylko dla strony z `clip-rich` i gdy całość mieści się w jednej ramce.
+    static func clipMessage(_ content: ClipboardContent, session: Session) throws -> [String: Any] {
+        guard let text = content.plainText else { throw FerryError.protocolViolation("clip") }
+        guard text.utf8.count <= maxClipboardBytes else { throw FerryError.remote(code: "too-big", message: nil) }
+        var message: [String: Any] = ["t": "clip", "text": text]
+        if case let .rich(rich) = content, session.has(Caps.clipRich) {
+            let withFormat = message.merging(rich.fields) { a, _ in a }
+            // Zapas na szyfrowanie i nagłówek ramki; za duże formatowanie — sam tekst.
+            if let data = try? JSONSerialization.data(withJSONObject: withFormat), data.count <= FrameChannel.maxPayload - 1024 {
+                message = withFormat
+            }
+        }
+        return message
+    }
+
     /// Opóźnienia kolejnych prób po zerwaniu połączenia (PROTOCOL 6.1).
     static var retryDelays: [TimeInterval] = [2, 5, 10]
 
     /// Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi). Po zerwaniu ponawia i wznawia.
     /// `dragBatch` — przeciąganie przez krawędź (PROTOCOL 7.5): odbiorca upuści pliki pod kursorem zamiast do Pobranych.
+    /// `clipBatch` — pliki skopiowane do schowka (PROTOCOL 7.7): tylko do strony z `clip-files`, inaczej `unsupported`.
     func sendFiles(_ urls: [URL], to peer: PairedPeer, host: String, port: UInt16, transferID: UUID = UUID(),
-                   dragBatch: String? = nil, group: String? = nil) async throws {
+                   dragBatch: String? = nil, group: String? = nil, clipBatch: String? = nil) async throws {
         let items = FileSender.collect(urls)
         guard !items.isEmpty else { return }
         if let group { tagTransfer(transferID, group: group) }
         let total = items.reduce(Int64(0)) { $0 + $1.size }
         let batch = UUID().uuidString.lowercased()
-        await report(transferID, peer, .outgoing, .started(files: items.count, bytes: total), urls: urls)
+        if clipBatch == nil { await report(transferID, peer, .outgoing, .started(files: items.count, bytes: total), urls: urls) }
         let done = Counter() // potwierdzone pliki (od początku listy)
         var attempt = 0
         while true {
@@ -770,16 +841,16 @@ final class FerryNode: @unchecked Sendable {
                 let confirmedBytes = items.prefix(start).reduce(Int64(0)) { $0 + $1.size }
                 try await sendBatch(Array(items[start...]), batch: batch, alreadySent: confirmedBytes,
                                     peer: peer, host: host, port: port, transferID: transferID, confirmed: done, dragBatch: dragBatch,
-                                    group: group)
-                await report(transferID, peer, .outgoing, .progress(bytes: total))
-                await report(transferID, peer, .outgoing, .finished(urls))
+                                    group: group, clipBatch: clipBatch)
+                if clipBatch == nil { await report(transferID, peer, .outgoing, .progress(bytes: total)) }
+                if clipBatch == nil { await report(transferID, peer, .outgoing, .finished(urls)) }
                 return
             } catch let error as FerryError where error.isTransient && attempt < Self.retryDelays.count {
-                await report(transferID, peer, .outgoing, .retrying(attempt: attempt + 1))
+                if clipBatch == nil { await report(transferID, peer, .outgoing, .retrying(attempt: attempt + 1)) }
                 try? await Task.sleep(nanoseconds: UInt64(Self.retryDelays[attempt] * 1_000_000_000))
                 attempt += 1
             } catch {
-                await report(transferID, peer, .outgoing, .failed(error.localizedDescription))
+                if clipBatch == nil { await report(transferID, peer, .outgoing, .failed(error.localizedDescription)) }
                 throw error
             }
         }
@@ -788,7 +859,8 @@ final class FerryNode: @unchecked Sendable {
     /// Jedno połączenie: wysyła pliki po kolei. `confirmed` rośnie po każdym potwierdzonym pliku — przy błędzie
     /// w połowie wiadomo, od którego pliku wznowić.
     private func sendBatch(_ items: [FileSender.Item], batch: String, alreadySent: Int64, peer: PairedPeer, host: String, port: UInt16,
-                           transferID: UUID, confirmed: Counter, dragBatch: String? = nil, group: String? = nil) async throws {
+                           transferID: UUID, confirmed: Counter, dragBatch: String? = nil, group: String? = nil,
+                           clipBatch: String? = nil) async throws {
         let session = try await openSession(to: peer, host: host, port: port)
         defer { session.channel.close() }
         let channel = session.channel
@@ -798,6 +870,10 @@ final class FerryNode: @unchecked Sendable {
         if resume { announce["batch"] = batch }
         if let dragBatch, session.has(Caps.kvmDrag) { announce["drag"] = dragBatch }
         if let group, session.has(Caps.group) { announce["group"] = group }
+        if let clipBatch {
+            guard session.has(Caps.clipFiles) else { throw FerryError.remote(code: "unsupported", message: nil) }
+            announce["clip"] = clipBatch
+        }
         try await channel.send(announce)
         _ = try await channel.expectReply("ok", timeout: Self.replyTimeout)
         var sent = alreadySent
@@ -840,7 +916,7 @@ final class FerryNode: @unchecked Sendable {
                 }
                 if Date().timeIntervalSince(lastReport) > 0.15 {
                     lastReport = Date()
-                    await report(transferID, peer, .outgoing, .progress(bytes: sent))
+                    if clipBatch == nil { await report(transferID, peer, .outgoing, .progress(bytes: sent)) }
                 }
             }
             let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()

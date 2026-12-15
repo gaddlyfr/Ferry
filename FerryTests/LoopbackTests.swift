@@ -71,12 +71,20 @@ final class TestDelegate: FerryNodeDelegate {
     func node(_ node: FerryNode, peer peerID: String, leftGroup group: String) { leftGroups.append((peerID, group)) }
 
     var images: [Data] = []
+    var acceptsClipboardFiles = true
+    var clipboardFileURLs: [URL] = []
+    func nodeAcceptsClipboardFiles(_ node: FerryNode) -> Bool { clipboardEnabled && acceptsClipboardFiles }
+    func node(_ node: FerryNode, clipboardFiles urls: [URL], from peer: PairedPeer) { clipboardFileURLs += urls }
+    var richClips: [RichText] = []
 
     func node(_ node: FerryNode, receivedClipboard content: ClipboardContent, from peer: PairedPeer) -> Bool {
         guard clipboardEnabled else { return false }
         switch content {
         case let .text(text): clips.append(text)
         case let .image(png): images.append(png)
+        case let .rich(rich):
+            clips.append(rich.text)
+            richClips.append(rich)
         }
         return true
     }
@@ -103,7 +111,9 @@ final class TestDelegate: FerryNodeDelegate {
     func nodeClipboardForPull(_ node: FerryNode) -> ClipboardPull { pull }
 
     var transferGroups: [String?] = []
+    var updates: [TransferUpdate] = []
     func node(_ node: FerryNode, transfer: TransferUpdate) {
+        updates.append(transfer)
         if case .finished = transfer.phase { transferGroups.append(transfer.groupID) }
         switch transfer.phase {
         case let .finished(urls) where transfer.direction == .incoming: finished.append(urls)
@@ -202,6 +212,58 @@ final class LoopbackTests: XCTestCase {
         do {
             try await a.sendClipboard("nie dojdzie", to: peerB, host: "127.0.0.1", port: b.port)
             XCTFail("Odbiór wyłączony")
+        } catch {
+            XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
+        }
+    }
+
+    /// Tekst sformatowany (PROTOCOL 7.6): z `clip-rich` po obu stronach — RTF i HTML; bez niego — sam tekst.
+    @MainActor
+    func testRichClipboardOnlyWithCapability() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        let rich = RichText(text: "Pogrubiony", rtf: Data("{\\rtf1 {\\b Pogrubiony}}".utf8), html: "<b>Pogrubiony</b>")
+        try await a.sendClipboard(.rich(rich), to: peerB, host: "127.0.0.1", port: b.port)
+        XCTAssertEqual(delegateB.richClips, [rich])
+
+        // Odbiorca bez `clip-rich` (np. Windows 2.0): zwykły tekst, bez pól formatowania.
+        let old = FerryNode(identity: LocalIdentity(id: "cccc", name: "PC stary", platform: "windows",
+                                                    caps: Caps.all.subtracting([Caps.clipRich])),
+                            store: PeerStore(directory: root.appending(path: "C")), downloads: root.appending(path: "C-dl"))
+        let delegateC = TestDelegate()
+        old.delegate = delegateC
+        try old.start(preferredPort: b.port + 1, attempts: 20)
+        defer { old.stop() }
+        Self.nextPort = old.port + 1
+        let peerC = try await a.pair(host: "127.0.0.1", port: old.port)
+        try await waitUntil { old.store.peer("aaaa") != nil }
+        try await a.sendClipboard(.rich(rich), to: peerC, host: "127.0.0.1", port: old.port)
+        XCTAssertEqual(delegateC.clips, ["Pogrubiony"])
+        XCTAssertTrue(delegateC.richClips.isEmpty)
+    }
+
+    /// Pliki ze schowka (PROTOCOL 7.7): do folderu tymczasowego i do schowka, nie do Pobranych; bez `clip-files` — odmowa.
+    @MainActor
+    func testClipboardFiles() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        let source = root.appending(path: "kopiowane")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("notatka".utf8).write(to: source.appending(path: "notatka.txt"))
+        let batch = "clip-test-\(UUID().uuidString.prefix(8).lowercased())"
+        try await a.sendFiles([source.appending(path: "notatka.txt")], to: peerB, host: "127.0.0.1", port: b.port, clipBatch: batch)
+        try await waitUntil { !self.delegateB.clipboardFileURLs.isEmpty }
+        let received = try XCTUnwrap(delegateB.clipboardFileURLs.first)
+        XCTAssertEqual(received.lastPathComponent, "notatka.txt")
+        XCTAssertTrue(received.path.hasPrefix(FerryNode.dragRoot.path), "Folder tymczasowy, nie Pobrane")
+        XCTAssertTrue(delegateB.finished.isEmpty, "Nie jako zwykły odbiór")
+        XCTAssertTrue(delegateA.updates.isEmpty, "Nadawca nie pokazuje tego na liście przesyłania")
+        try? FileManager.default.removeItem(at: FerryNode.dragFolder(batch)!)
+
+        delegateB.acceptsClipboardFiles = false
+        do {
+            try await a.sendFiles([source.appending(path: "notatka.txt")], to: peerB, host: "127.0.0.1", port: b.port, clipBatch: batch)
+            XCTFail("Pliki przez schowek wyłączone")
         } catch {
             XCTAssertEqual(error as? FerryError, .remote(code: "disabled", message: nil))
         }

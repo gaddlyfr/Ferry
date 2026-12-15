@@ -336,7 +336,7 @@ struct ClipRow: View {
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                     }
                     Text("Obrazek").font(.caption).foregroundStyle(Theme.Colors.textPrimary)
-                case .text:
+                case .text, .rich:
                     Text(item.preview).font(.caption).foregroundStyle(Theme.Colors.textPrimary).lineLimit(1)
                 }
                 Spacer(minLength: 4)

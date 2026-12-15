@@ -12,6 +12,10 @@ final class ClipboardWatcher {
     ]
 
     var onChange: ((ClipboardContent) -> Void)?
+    /// Skopiowane pliki (np. ⌘C w Finderze).
+    var onFiles: (([URL]) -> Void)?
+    /// Największe formatowanie (RTF / HTML) wysyłane razem z tekstem.
+    static let maxFormatBytes = 512 * 1024
     private let pasteboard: NSPasteboard
     private var lastChangeCount: Int
     private var timer: Timer?
@@ -43,6 +47,10 @@ final class ClipboardWatcher {
         switch content {
         case let .text(text):
             pasteboard.setString(text, forType: .string)
+        case let .rich(rich):
+            pasteboard.setString(rich.text, forType: .string)
+            if let rtf = rich.rtf { pasteboard.setData(rtf, forType: .rtf) }
+            if let html = rich.html { pasteboard.setString(html, forType: .html) }
         case let .image(png):
             pasteboard.setData(png, forType: .png)
             // TIFF dla starszych aplikacji, które nie czytają PNG.
@@ -55,7 +63,25 @@ final class ClipboardWatcher {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
-        if let content = current { onChange?(content) }
+        if let content = current {
+            onChange?(content)
+        } else if let files = copiedFiles, !files.isEmpty {
+            onFiles?(files)
+        }
+    }
+
+    /// Pliki skopiowane do schowka (bez schowka menedżerów haseł).
+    var copiedFiles: [URL]? {
+        let types = Set(pasteboard.types ?? [])
+        guard types.isDisjoint(with: Self.skippedTypes), types.contains(.fileURL) else { return nil }
+        return pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+    }
+
+    /// Pliki z drugiego komputera do schowka (wklejenie w Finderze kopiuje je tam, gdzie trzeba).
+    func writeFiles(_ urls: [URL]) {
+        pasteboard.clearContents()
+        pasteboard.writeObjects(urls.map { $0 as NSURL })
+        lastChangeCount = pasteboard.changeCount
     }
 
     /// Bieżąca zawartość: tekst albo obrazek; bez haseł, bez skopiowanych plików i bez zbyt dużych danych.
@@ -63,7 +89,11 @@ final class ClipboardWatcher {
         let types = Set(pasteboard.types ?? [])
         guard types.isDisjoint(with: Self.skippedTypes), !types.contains(.fileURL) else { return nil }
         if let text = pasteboard.string(forType: .string), !text.isEmpty {
-            return text.utf8.count <= FerryNode.maxClipboardBytes ? .text(text) : nil
+            guard text.utf8.count <= FerryNode.maxClipboardBytes else { return nil }
+            // Formatowanie (np. z Pages, Safari, Notatek) — tylko rozsądnej wielkości; większe idzie jako sam tekst.
+            let rtf = pasteboard.data(forType: .rtf).flatMap { $0.count <= Self.maxFormatBytes ? $0 : nil }
+            let html = pasteboard.string(forType: .html).flatMap { $0.utf8.count <= Self.maxFormatBytes ? $0 : nil }
+            return rtf == nil && html == nil ? .text(text) : .rich(RichText(text: text, rtf: rtf, html: html))
         }
         if let png = Self.png(from: pasteboard), Int64(png.count) <= FerryNode.maxImageBytes {
             return .image(png)

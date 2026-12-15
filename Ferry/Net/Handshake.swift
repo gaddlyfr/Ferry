@@ -34,8 +34,11 @@ enum Caps {
     // 1.8.0 pominąłby pole „group” i zsynchronizował folder grupy z folderem pary.
     static let groupSync = "group-sync"
     static let groupScreen = "group-screen"
+    // Mac 2.3 (PROTOCOL 7.6, 7.7): tekst sformatowany w schowku, pliki skopiowane do schowka.
+    static let clipRich = "clip-rich"
+    static let clipFiles = "clip-files"
     static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait, pause,
-                                   group, groupSync, groupScreen]
+                                   group, groupSync, groupScreen, clipRich, clipFiles]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).

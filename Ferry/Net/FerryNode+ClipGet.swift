@@ -19,12 +19,14 @@ extension FerryNode {
             try await channel.send(["t": "error", "code": "disabled"])
         case .empty:
             try await channel.send(["t": "error", "code": "empty"])
-        case let .content(.text(text)):
-            guard text.utf8.count <= Self.maxClipboardBytes else {
+        case let .content(content) where content.plainText != nil:
+            guard let message = try? Self.clipMessage(content, session: session) else {
                 try await channel.send(["t": "error", "code": "too-big"])
                 return true
             }
-            try await channel.send(["t": "clip", "text": text])
+            try await channel.send(message)
+        case .content(.text), .content(.rich):
+            try await channel.send(["t": "error", "code": "too-big"])
         case let .content(.image(png)):
             guard session.has(Caps.clipImage), Int64(png.count) <= Self.maxImageBytes else {
                 try await channel.send(["t": "error", "code": "too-big"])
@@ -55,7 +57,7 @@ extension FerryNode {
         switch first["t"] as? String {
         case "clip":
             guard let text = first["text"] as? String else { throw FerryError.protocolViolation("clip") }
-            result = .text(text)
+            result = session.has(Caps.clipRich) ? RichText.content(text: text, json: first) : .text(text)
         case "clip-image":
             let size = (first["size"] as? NSNumber)?.int64Value ?? -1
             guard size >= 0, size <= Self.maxImageBytes else { throw FerryError.remote(code: "too-big", message: nil) }
