@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 /// Wspólna mysz i klawiatura po stronie sterującej (PROTOCOL 6.5): kursor wyjeżdża za ustawioną krawędź ekranu Maca
 /// i steruje drugim komputerem. Wymaga zgody „Dostępność” (przechwytywanie zdarzeń).
@@ -126,7 +127,11 @@ final class SharedMouseController {
                                                         edge: crossing.layout.edge.opposite, position: crossing.position,
                                                         display: crossing.layout.display)
                 capture(session, peerName: target.peer.name)
-                if !files.isEmpty { sendDragged(files, session: session, target: target) }
+                if !files.isEmpty {
+                    sendDragged(files, session: session, target: target)
+                } else if crossing.dragging {
+                    tap.releaseLocalLeftButton()
+                }
             } catch {
                 if !files.isEmpty { DropCatcher.shared.hide() }
                 tap.abortCrossing(cooldown: 3)
@@ -323,6 +328,41 @@ final class SharedMouseTap: @unchecked Sendable {
             }
             state.pendingMove = (0, 0)
         }
+        handOverModifiers(to: pump)
+    }
+
+    /// Modyfikatory przytrzymane w chwili przejścia (np. ⇧ przy zaznaczaniu): ich puszczenie pójdzie już do drugiego
+    /// komputera, więc tam je wciskamy, a tutaj puszczamy — inaczej ten Mac myślał, że ⇧/⌘ są wciąż wciśnięte,
+    /// a drugi komputer nie wiedział o nich przy pierwszym kliknięciu.
+    private func handOverModifiers(to pump: InputPump) {
+        let modifiers: [(code: String, key: Int, flag: CGEventFlags)] = [
+            ("ShiftLeft", kVK_Shift, .maskShift), ("ShiftRight", kVK_RightShift, .maskShift),
+            ("ControlLeft", kVK_Control, .maskControl), ("ControlRight", kVK_RightControl, .maskControl),
+            ("AltLeft", kVK_Option, .maskAlternate), ("AltRight", kVK_RightOption, .maskAlternate),
+            ("MetaLeft", kVK_Command, .maskCommand), ("MetaRight", kVK_RightCommand, .maskCommand),
+        ]
+        let held = modifiers.filter { CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0.key)) }
+        guard !held.isEmpty else { return }
+        var flags = CGEventSource.flagsState(.hidSystemState)
+        for modifier in held {
+            pump.push(.key(code: modifier.code, down: true))
+            flags.remove(modifier.flag)
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(modifier.key), keyDown: false)
+            event?.type = .flagsChanged
+            event?.flags = flags
+            event?.setIntegerValueField(.eventSourceUserData, value: SharedMouseController.marker)
+            event?.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    /// Lewy przycisk przytrzymany przy przejściu bez plików (np. przeciągane okno albo zaznaczanie): jego puszczenie
+    /// pójdzie do drugiego komputera — tutaj puszczamy go od razu, żeby przeciąganie nie zostało „zawieszone”.
+    func releaseLocalLeftButton() {
+        guard CGEventSource.buttonState(.hidSystemState, button: .left) else { return }
+        let point = lock.withLock { state.parked } ?? CGEvent(source: nil)?.location ?? .zero
+        let event = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)
+        event?.setIntegerValueField(.eventSourceUserData, value: SharedMouseController.marker)
+        event?.post(tap: .cgSessionEventTap)
     }
 
     /// Koniec sterowania: kursor wraca do pracy. Zwraca true, jeśli czekał łapacz przeciągania (do schowania).
@@ -443,8 +483,10 @@ final class SharedMouseTap: @unchecked Sendable {
         case .leftMouseUp: send(.button(0, down: false))
         case .rightMouseDown: send(.button(1, down: true))
         case .rightMouseUp: send(.button(1, down: false))
-        case .otherMouseDown: send(.button(2, down: true))
-        case .otherMouseUp: send(.button(2, down: false))
+        case .otherMouseDown, .otherMouseUp:
+            // Środkowy = 2, boczne wstecz / dalej = 3 i 4 (wcześniej wszystkie szły jako środkowy — „wstecz” zamykał kartę).
+            let number = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+            if (2...4).contains(number) { send(.button(number, down: type == .otherMouseDown)) }
         case .scrollWheel:
             // Gładzik / Magic Mouse: dokładne punkty (~10 pt na linię) zamiast zaokrąglonych linii — płynne przewijanie.
             let continuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
