@@ -166,3 +166,53 @@ struct KvmLayout: Equatable, Sendable, Codable {
         }
     }
 }
+
+/// Ochrona przed przypadkowym przejściem kursora (wspólna mysz): martwe rogi i „dociśnięcie” do krawędzi.
+/// Wołane przy każdym ruchu myszy przy krawędzi — tylko proste rachunki.
+struct EdgeGate: Equatable, Sendable {
+    /// Jak długo trzeba „dociskać” kursor do krawędzi, zanim przejdzie (0 = od razu).
+    var delay: TimeInterval = 0
+    /// Bez przejścia tak blisko rogu monitora (aktywne narożniki, przyciski okna, pasek przewijania przy rogu).
+    var cornerMargin = 0
+    private var touchedAt: Date?
+    private var lastTouch: Date?
+
+    /// Przerwa w dociskaniu dłuższa niż ta zaczyna odliczanie od nowa.
+    static let pause: TimeInterval = 0.25
+    /// Wielkość martwego rogu, gdy włączone.
+    static let corner = 30
+
+    init(delay: TimeInterval = 0, cornerMargin: Int = 0) {
+        self.delay = delay
+        self.cornerMargin = cornerMargin
+    }
+
+    /// Kursor w punkcie (`x`, `y`) dotyka krawędzi układu (`layout.exit` ≠ nil) — czy już może przejść.
+    mutating func allows(_ layout: KvmLayout, x: Int, y: Int, now: Date = Date()) -> Bool {
+        if cornerMargin > 0 {
+            let vertical = layout.edge == .left || layout.edge == .right
+            let along = vertical ? y : x
+            let (start, end) = vertical ? (layout.monitor.y, layout.monitor.bottom) : (layout.monitor.x, layout.monitor.right)
+            if along < start + cornerMargin || along >= end - cornerMargin {
+                reset()
+                return false
+            }
+        }
+        guard delay > 0 else { return true }
+        if let last = lastTouch, now.timeIntervalSince(last) > Self.pause { touchedAt = nil }
+        lastTouch = now
+        guard let touchedAt else {
+            self.touchedAt = now
+            return false
+        }
+        guard now.timeIntervalSince(touchedAt) >= delay else { return false }
+        reset()
+        return true
+    }
+
+    /// Kursor odjechał od krawędzi.
+    mutating func reset() {
+        touchedAt = nil
+        lastTouch = nil
+    }
+}

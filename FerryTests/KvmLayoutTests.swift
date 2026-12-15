@@ -111,4 +111,36 @@ final class KvmLayoutTests: XCTestCase {
         XCTAssertEqual(SharedGeometry.clamp(CGPoint(x: 1950, y: 100), current: CGPoint(x: 1910, y: 100), displays: displays), CGPoint(x: 1919, y: 100))
         XCTAssertEqual(SharedGeometry.clamp(CGPoint(x: 1950, y: 300), current: CGPoint(x: 1910, y: 300), displays: displays), CGPoint(x: 1950, y: 300))
     }
+
+    func testEdgeGateWithoutProtectionAllowsAtOnce() {
+        var gate = EdgeGate()
+        let layout = KvmLayout.whole(Box(0, 0, 1920, 1080), edge: .right)
+        XCTAssertTrue(gate.allows(layout, x: 1919, y: 0))
+    }
+
+    func testEdgeGateDeadCorners() {
+        var gate = EdgeGate(cornerMargin: EdgeGate.corner)
+        let layout = KvmLayout.whole(Box(0, 0, 1920, 1080), edge: .right)
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 5), "Górny róg")
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 1070), "Dolny róg")
+        XCTAssertTrue(gate.allows(layout, x: 1919, y: 540))
+        let top = KvmLayout.whole(Box(0, 0, 1920, 1080), edge: .top)
+        XCTAssertFalse(gate.allows(top, x: 1900, y: 0), "Prawy górny róg przy górnej krawędzi")
+        XCTAssertTrue(gate.allows(top, x: 900, y: 0))
+    }
+
+    func testEdgeGateNeedsPushForDelay() {
+        var gate = EdgeGate(delay: 0.3)
+        let layout = KvmLayout.whole(Box(0, 0, 1920, 1080), edge: .right)
+        let start = Date()
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 500, now: start))
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 500, now: start + 0.1))
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 500, now: start + 0.2))
+        XCTAssertTrue(gate.allows(layout, x: 1919, y: 500, now: start + 0.31), "Docisk trwał dość długo")
+        // Przerwa w dociskaniu: odliczanie od nowa.
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 500, now: start + 2))
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 500, now: start + 2.6), "Po przerwie > 0,25 s liczy od nowa")
+        XCTAssertFalse(gate.allows(layout, x: 1919, y: 500, now: start + 2.7))
+        XCTAssertTrue(gate.allows(layout, x: 1919, y: 500, now: start + 2.95))
+    }
 }
