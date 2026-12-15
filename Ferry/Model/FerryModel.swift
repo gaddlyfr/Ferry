@@ -144,18 +144,18 @@ final class FerryModel {
     let node: FerryNode
     let updates: UpdateChecker
     let downloads: URL
-    private var discovery: Discovery?
-    private let clipboard = ClipboardWatcher()
-    private let defaults: UserDefaults
+    var discovery: Discovery?
+    let clipboard = ClipboardWatcher()
+    let defaults: UserDefaults
 
     private(set) var beacons: [String: Beacon] = [:]
     private(set) var paired: [PairedPeer] = []
     private(set) var transfers: [Transfer] = []
-    private(set) var deviceErrors: [String: String] = [:]
-    private(set) var busyDevices: Set<String> = []
+    var deviceErrors: [String: String] = [:]
+    var busyDevices: Set<String> = []
     var pairingPrompt: PairingPrompt?
     var pairingError: String?
-    private(set) var lastClipboard: (from: String, date: Date)?
+    var lastClipboard: (from: String, date: Date)?
     /// Ostatnie 20 wpisów schowka z obu komputerów.
     private(set) var clipHistory: [ClipItem] = []
     static let historyLimit = 20
@@ -196,8 +196,8 @@ final class FerryModel {
     /// Komu już powiedzieliśmy, że nadajemy („grupa:komputer”).
     @ObservationIgnored var streamAnnounced: Set<String> = []
     /// Zmienia się przy zmianie kolejki (odświeża wiersze urządzeń).
-    private(set) var queueVersion = 0
-    private var queueHold: [String: Date] = [:]
+    var queueVersion = 0
+    var queueHold: [String: Date] = [:]
 
     // MARK: Ustawienia
 
@@ -252,7 +252,7 @@ final class FerryModel {
         didSet { defaults.set(shareStatus, forKey: "shareStatus") }
     }
     /// Komputery, z którymi synchronizujemy — każdy ma własny folder w `~/Ferry Sync` (nazwa komputera).
-    private(set) var syncPeerIDs: [String] = [] {
+    var syncPeerIDs: [String] = [] {
         didSet { defaults.set(syncPeerIDs, forKey: "syncPeerIDs") }
     }
 
@@ -287,7 +287,7 @@ final class FerryModel {
         set { sharedPeerIDs = newValue.map { [$0] } ?? [] }
     }
     /// Krawędź całego pulpitu dla komputera bez własnego układu.
-    private var sharedEdges: [String: ScreenEdge] {
+    var sharedEdges: [String: ScreenEdge] {
         didSet { defaults.set(sharedEdges.mapValues(\.rawValue), forKey: "sharedEdges") }
     }
     /// Szybkość kursora na drugim komputerze (mnożnik ruchu).
@@ -332,7 +332,7 @@ final class FerryModel {
         }
     }
     /// Układy ekranów (komputer przy krawędzi jednego monitora); brak = cała krawędź pulpitu jak przed 1.4.
-    private var kvmLayouts: [String: KvmLayout] {
+    var kvmLayouts: [String: KvmLayout] {
         didSet { defaults.set(try? JSONEncoder().encode(kvmLayouts), forKey: "kvmLayouts") }
     }
     /// Kto teraz ogląda ten ekran / steruje nim (nazwy).
@@ -340,7 +340,7 @@ final class FerryModel {
     /// Którym komputerem teraz steruje wspólna mysz.
     private(set) var sharedActive: String?
     private var sharedIncoming = 0
-    private(set) var sharedError: String?
+    var sharedError: String?
     let capturer = ScreenCapturer()
     let injector = InputInjector()
     let sharedMouse = SharedMouseController()
@@ -355,23 +355,29 @@ final class FerryModel {
         var state: String?
         var last: SyncReport?
     }
-    private(set) var syncStates: [String: SyncPeerState] = [:]
+    var syncStates: [String: SyncPeerState] = [:]
     var syncingAny: Bool { syncStates.values.contains { $0.syncing } }
-    @ObservationIgnored private var syncFolderNames: [String: String] = [:]
-    @ObservationIgnored private var syncFolders: [String: SyncFolder] = [:]
-    @ObservationIgnored private var syncSignatures: [String: String] = [:]
+    @ObservationIgnored var syncFolderNames: [String: String] = [:]
+    @ObservationIgnored var syncFolders: [String: SyncFolder] = [:]
+    @ObservationIgnored var syncSignatures: [String: String] = [:]
     /// Foldery, których skrót właśnie liczy się w tle (bez nakładania się kolejnych tyknięć).
-    @ObservationIgnored private var syncSigning: Set<String> = []
+    @ObservationIgnored var syncSigning: Set<String> = []
+    // Tryb gościa (FerryModel+Sending.swift).
+    let guestGate = GuestGate()
+    /// Odświeżane co 5 s (odliczanie w menu).
+    var guestRemaining: TimeInterval = 0
+    /// Komputery, dla których czeka pytanie o zmiany w Ferry Sync.
+    var askingSync: Set<String> = []
     /// FSEvents na `~/Ferry Sync`: zmiana na dysku = sprawdzenie od razu; bez zmian folder przeglądany co `syncIdleScan` s.
-    @ObservationIgnored private var syncWatcher: FolderWatcher?
-    @ObservationIgnored private var syncScannedAt: [String: Date] = [:]
-    @ObservationIgnored private var syncDirty: Set<String> = []
+    @ObservationIgnored var syncWatcher: FolderWatcher?
+    @ObservationIgnored var syncScannedAt: [String: Date] = [:]
+    @ObservationIgnored var syncDirty: Set<String> = []
     /// Bez zgłoszonych zmian: co tyle sekund i tak przegląd (np. zmiany, których FSEvents nie widzi — dysk sieciowy).
     static let syncIdleScan: TimeInterval = 30
-    @ObservationIgnored private var lastSyncRounds: [String: Date] = [:]
-    @ObservationIgnored private var syncRequests: Set<String> = []
+    @ObservationIgnored var lastSyncRounds: [String: Date] = [:]
+    @ObservationIgnored var syncRequests: Set<String> = []
     private var syncTimer: Timer?
-    private let supportDirectory: URL
+    let supportDirectory: URL
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
         set {
@@ -905,571 +911,6 @@ final class FerryModel {
         paired = store.all
     }
 
-    // MARK: Wysyłanie
-
-    func address(of device: DeviceItem) -> (PairedPeer, String, UInt16)? {
-        guard let peer = store.peer(device.id), let host = device.host else { return nil }
-        return (peer, host, device.port ?? FerryNode.defaultPort)
-    }
-
-    func sendFiles(_ urls: [URL], to device: DeviceItem, group: String? = nil) {
-        guard !urls.isEmpty else { return }
-        // Niesparowane z trybem gościa — wysyłka bez parowania (PROTOCOL 7.4).
-        if !device.paired {
-            guard device.acceptsGuests, let host = device.host else { return }
-            let guest = PairedPeer.guest(id: device.id, name: device.name, platform: device.platform)
-            let port = device.port ?? FerryNode.defaultPort
-            deviceErrors[device.id] = nil
-            Task {
-                do {
-                    try await node.sendFiles(urls, to: guest, host: host, port: port)
-                } catch {
-                    deviceErrors[device.id] = describe(error, peerID: device.id)
-                }
-            }
-            return
-        }
-        // Poza siecią — pliki czekają w kolejce i pójdą, gdy urządzenie się pojawi.
-        guard device.online, let (peer, host, port) = address(of: device) else {
-            enqueue(urls, for: device)
-            return
-        }
-        deviceErrors[device.id] = nil
-        Task {
-            do {
-                try await node.sendFiles(urls, to: peer, host: host, port: port, group: group)
-            } catch FerryError.remote(code: "paused", _) {
-                // Druga strona nas rozłączyła: pliki czekają w kolejce, aż ktoś kliknie „Połącz”.
-                notePausedByPeer(device.id)
-                enqueue(urls, for: device)
-            } catch let error as FerryError where error.isTransient {
-                // Rozgłoszenie jest, a połączenia nie ma — do kolejki, następna próba za minutę (inaczej pętla).
-                queueHold[device.id] = Date().addingTimeInterval(60)
-                enqueue(urls, for: device)
-            } catch {
-                deviceErrors[device.id] = describe(error, peerID: device.id)
-            }
-        }
-    }
-
-    // MARK: Kolejka „wyślij, gdy się pojawi”
-
-    private func enqueue(_ urls: [URL], for device: DeviceItem) {
-        guard device.paired else { return }
-        let first = queue.items(for: device.id).isEmpty
-        queue.add(urls, for: device.id)
-        queueVersion += 1
-        deviceErrors[device.id] = nil
-        if first {
-            notify(title: String(localized: "W kolejce do: \(device.name)"), body: String(localized: "Wyślę, gdy komputer pojawi się w sieci."))
-        }
-    }
-
-    /// „W kolejce: 3 pliki · wyślę, gdy będzie w sieci”; nil = pusto.
-    func queuedText(for device: DeviceItem) -> String? {
-        _ = queueVersion
-        let count = queue.count(for: device.id)
-        guard count > 0 else { return nil }
-        return String(localized: "W kolejce: \(count) plików · wyślę, gdy będzie w sieci")
-    }
-
-    func cancelQueue(_ device: DeviceItem) {
-        queue.clear(device.id)
-        queueVersion += 1
-    }
-
-    /// Urządzenia w sieci — wysyłamy to, co na nie czekało.
-    private func flushQueues() {
-        for device in devices where device.paired && device.online && !queue.items(for: device.id).isEmpty {
-            if let until = queueHold[device.id], Date() < until { continue }
-            let urls = queue.take(device.id)
-            queueVersion += 1
-            if !urls.isEmpty { sendFiles(urls, to: device) }
-        }
-    }
-
-    func sendClipboard(to device: DeviceItem) {
-        guard let content = clipboard.current else {
-            deviceErrors[device.id] = String(localized: "Schowek nie zawiera tekstu ani obrazka.")
-            return
-        }
-        send(content, to: device, manual: true)
-    }
-
-    private func broadcastClipboard(_ content: ClipboardContent) {
-        guard clipboardSync else { return }
-        for device in onlinePaired { send(content, to: device, manual: false) }
-    }
-
-    private func send(_ content: ClipboardContent, to device: DeviceItem, manual: Bool) {
-        guard let (peer, host, port) = address(of: device) else { return }
-        busyDevices.insert(device.id)
-        Task {
-            defer { busyDevices.remove(device.id) }
-            do {
-                try await node.sendClipboard(content, to: peer, host: host, port: port)
-                deviceErrors[device.id] = nil
-            } catch FerryError.remote(code: "disabled", _) where !manual {
-                // Druga strona ma wyłączony wspólny schowek — przy automatycznym wysyłaniu to nie błąd.
-            } catch FerryError.remote(code: "unsupported", _) where !manual {
-                // Starsza wersja po drugiej stronie nie zna obrazków — tekst nadal działa.
-            } catch FerryError.remote(code: "paused", _) {
-                notePausedByPeer(device.id)
-            } catch {
-                deviceErrors[device.id] = describe(error, peerID: device.id)
-            }
-        }
-    }
-
-    // MARK: Tryb gościa (pliki od niesparowanych, 10 min)
-
-    static let guestDuration: TimeInterval = 600
-    let guestGate = GuestGate()
-    /// Odświeżane co 5 s (odliczanie w menu).
-    private(set) var guestRemaining: TimeInterval = 0
-
-    var guestActive: Bool { guestRemaining > 0 }
-
-    func setGuestMode(_ on: Bool) {
-        guestGate.set(on ? Date().addingTimeInterval(Self.guestDuration) : .distantPast)
-        guestRemaining = guestGate.remaining
-        discovery?.announceNow()
-        if on {
-            // Odliczanie w menu co sekundę, póki tryb trwa.
-            Task {
-                while guestGate.active {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    guestRemaining = guestGate.remaining
-                }
-                guestRemaining = 0
-                discovery?.announceNow()
-            }
-        }
-    }
-
-    // MARK: Schowek na żądanie (⌃⌥V)
-
-    /// Komputer, z którego wkleja ⌃⌥V: ten ze wspólnej myszy, a jeśli go nie ma — jedyny sparowany w sieci.
-    var pasteSource: DeviceItem? {
-        let online = onlinePaired
-        return sharedPeerIDs.lazy.compactMap { id in online.first { $0.id == id } }.first ?? (online.count == 1 ? online[0] : nil)
-    }
-
-    /// ⌃⌥V: pobiera schowek i od razu wkleja w aktywnym oknie.
-    func pasteFromRemote() {
-        guard let device = pasteSource else {
-            NSSound.beep()
-            notify(title: String(localized: "Nie wiem, z którego komputera wkleić"),
-                   body: String(localized: "⌃⌥V działa, gdy w sieci jest jeden sparowany komputer albo wybrano wspólną mysz."))
-            return
-        }
-        pullClipboard(from: device, paste: true)
-    }
-
-    /// Pobiera schowek drugiego komputera do tego; `paste` = od razu wkleja (⌘V).
-    func pullClipboard(from device: DeviceItem, paste: Bool) {
-        guard let (peer, host, port) = address(of: device) else {
-            deviceErrors[device.id] = FerryError.unreachable.localizedDescription
-            return
-        }
-        busyDevices.insert(device.id)
-        Task {
-            defer { busyDevices.remove(device.id) }
-            do {
-                let content = try await node.clipboard(of: peer, host: host, port: port)
-                clipboard.write(content)
-                remember(content, from: device.name)
-                lastClipboard = (device.name, Date())
-                deviceErrors[device.id] = nil
-                if paste { await PasteHotKey.paste() }
-            } catch FerryError.remote(code: "disabled", _) {
-                report(String(localized: "\(device.name) nie pozwala pobierać schowka (ustawienia Ferry)."), for: device, notifyToo: paste)
-            } catch FerryError.remote(code: "paused", _) {
-                notePausedByPeer(device.id)
-            } catch {
-                report(error.localizedDescription, for: device, notifyToo: paste)
-            }
-        }
-    }
-
-    /// Błąd przy urządzeniu; przy skrócie (menu zamknięte) także powiadomienie.
-    private func report(_ message: String, for device: DeviceItem, notifyToo: Bool) {
-        deviceErrors[device.id] = message
-        if notifyToo { notify(title: String(localized: "Schowek z: \(device.name)"), body: message) }
-    }
-
-    // MARK: Ekran
-
-    /// Komputer wspólnej myszy, jeśli jest w sieci (adres + układ).
-    func sharedTarget(_ id: String) -> SharedMouseController.Target? {
-        guard sharedPeerIDs.contains(id), let device = devices.first(where: { $0.id == id }), device.online,
-              let (peer, host, port) = address(of: device) else { return nil }
-        return (peer, host, port, currentKvmLayout(for: id))
-    }
-
-    /// Układy wszystkich komputerów wspólnej myszy, które są teraz w sieci (kolejność = pierwszeństwo przy wspólnej krawędzi).
-    var sharedLayouts: [(id: String, layout: KvmLayout)] {
-        sharedPeerIDs.compactMap { id in sharedTarget(id).map { (id, $0.layout) } }
-    }
-
-    func isSharing(with id: String) -> Bool { sharedPeerIDs.contains(id) }
-
-    /// Włącza / wyłącza wspólną mysz z komputerem; nowy dostaje pierwszą wolną krawędź pulpitu.
-    func setSharing(_ on: Bool, with id: String) {
-        if on {
-            guard !sharedPeerIDs.contains(id) else { return }
-            if sharedEdges[id] == nil, kvmLayouts[id] == nil {
-                let used = Set(sharedPeerIDs.map { sharedEdge(for: $0) })
-                sharedEdges[id] = [ScreenEdge.right, .left, .top, .bottom].first { !used.contains($0) } ?? .right
-            }
-            sharedPeerIDs.append(id)
-        } else {
-            sharedPeerIDs.removeAll { $0 == id }
-        }
-    }
-
-    static var monitorBoxes: [Box] { SharedMouseController.monitors.map(Box.init) }
-
-    /// Krawędź pulpitu dla komputera (bez własnego układu): zapisana albo prawa.
-    func sharedEdge(for id: String) -> ScreenEdge {
-        kvmLayouts[id]?.edge ?? sharedEdges[id] ?? .right
-    }
-
-    /// Inna krawędź całego pulpitu — własny układ ekranów przestaje obowiązywać.
-    func setSharedEdge(_ edge: ScreenEdge, for id: String) {
-        kvmLayouts[id] = nil
-        sharedEdges[id] = edge
-        sharedMouse.refreshTarget()
-    }
-
-    /// Zapisany układ, jeśli pasuje do obecnych monitorów; inaczej cała krawędź pulpitu (jak przed 1.4).
-    func currentKvmLayout(for id: String) -> KvmLayout {
-        let monitors = Self.monitorBoxes
-        if let saved = kvmLayouts[id], monitors.contains(saved.monitor), !monitors.contains(where: { $0.overlaps(saved.remote) }) {
-            return saved
-        }
-        return KvmLayout.whole(Box(SharedMouseController.desktop), edge: sharedEdges[id] ?? kvmLayouts[id]?.edge ?? .right)
-    }
-
-    func hasCustomKvmLayout(for id: String) -> Bool { kvmLayouts[id] != nil && currentKvmLayout(for: id) == kvmLayouts[id] }
-
-    func saveKvmLayout(_ layout: KvmLayout?, for id: String) {
-        kvmLayouts[id] = layout
-        if let layout { sharedEdges[id] = layout.edge }
-        sharedMouse.refreshTarget()
-    }
-
-    /// Prostokąty pozostałych komputerów wspólnej myszy (do edytora układu — żeby ich nie zasłaniać).
-    func otherSharedRemotes(than id: String) -> [Box] {
-        sharedPeerIDs.filter { $0 != id }.map { currentKvmLayout(for: $0).remote }
-    }
-
-    /// „Po prawej od monitora głównego” — opis w ustawieniach.
-    func kvmLayoutText(for id: String) -> String {
-        let layout = currentKvmLayout(for: id)
-        let side = switch layout.edge {
-        case .left: String(localized: "Po lewej")
-        case .right: String(localized: "Po prawej")
-        case .top: String(localized: "Nad")
-        case .bottom: String(localized: "Pod")
-        }
-        guard hasCustomKvmLayout(for: id) else { return String(localized: "\(side) od całego pulpitu") }
-        if Self.monitorBoxes.count == 1 { return String(localized: "\(side) od ekranu") }
-        let isMain = layout.monitor == Box(CGDisplayBounds(CGMainDisplayID()))
-        return isMain ? String(localized: "\(side) od monitora głównego") : String(localized: "\(side) od monitora bocznego")
-    }
-
-    /// Ekrany drugiego komputera (od 1.8.7 z położeniem) — do edytora układu; nil = nie wiadomo.
-    func remoteDisplays(of device: DeviceItem) async -> [DisplayInfo]? {
-        guard let (peer, host, port) = address(of: device),
-              let list = try? await node.displays(of: peer, host: host, port: port), !list.isEmpty else { return nil }
-        return list
-    }
-
-    /// Ustawienia wspólnej myszy do wątku przechwytywania.
-    func applySharedOptions() {
-        sharedMouse.options = SharedMouseTap.Options(speed: sharedSpeed, edgeDelay: sharedEdgeDelay, deadCorners: sharedDeadCorners,
-                                                     hotkeys: sharedHotkeys)
-    }
-
-    /// Ekran zablokowany / uśpiony: wspólna mysz oddaje kursor w obie strony.
-    func returnCursorForLock() {
-        sharedMouse.releaseForLock()
-        injector.leaveShared()
-    }
-
-    /// Włącza nasłuch krawędzi, gdy wybrano komputer (wymaga zgody „Dostępność”).
-    func updateSharedMouse() {
-        guard !Self.isRunningTests else { return }
-        if sharedPeerIDs.isEmpty {
-            sharedMouse.stop()
-            sharedError = nil
-        } else if !sharedMouse.start() {
-            sharedError = String(localized: "Wspólna mysz potrzebuje zgody „Dostępność” (Ustawienia systemowe → Prywatność i ochrona).")
-        } else {
-            sharedError = nil
-            sharedMouse.refreshTarget()
-        }
-    }
-
-    /// Okno z podglądem ekranu drugiego komputera.
-    func openScreen(of device: DeviceItem, control: Bool) {
-        guard let (peer, host, port) = address(of: device) else {
-            deviceErrors[device.id] = FerryError.unreachable.localizedDescription
-            return
-        }
-        deviceErrors[device.id] = nil
-        Task {
-            do {
-                let screen = try await node.openScreen(of: peer, host: host, port: port, settings: ScreenViewerWindow.savedSettings,
-                                                       control: control)
-                ScreenViewerWindow.show(screen, title: device.name, peerID: device.id)
-            } catch FerryError.remote(code: "disabled", _) {
-                deviceErrors[device.id] = String(localized: "Na drugim komputerze włącz „Pozwól oglądać ekran” w ustawieniach Ferry.")
-            } catch FerryError.remote(code: "paused", _) {
-                notePausedByPeer(device.id)
-            } catch {
-                deviceErrors[device.id] = describe(error, peerID: device.id)
-            }
-        }
-    }
-
-    // MARK: Synchronizacja
-
-    /// Prowadzi strona z mniejszym id (PROTOCOL 6.3).
-    func isSyncLeader(with peerID: String) -> Bool { identity.id < peerID }
-
-    // MARK: Foldery synchronizowane (po jednym na komputer)
-
-    func isSyncing(with peerID: String) -> Bool { syncPeerIDs.contains(peerID) }
-
-    func syncState(for peerID: String) -> SyncPeerState { syncStates[peerID] ?? SyncPeerState() }
-
-    func setSync(_ on: Bool, with device: DeviceItem) {
-        if on {
-            guard !syncPeerIDs.contains(device.id) else { return }
-            syncPeerIDs.append(device.id)
-            try? FileManager.default.createDirectory(at: syncFolder(for: device.id).root, withIntermediateDirectories: true)
-            syncStates[device.id] = SyncPeerState()
-        } else {
-            syncPeerIDs.removeAll { $0 == device.id }
-            syncStates[device.id] = nil
-            syncSignatures[device.id] = nil
-            // Po ponownym włączeniu pierwsza runda zaczyna od zera (bez starej bazy nic nie jest usuwane).
-            try? FileManager.default.removeItem(at: basePath(device.id))
-        }
-    }
-
-    /// Folder tego komputera: `~/Ferry Sync/<nazwa>` — nazwa ustalona raz (zmiana nazwy komputera nie przenosi plików).
-    func syncFolder(for peerID: String) -> SyncFolder {
-        if let folder = syncFolders[peerID] { return folder }
-        let folder = SyncFolder(root: syncRoot.appending(path: syncFolderName(for: peerID), directoryHint: .isDirectory))
-        syncFolders[peerID] = folder
-        return folder
-    }
-
-    func syncFolderName(for peerID: String) -> String {
-        if let name = syncFolderNames[peerID] { return name }
-        let deviceName = store.peer(peerID)?.name ?? devices.first { $0.id == peerID }?.name ?? "Komputer"
-        return syncFolderName(key: peerID, base: deviceName)
-    }
-
-    /// Nazwa folderu w `~/Ferry Sync` dla klucza (komputer albo „group:<id>”), ustalona raz i niepowtarzalna.
-    func syncFolderName(key: String, base wanted: String) -> String {
-        if let name = syncFolderNames[key] { return name }
-        let peerID = key
-        var base = FileNames.sanitize(wanted).replacingOccurrences(of: "/", with: " ").trimmingCharacters(in: .whitespaces)
-        if base.isEmpty || base.hasPrefix(".") { base = "Komputer" }
-        var name = base
-        var number = 2
-        while syncFolderNames.values.contains(name) {
-            name = "\(base) \(number)"
-            number += 1
-        }
-        syncFolderNames[peerID] = name
-        defaults.set(syncFolderNames, forKey: "syncFolderNames")
-        return name
-    }
-
-    /// Do 1.5: jeden komputer i cały `~/Ferry Sync`. Zawartość przenosimy do folderu tego komputera
-    /// (ścieżki są względne, więc zapamiętana baza synchronizacji dalej pasuje).
-    private func migrateLegacySync() {
-        guard let legacy = defaults.string(forKey: "syncPeerID") else { return }
-        defaults.removeObject(forKey: "syncPeerID")
-        if !syncPeerIDs.contains(legacy) { syncPeerIDs.append(legacy) }
-        Self.moveLegacySyncContents(root: syncRoot, into: syncFolder(for: legacy).root)
-    }
-
-    /// Wszystko z `root` (poza folderem docelowym i .DS_Store) trafia do `target`; nic nie jest nadpisywane.
-    nonisolated static func moveLegacySyncContents(root: URL, into target: URL, fileManager: FileManager = .default) {
-        try? fileManager.createDirectory(at: target, withIntermediateDirectories: true)
-        let items = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        for item in items where item.lastPathComponent != target.lastPathComponent && item.lastPathComponent != ".DS_Store" {
-            let destination = target.appending(path: item.lastPathComponent)
-            guard !fileManager.fileExists(atPath: destination.path) else { continue }
-            try? fileManager.moveItem(at: item, to: destination)
-        }
-    }
-
-    func basePath(_ peerID: String) -> URL { supportDirectory.appending(path: "sync-\(peerID).json") }
-
-    func loadBase(_ peerID: String) -> [String: String] {
-        guard let data = try? Data(contentsOf: basePath(peerID)),
-              let base = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [:] }
-        return base
-    }
-
-    func saveBase(_ base: [String: String], for peerID: String) {
-        guard let data = try? JSONSerialization.data(withJSONObject: base, options: [.sortedKeys]) else { return }
-        try? data.write(to: basePath(peerID), options: .atomic)
-    }
-
-    /// Co 5 s, dla każdego komputera: zmiana w folderze → prowadzący synchronizuje, druga strona daje znać; prowadzący i tak co 30 s.
-    private func syncTick() {
-        for peerID in syncPeerIDs { syncTick(peerID) }
-        groupSyncTick()
-    }
-
-    /// Czy przejrzeć folder teraz: zgłoszona zmiana, pierwszy raz albo dawno — z FSEvents nie trzeba co 5 s.
-    /// `requested` — prośba o rundę („Synchronizuj teraz”, szturchnięcie od drugiego komputera): zawsze od razu.
-    func shouldScanSync(_ key: String, requested: Bool = false) -> Bool {
-        ensureSyncWatcher()
-        guard syncWatcher?.isRunning == true else { return true }
-        guard requested || syncDirty.contains(key) || Date().timeIntervalSince(syncScannedAt[key] ?? .distantPast) >= Self.syncIdleScan else { return false }
-        syncDirty.remove(key)
-        syncScannedAt[key] = Date()
-        return true
-    }
-
-    /// Nasłuch zmian w `~/Ferry Sync` (gdy jest co synchronizować i folder istnieje).
-    private func ensureSyncWatcher() {
-        let needed = !syncPeerIDs.isEmpty || !syncGroupIDs.isEmpty
-        guard needed else {
-            syncWatcher?.stop()
-            syncWatcher = nil
-            return
-        }
-        guard syncWatcher == nil, FileManager.default.fileExists(atPath: syncRoot.path) else { return }
-        syncWatcher = FolderWatcher(root: syncRoot) { [weak self] in
-            guard let self else { return }
-            // Wszystkie foldery do sprawdzenia (przegląd z pamięcią sum jest tani), od razu, bez czekania na zegar.
-            syncDirty.formUnion(syncPeerIDs)
-            syncDirty.formUnion(syncGroupIDs.map { "group:\($0)" })
-            syncTick()
-        }
-    }
-
-    private func syncTick(_ peerID: String) {
-        guard !syncState(for: peerID).syncing, !syncSigning.contains(peerID),
-              let device = devices.first(where: { $0.id == peerID }), device.online,
-              shouldScanSync(peerID, requested: syncRequests.contains(peerID)) else { return }
-        syncSigning.insert(peerID)
-        let folder = syncFolder(for: peerID)
-        Task {
-            let signature = await folder.backgroundSignature()
-            syncSigning.remove(peerID)
-            guard syncPeerIDs.contains(peerID), !syncState(for: peerID).syncing,
-                  let device = devices.first(where: { $0.id == peerID }), device.online else { return }
-            applySyncSignature(signature, peerID: peerID, device: device)
-        }
-    }
-
-    private func applySyncSignature(_ signature: String, peerID: String, device: DeviceItem) {
-        let previous = syncSignatures[peerID]
-        let changed = previous != nil && signature != previous
-        syncSignatures[peerID] = signature
-        if isSyncLeader(with: peerID) {
-            if previous == nil || changed || syncRequests.contains(peerID)
-                || Date().timeIntervalSince(lastSyncRounds[peerID] ?? .distantPast) > 30 { syncNow(peerID) }
-        } else if changed, let (peer, host, port) = address(of: device) {
-            Task { try? await node.pokeSync(peer, host: host, port: port) }
-        }
-    }
-
-    /// Runda ze wszystkimi komputerami.
-    func syncNow() {
-        for peerID in syncPeerIDs { syncNow(peerID) }
-    }
-
-    /// Runda synchronizacji teraz (tylko prowadzący; druga strona prosi go przez poke).
-    func syncNow(_ peerID: String) {
-        guard syncPeerIDs.contains(peerID), !syncState(for: peerID).syncing, let device = devices.first(where: { $0.id == peerID }) else { return }
-        guard isSyncLeader(with: peerID) else {
-            if let (peer, host, port) = address(of: device) { Task { try? await node.pokeSync(peer, host: host, port: port) } }
-            return
-        }
-        guard let (peer, host, port) = address(of: device) else { return }
-        syncStates[peerID, default: SyncPeerState()].syncing = true
-        syncRequests.remove(peerID)
-        lastSyncRounds[peerID] = Date()
-        let base = loadBase(peerID)
-        let folder = syncFolder(for: peerID)
-        // Pytanie: przy „Pytaj…” o każdą zmianę moich plików, a zawsze — gdy runda usunęłaby naraz wiele moich plików.
-        let askAlways = confirmSyncChanges
-        let approval: @Sendable ([SyncAction]) async -> Bool? = { [weak self] actions in
-            let deletions = actions.count { if case .deleteLocal = $0 { true } else { false } }
-            guard askAlways || deletions >= Self.massDeletion else { return true }
-            guard let self else { return nil }
-            return await self.syncDecision(for: peerID)
-        }
-        Task {
-            defer { syncStates[peerID]?.syncing = false }
-            do {
-                let result = try await node.syncRound(with: peer, host: host, port: port, folder: folder, base: base, approval: approval)
-                saveBase(result.base, for: peerID)
-                syncStates[peerID]?.last = result.report
-                syncStates[peerID]?.state = nil
-                syncSignatures[peerID] = await folder.backgroundSignature()
-            } catch let needs as FerryNode.SyncNeedsApproval {
-                askSyncApproval(peerID: peerID, name: device.name, actions: needs.actions)
-            } catch FerryError.remote(code: "paused", _) {
-                notePausedByPeer(peerID)
-                syncStates[peerID]?.state = FerryError.describe("paused")
-            } catch FerryError.remote(code: "disabled", _) {
-                syncStates[peerID]?.state = String(localized: "Na drugim komputerze wybierz ten komputer do synchronizacji.")
-            } catch FerryError.remote(code: "unsupported", _) {
-                syncStates[peerID]?.state = String(localized: "Drugi komputer ma starszą wersję Ferry — zaktualizuj go.")
-            } catch {
-                syncStates[peerID]?.state = error.localizedDescription
-            }
-        }
-    }
-
-    /// Decyzja użytkownika dla zmian od tego komputera, jeśli jeszcze obowiązuje (nil = trzeba zapytać).
-    func syncDecision(for peerID: String) -> Bool? {
-        guard let decision = syncDecisions[peerID], decision.until > Date() else { return nil }
-        return decision.accept
-    }
-
-    private var askingSync: Set<String> = []
-    /// Tyle usunięć moich plików w jednej rundzie = zawsze pytanie (zabezpieczenie przed masowym usunięciem).
-    static let massDeletion = 20
-
-    /// Prowadzący znalazł zmiany nadpisujące/usuwające moje pliki: pytanie (2 min), potem runda z decyzją.
-    private func askSyncApproval(peerID: String, name: String, actions: [SyncAction]) {
-        guard askingSync.insert(peerID).inserted else { return }
-        let names = actions.prefix(3).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ")
-        let more = actions.count > 3 ? String(localized: " i \(actions.count - 3) innych") : ""
-        let deletions = actions.count { if case .deleteLocal = $0 { true } else { false } }
-        let detail = deletions > 0 ? String(localized: "Zmiana lub usunięcie: \(names)\(more)") : String(localized: "Zmiana: \(names)\(more)")
-        syncStates[peerID]?.state = String(localized: "Czekam na Twoją decyzję…")
-        Task {
-            let accept = await requestApproval(title: String(localized: "\(name) chce zmienić pliki w Ferry Sync"), detail: detail, timeout: 120)
-            askingSync.remove(peerID)
-            syncDecisions[peerID] = (accept, Date().addingTimeInterval(120))
-            syncStates[peerID]?.state = nil
-            syncRequests.insert(peerID)
-            syncNow(peerID)
-        }
-    }
-
-    /// Folder komputera albo cały `~/Ferry Sync`.
-    func openSyncFolder(_ peerID: String? = nil) {
-        let url = peerID.map { syncFolder(for: $0).root } ?? syncRoot
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(url)
-    }
-
     // MARK: Historia schowka
 
     func remember(_ content: ClipboardContent, from: String?) {
@@ -1588,7 +1029,7 @@ final class FerryModel {
     private(set) var approvals: [ApprovalRequest] = []
     private var approvalWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
     /// Decyzja dla zmian Ferry Sync od danego komputera obowiązuje przez chwilę (cała runda = jedno pytanie).
-    private var syncDecisions: [String: (accept: Bool, until: Date)] = [:]
+    var syncDecisions: [String: (accept: Bool, until: Date)] = [:]
 
     /// Pyta użytkownika (pasek w oknie i menu + powiadomienie z przyciskami). Brak odpowiedzi w `timeout` = odmowa.
     func requestApproval(title: String, detail: String, timeout: TimeInterval) async -> Bool {
