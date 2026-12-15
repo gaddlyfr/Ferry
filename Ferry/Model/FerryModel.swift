@@ -362,6 +362,12 @@ final class FerryModel {
     @ObservationIgnored private var syncSignatures: [String: String] = [:]
     /// Foldery, których skrót właśnie liczy się w tle (bez nakładania się kolejnych tyknięć).
     @ObservationIgnored private var syncSigning: Set<String> = []
+    /// FSEvents na `~/Ferry Sync`: zmiana na dysku = sprawdzenie od razu; bez zmian folder przeglądany co `syncIdleScan` s.
+    @ObservationIgnored private var syncWatcher: FolderWatcher?
+    @ObservationIgnored private var syncScannedAt: [String: Date] = [:]
+    @ObservationIgnored private var syncDirty: Set<String> = []
+    /// Bez zgłoszonych zmian: co tyle sekund i tak przegląd (np. zmiany, których FSEvents nie widzi — dysk sieciowy).
+    static let syncIdleScan: TimeInterval = 30
     @ObservationIgnored private var lastSyncRounds: [String: Date] = [:]
     @ObservationIgnored private var syncRequests: Set<String> = []
     private var syncTimer: Timer?
@@ -1324,9 +1330,39 @@ final class FerryModel {
         groupSyncTick()
     }
 
+    /// Czy przejrzeć folder teraz: zgłoszona zmiana, pierwszy raz albo dawno — z FSEvents nie trzeba co 5 s.
+    /// `requested` — prośba o rundę („Synchronizuj teraz”, szturchnięcie od drugiego komputera): zawsze od razu.
+    func shouldScanSync(_ key: String, requested: Bool = false) -> Bool {
+        ensureSyncWatcher()
+        guard syncWatcher?.isRunning == true else { return true }
+        guard requested || syncDirty.contains(key) || Date().timeIntervalSince(syncScannedAt[key] ?? .distantPast) >= Self.syncIdleScan else { return false }
+        syncDirty.remove(key)
+        syncScannedAt[key] = Date()
+        return true
+    }
+
+    /// Nasłuch zmian w `~/Ferry Sync` (gdy jest co synchronizować i folder istnieje).
+    private func ensureSyncWatcher() {
+        let needed = !syncPeerIDs.isEmpty || !syncGroupIDs.isEmpty
+        guard needed else {
+            syncWatcher?.stop()
+            syncWatcher = nil
+            return
+        }
+        guard syncWatcher == nil, FileManager.default.fileExists(atPath: syncRoot.path) else { return }
+        syncWatcher = FolderWatcher(root: syncRoot) { [weak self] in
+            guard let self else { return }
+            // Wszystkie foldery do sprawdzenia (przegląd z pamięcią sum jest tani), od razu, bez czekania na zegar.
+            syncDirty.formUnion(syncPeerIDs)
+            syncDirty.formUnion(syncGroupIDs.map { "group:\($0)" })
+            syncTick()
+        }
+    }
+
     private func syncTick(_ peerID: String) {
         guard !syncState(for: peerID).syncing, !syncSigning.contains(peerID),
-              let device = devices.first(where: { $0.id == peerID }), device.online else { return }
+              let device = devices.first(where: { $0.id == peerID }), device.online,
+              shouldScanSync(peerID, requested: syncRequests.contains(peerID)) else { return }
         syncSigning.insert(peerID)
         let folder = syncFolder(for: peerID)
         Task {

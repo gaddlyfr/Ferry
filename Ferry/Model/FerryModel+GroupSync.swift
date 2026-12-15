@@ -56,7 +56,8 @@ extension FerryModel {
     /// Co 5 s: zmiana w folderze grupy → prowadzący rundy z członkami, nieprowadzący daje znać; prowadzący i tak co 30 s.
     func groupSyncTick() {
         for groupID in syncGroupIDs where !groupSyncSigning.contains(groupID) {
-            guard let folder = groupSyncFolder(groupID) else { continue }
+            let requested = groupSyncPeers(groupID).contains { groupSyncRequests.contains(Self.groupSyncKey(groupID, $0.id)) }
+            guard let folder = groupSyncFolder(groupID), shouldScanSync("group:\(groupID)", requested: requested) else { continue }
             groupSyncSigning.insert(groupID)
             Task {
                 let signature = await folder.backgroundSignature()
