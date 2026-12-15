@@ -141,6 +141,10 @@ extension FerryNodeDelegate {
 final class FerryNode: @unchecked Sendable {
     static let defaultPort: UInt16 = 47800
     static let chunkSize = 256 * 1024
+    /// Pliki do tej wielkości idą w potoku (PROTOCOL 7.8) — wiele małych plików bez dwóch okrążeń sieci na każdy.
+    static let pipelineMaxSize: Int64 = 1024 * 1024
+    /// Najwięcej plików w potoku bez odebranego `ok`.
+    static let pipelineWindow = 32
     static let maxClipboardBytes = 1_048_576
     static let maxImageBytes: Int64 = 32 * 1_048_576
     /// Trwające rozmowy od sparowanych komputerów — rozłączenie przerywa je od razu (podgląd, sterowanie, wspólna mysz).
@@ -457,6 +461,8 @@ final class FerryNode: @unchecked Sendable {
         var drag: URL?
         /// Paczka to pliki ze schowka (PROTOCOL 7.7), nie przeciąganie.
         var clipboardFiles = false
+        /// Błąd zapisu w potoku (PROTOCOL 7.8): nadawca jeszcze wysyła — dane pomijamy, na każde `file-end` odpowiadamy tym błędem.
+        var pipelineFailure: String?
         var lastIncomingReport = Date.distantPast
         defer {
             receiver?.abort()
@@ -466,6 +472,8 @@ final class FerryNode: @unchecked Sendable {
             channel.channel.setTimeout(30)
             let incoming = try await channel.receive()
             switch incoming {
+            case .chunk where pipelineFailure != nil:
+                continue
             case let .chunk(data):
                 if let image {
                     try image.append(data)
@@ -553,12 +561,18 @@ final class FerryNode: @unchecked Sendable {
                     }
                     try await channel.send(["t": "ok"])
                     if drag == nil { await report(receiver!.transferID, peer, .incoming, .started(files: count, bytes: bytes)) }
+                case "file" where pipelineFailure != nil:
+                    continue
+                case "file-end" where pipelineFailure != nil:
+                    try await channel.send(["t": "error", "code": pipelineFailure!])
                 case "file":
                     guard let receiver, let name = json["name"] as? String,
                           let size = (json["size"] as? NSNumber)?.int64Value, size >= 0 else {
                         throw FerryError.protocolViolation("file")
                     }
-                    if session.has(Caps.resume) {
+                    // Mały plik w potoku (PROTOCOL 7.8): bez `offset` — od zera, odpowiedź dopiero po `file-end`.
+                    let nowait = session.has(Caps.pipeline) && json["nowait"] as? Bool == true
+                    if session.has(Caps.resume), !nowait {
                         let offset: Int64
                         do {
                             offset = try receiver.begin(name: name, size: size, key: json["key"] as? String)
@@ -571,6 +585,16 @@ final class FerryNode: @unchecked Sendable {
                             throw FerryError.remote(code: code, message: nil)
                         }
                         try await channel.send(["t": "offset", "bytes": offset])
+                    } else if nowait {
+                        do {
+                            try receiver.begin(name: name, size: size)
+                        } catch let FileReceiver.Failure.code(code) {
+                            // Odpowiedź dopiero na `file-end` (nadawca nie czeka) — do tego czasu pomijamy dane.
+                            pipelineFailure = code
+                            if code == "io", drag == nil {
+                                await report(receiver.transferID, peer, .incoming, .failed(Self.localWriteFailure))
+                            }
+                        }
                     } else {
                         try receiver.begin(name: name, size: size)
                     }
@@ -878,12 +902,27 @@ final class FerryNode: @unchecked Sendable {
         _ = try await channel.expectReply("ok", timeout: Self.replyTimeout)
         var sent = alreadySent
         var lastReport = Date.distantPast
+        let pipeline = session.has(Caps.pipeline)
+        /// Pliki z potoku, na których `ok` jeszcze czekamy (odpowiedzi przychodzą po kolei).
+        var pending = 0
+        func drain() async throws {
+            channel.channel.setTimeout(60)
+            while pending > 0 {
+                _ = try await channel.expect("ok")
+                pending -= 1
+                confirmed.increment()
+            }
+        }
         for item in items {
+            let pipelined = pipeline && item.size <= Self.pipelineMaxSize
+            // Duży plik czeka na `offset` — najpierw odbieramy zaległe `ok`, żeby odpowiedzi się nie pomieszały.
+            if !pipelined { try await drain() }
             var header: [String: Any] = ["t": "file", "name": item.relativePath, "size": item.size]
             if resume { header["key"] = item.resumeKey(senderID: identity.id) }
+            if pipelined { header["nowait"] = true }
             try await channel.send(header)
             var skip: Int64 = 0
-            if resume {
+            if resume, !pipelined {
                 let reply = try await channel.expect("offset")
                 skip = min(max((reply["bytes"] as? NSNumber)?.int64Value ?? 0, 0), item.size)
             }
@@ -921,10 +960,16 @@ final class FerryNode: @unchecked Sendable {
             }
             let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
             try await channel.send(["t": "file-end", "sha256": digest])
-            channel.channel.setTimeout(60)
-            _ = try await channel.expect("ok")
-            confirmed.increment()
+            if pipelined {
+                pending += 1
+                if pending >= Self.pipelineWindow { try await drain() }
+            } else {
+                channel.channel.setTimeout(60)
+                _ = try await channel.expect("ok")
+                confirmed.increment()
+            }
         }
+        try await drain()
         try? await channel.send(["t": "bye"])
     }
 

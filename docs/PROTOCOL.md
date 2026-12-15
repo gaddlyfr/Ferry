@@ -223,6 +223,12 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Pliki skopiowane u nadawcy (np. ⌘C w Finderze, razem do 100 MB) idą jak w rozdziale 4, z polem `"clip": "<id>"` w `files` (`id` jak `batch` w 7.5). Nadawca wysyła je tylko stronie z `clip-files`; bez niej — nic nie wysyła.
 - Odbiorca przyjmuje je, gdy ma włączony wspólny schowek i pliki w schowku (inaczej `error` `disabled`), bez pytania „Akceptuj” i bez listy przesyłania: zapisuje je w folderze tymczasowym paczki i po `bye` wstawia ich ścieżki do schowka (⌘V w Finderze je kopiuje).
 
+### 7.8 Potok małych plików (`pipeline`, Mac 2.3)
+
+- Gdy obie strony mają `pipeline`, nadawca dla pliku do 1 MiB dodaje do `file` pole `"nowait": true`: odbiorca nie odpowiada `offset` (plik zawsze od zera, bez wznawiania), a nadawca od razu wysyła dane i `file-end`, nie czekając na `ok`. Odpowiedzi (`ok` / `error`) przychodzą po kolei; nadawca czeka na nie najpóźniej po 32 plikach, przed plikiem bez `nowait` i przed `bye`.
+- Błąd zapisu u odbiorcy przy pliku z `nowait`: odbiorca pomija dalsze dane i na każde `file-end` odpowiada tym samym `error` (np. `io`) — nadawca kończy wysyłkę z tym błędem.
+- Bez `pipeline` po którejś stronie: jak wcześniej (`offset` i `ok` przy każdym pliku).
+
 ## 8. Zgody użytkownika i wiele folderów (Mac 1.6, Windows 1.8.2, bez nowych wiadomości)
 
 ### 8.1 „Pytaj przed przyjęciem plików”

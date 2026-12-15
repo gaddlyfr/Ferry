@@ -37,8 +37,10 @@ enum Caps {
     // Mac 2.3 (PROTOCOL 7.6, 7.7): tekst sformatowany w schowku, pliki skopiowane do schowka.
     static let clipRich = "clip-rich"
     static let clipFiles = "clip-files"
+    // Mac 2.3 (PROTOCOL 7.8): małe pliki bez czekania na `offset` i `ok` po każdym.
+    static let pipeline = "pipeline"
     static let all: Set<String> = [resume, clipImage, sync, screen, screenConfig, h264, kvm, status, clipGet, displays, kvmDrag, wait, pause,
-                                   group, groupSync, groupScreen, clipRich, clipFiles]
+                                   group, groupSync, groupScreen, clipRich, clipFiles, pipeline]
 }
 
 /// Wiadomość `hello` (PROTOCOL 3.1).

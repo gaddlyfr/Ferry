@@ -269,6 +269,25 @@ final class LoopbackTests: XCTestCase {
         }
     }
 
+    /// Potok małych plików (PROTOCOL 7.8): wiele plików i jeden duży pomiędzy — wszystko dociera w całości.
+    @MainActor
+    func testManySmallFilesInPipeline() async throws {
+        let peerB = try await pairAB()
+        try await waitUntil { self.b.store.peer("aaaa") != nil }
+        let folder = root.appending(path: "male/Zdjęcia")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for index in 0..<120 { try Data("plik \(index)".utf8).write(to: folder.appending(path: "p\(index).txt")) }
+        let big = Data((0..<(3 * 1024 * 1024)).map { UInt8($0 % 251) })
+        try big.write(to: folder.appending(path: "p50-duzy.bin"))
+        try await a.sendFiles([folder], to: peerB, host: "127.0.0.1", port: b.port)
+        try await waitUntil { !self.delegateB.finished.isEmpty }
+        let received = root.appending(path: "B-dl/Zdjęcia")
+        let names = try FileManager.default.contentsOfDirectory(atPath: received.path)
+        XCTAssertEqual(names.count, 121)
+        XCTAssertEqual(try Data(contentsOf: received.appending(path: "p77.txt")), Data("plik 77".utf8))
+        XCTAssertEqual(try Data(contentsOf: received.appending(path: "p50-duzy.bin")), big)
+    }
+
     @MainActor
     func testFilesAndFoldersWithNameConflicts() async throws {
         let peerB = try await pairAB()
