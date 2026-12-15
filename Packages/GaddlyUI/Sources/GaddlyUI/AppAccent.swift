@@ -140,10 +140,17 @@ public final class AccentStore {
     }
 
     public func set(_ accent: AppAccent, for id: String) throws {
+        try set(accent, for: [id])
+    }
+
+    /// Jeden zapis i jedno powiadomienie dla całego zestawu.
+    public func set(_ accent: AppAccent, for ids: [String]) throws {
         reload()
         var next = choices
-        if case .custom = accent { next[id + ".custom"] = accent.rawValue }
-        next[id] = accent == .violet ? nil : accent.rawValue
+        for id in ids {
+            if case .custom = accent { next[id + ".custom"] = accent.rawValue }
+            next[id] = accent == .violet ? nil : accent.rawValue
+        }
         guard next != choices else { return }
         if let file {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
