@@ -102,6 +102,7 @@ struct SettingsView: View {
                         Text("po dłuższym dociśnięciu").tag(0.35)
                     }
                     Toggle("Bez przejścia przy rogach ekranu", isOn: $model.sharedDeadCorners)
+                    Toggle("Podświetl kursor po przejściu", isOn: $model.sharedHighlight)
                     Toggle("Skróty: ⌃⌥K — przełącz komputer, ⌃⌥L — zablokuj kursor na tym Macu", isOn: $model.sharedHotkeys)
                     Toggle("Kursor zablokowany na tym Macu", isOn: $model.sharedLocked)
                     if let error = model.sharedError {

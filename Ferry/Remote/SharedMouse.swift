@@ -223,6 +223,7 @@ final class SharedMouseController {
         let back = layout ?? KvmLayout.whole(Box(Self.desktop), edge: .right)
         let entry = back.entry(position: position ?? 0.5, inset: 40)
         CGWarpMouseCursorPosition(CGPoint(x: entry.x, y: entry.y))
+        CursorRing.flash(at: CGPoint(x: entry.x, y: entry.y))
         onChange?(nil)
     }
 }

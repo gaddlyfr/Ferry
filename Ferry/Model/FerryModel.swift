@@ -312,6 +312,13 @@ final class FerryModel {
             applySharedOptions()
         }
     }
+    /// Pierścień wokół kursora po przejściu wspólnej myszy.
+    var sharedHighlight: Bool {
+        didSet {
+            defaults.set(sharedHighlight, forKey: "sharedHighlight")
+            CursorRing.isEnabled = sharedHighlight
+        }
+    }
     /// Kursor zablokowany na tym Macu (⌃⌥L albo przełącznik) — nie wyjeżdża przez krawędź. Nie zapamiętywane.
     var sharedLocked = false {
         didSet {
@@ -402,6 +409,9 @@ final class FerryModel {
         sharedEdgeDelay = defaults.object(forKey: "sharedEdgeDelay") as? Double ?? 0
         sharedDeadCorners = defaults.bool(forKey: "sharedDeadCorners")
         sharedHotkeys = defaults.object(forKey: "sharedHotkeys") as? Bool ?? true
+        let highlight = defaults.object(forKey: "sharedHighlight") as? Bool ?? true
+        sharedHighlight = highlight
+        CursorRing.isEnabled = highlight
         savedKvmLayout = defaults.data(forKey: "kvmLayout").flatMap { try? JSONDecoder().decode(KvmLayout.self, from: $0) }
         store = PeerStore(directory: support)
         history = TransferHistory(directory: support)

@@ -534,6 +534,7 @@ final class InputInjector: InputSink, @unchecked Sendable {
         // Po przeniesieniu kursora system chwilę ignoruje ruch myszy — to wyłącza tę przerwę.
         CGAssociateMouseAndMouseCursorPosition(1)
         cursor = point
+        CursorRing.flash(at: point)
     }
 
     /// Ten Mac się blokuje / usypia, gdy steruje nim drugi komputer: kursor wraca do niego (`kvm-leave`).
