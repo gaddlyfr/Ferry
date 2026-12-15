@@ -520,6 +520,15 @@ final class InputInjector: InputSink, @unchecked Sendable {
         cursor = point
     }
 
+    /// Ten Mac się blokuje / usypia, gdy steruje nim drugi komputer: kursor wraca do niego (`kvm-leave`).
+    func leaveShared() {
+        lock.lock()
+        let leave = shared?.onLeave
+        shared = nil
+        lock.unlock()
+        leave?(0.5)
+    }
+
     func endShared() {
         lock.lock()
         // Po powrocie kursora `shared` jest już nil — liczy się sama sesja. Inaczej przycisk wciśnięty przy wyjeździe

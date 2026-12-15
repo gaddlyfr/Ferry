@@ -90,6 +90,12 @@ final class SharedMouseController {
         tap.stop()
     }
 
+    /// Blokada ekranu albo uśpienie: kursor wraca do tego Maca, łączenie w toku przerwane.
+    func releaseForLock() {
+        release(at: nil)
+        tap.abortCrossing(cooldown: 2)
+    }
+
     /// Kopia układu dla wątku przechwytywania (nil = nie ma dokąd wyjechać: brak urządzenia albo poza siecią).
     func refreshTarget() {
         let layout = target()?.layout

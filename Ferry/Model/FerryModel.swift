@@ -398,6 +398,18 @@ final class FerryModel {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.recoverAfterWake() }
         }
+        // Blokada ekranu, uśpienie, zmiana użytkownika: kursor wraca do właściciela — inaczej zostawał schowany
+        // i odczepiony (albo sterował drugim komputerem spod ekranu blokady).
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.returnCursorForLock() }
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil,
+                                                            queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.returnCursorForLock() }
+        }
         do {
             try node.start()
         } catch {
@@ -1053,6 +1065,12 @@ final class FerryModel {
         guard let (peer, host, port) = address(of: device),
               let list = try? await node.displays(of: peer, host: host, port: port), !list.isEmpty else { return nil }
         return list
+    }
+
+    /// Ekran zablokowany / uśpiony: wspólna mysz oddaje kursor w obie strony.
+    func returnCursorForLock() {
+        sharedMouse.releaseForLock()
+        injector.leaveShared()
     }
 
     /// Włącza nasłuch krawędzi, gdy wybrano komputer (wymaga zgody „Dostępność”).
