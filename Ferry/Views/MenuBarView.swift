@@ -102,6 +102,8 @@ struct MenuBarView: View {
 struct DeviceRow: View {
     @Environment(FerryModel.self) private var model
     let device: DeviceItem
+    /// Okienko z paska menu: przy urządzeniu tylko spinacz i „…”, bez wiersza ze stanem baterii i procesora.
+    var compact = false
     @State private var targeted = false
 
     var body: some View {
@@ -133,15 +135,23 @@ struct DeviceRow: View {
                     Button { chooseFiles() } label: { Image(systemName: "paperclip") }
                         .help(Text("Wyślij pliki…"))
                     // Poza siecią: pliki idą do kolejki (spinacz działa), schowek i ekran nie mają sensu — wyszarzone.
-                    Button { model.sendClipboard(to: device) } label: { Image(systemName: "doc.on.clipboard") }
-                        .help(Text("Wyślij schowek"))
-                        .disabled(!device.online)
-                    Button { model.openScreen(of: device, control: true) } label: { Image(systemName: "display") }
-                        .help(Text("Pokaż ekran i steruj"))
-                        .disabled(!device.online)
+                    if !compact {
+                        Button { model.sendClipboard(to: device) } label: { Image(systemName: "doc.on.clipboard") }
+                            .help(Text("Wyślij schowek"))
+                            .disabled(!device.online)
+                        Button { model.openScreen(of: device, control: true) } label: { Image(systemName: "display") }
+                            .help(Text("Pokaż ekran i steruj"))
+                            .disabled(!device.online)
+                    }
                     Menu {
+                        if compact {
+                            Button("Wyślij schowek", systemImage: "doc.on.clipboard") { model.sendClipboard(to: device) }
+                                .disabled(!device.online)
+                        }
                         Button("Pokaż ekran (tylko podgląd)", systemImage: "eye") { model.openScreen(of: device, control: false) }
+                            .disabled(!device.online)
                         Button("Pokaż ekran i steruj", systemImage: "cursorarrow.click") { model.openScreen(of: device, control: true) }
+                            .disabled(!device.online)
                         Divider()
                         Button("Pobierz schowek", systemImage: "arrow.down.doc") { model.pullClipboard(from: device, paste: false) }
                         Button(model.isSyncing(with: device.id) ? "Wyłącz synchronizację folderu" : "Synchronizuj folder Ferry Sync",
@@ -179,7 +189,7 @@ struct DeviceRow: View {
                 }
             }
             .buttonStyle(.borderless)
-            if let status = model.peerStatus[device.id] {
+            if !compact, let status = model.peerStatus[device.id] {
                 let low = (status.battery ?? 1) < 0.15 && !status.charging
                 Label(status.summary, systemImage: low ? "battery.25" : "gauge.with.dots.needle.33percent")
                     .font(.caption2)

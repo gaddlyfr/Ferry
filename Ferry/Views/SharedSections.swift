@@ -147,6 +147,8 @@ struct SyncSettings: View {
 /// Lista komputerów z „Połącz po adresie IP…”.
 struct DeviceList: View {
     @Environment(FerryModel.self) private var model
+    /// Okienko z paska menu: bez „Połącz po adresie IP…” (jest w menu „Więcej”) i z mniejszą liczbą przycisków.
+    var compact = false
     @State private var manualAddress = ""
     @State private var showManual = false
 
@@ -166,12 +168,14 @@ struct DeviceList: View {
                 .card()
             }
             ForEach(list) { device in
-                DeviceRow(device: device)
+                DeviceRow(device: device, compact: compact)
             }
             if let error = model.pairingError {
                 Text(error).font(.caption).foregroundStyle(Theme.Colors.error)
             }
-            if showManual {
+            if compact {
+                // „Połącz po adresie IP…” jest w menu „Więcej” okienka.
+            } else if showManual {
                 HStack {
                     TextField("Adres IP (też Tailscale), np. 192.168.1.20", text: $manualAddress)
                         .textFieldStyle(.roundedBorder)
