@@ -18,10 +18,14 @@ struct MenuBarView: View {
             ApprovalBanner()
             ActivityBanner()
             if model.guestActive { GuestBanner() }
-            DeviceList()
-            ForEach(model.syncPeerIDs, id: \.self) { SyncStatusRow(peerID: $0) }
-            if !model.transfers.isEmpty { TransferList(limit: 4) }
-            if !model.clipHistory.isEmpty { ClipHistoryList(compact: true) }
+            DeviceList(compact: true)
+            // Tylko to, co trwa albo się nie udało — zakończone są w Historii (główne okno).
+            let active = model.transfers.filter { $0.state != .done }
+            if !active.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    ForEach(active.prefix(3)) { TransferRow(transfer: $0) }
+                }
+            }
             Hairline()
             footer
         }
@@ -50,51 +54,38 @@ struct MenuBarView: View {
                 .buttonStyle(.subtle)
                 .controlSize(.small)
                 .help(Text("Ferry jako zwykła aplikacja: urządzenia, sieć 3D, przesyłanie, schowek, telefon i ustawienia"))
-            Button {
-                MainWindow.show(model: model, section: .settings)
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .buttonStyle(.circleIcon)
-            .help(Text("Ustawienia"))
-            .accessibilityLabel(Text("Ustawienia"))
         }
     }
 
     private var footer: some View {
         @Bindable var model = model
-        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Toggle(isOn: $model.clipboardSync) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Wspólny schowek")
-                    if let last = model.lastClipboard {
-                        Text("Ostatnio z: \(last.from), \(last.date.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption2)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                    }
+        return HStack {
+            Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
+            Menu {
+                Toggle("Wspólny schowek", isOn: $model.clipboardSync)
+                if !model.guestActive {
+                    Button("Przyjmij od gościa (10 min)", systemImage: "person.badge.plus") { model.setGuestMode(true) }
                 }
-            }
-            .toggleStyle(.trailingSwitch)
-            if !model.guestActive {
-                Button("Przyjmij od gościa (10 min)", systemImage: "person.badge.plus") { model.setGuestMode(true) }
-                    .buttonStyle(.borderless)
-                    .font(.callout)
-                    .help(Text("Niesparowane komputery w tej sieci mogą przez 10 minut wysłać Ci pliki"))
-            }
-            HStack {
-                Button("Folder Ferry", systemImage: "folder") { model.openDownloads() }
-                    .buttonStyle(.borderless)
-                Button("Historia", systemImage: "clock.arrow.circlepath") { MainWindow.show(model: model, section: .transfers) }
-                    .buttonStyle(.borderless)
+                Divider()
+                Button("Historia przesyłania", systemImage: "clock.arrow.circlepath") { MainWindow.show(model: model, section: .transfers) }
+                Button("Historia schowka", systemImage: "doc.on.clipboard") { MainWindow.show(model: model, section: .clipboard) }
+                Button("Ferry Sync", systemImage: "arrow.triangle.2.circlepath") { MainWindow.show(model: model, section: .sync) }
                 Button("Telefon", systemImage: "iphone.gen3") { MainWindow.show(model: model, section: .phone) }
-                    .buttonStyle(.borderless)
-                Spacer()
-                Button("Zakończ") { NSApp.terminate(nil) }
-                    .buttonStyle(.borderless)
-                    .keyboardShortcut("q")
+                Button("Połącz po adresie IP…", systemImage: "network") { MainWindow.show(model: model, section: .devices) }
+                Divider()
+                Button("Ustawienia…", systemImage: "gearshape") { MainWindow.show(model: model, section: .settings) }
+                    .keyboardShortcut(",")
+            } label: {
+                Label("Więcej", systemImage: "ellipsis.circle")
             }
-            .font(.callout)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            Spacer()
+            Button("Zakończ") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
         }
+        .buttonStyle(.borderless)
+        .font(.callout)
     }
 }
 

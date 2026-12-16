@@ -3715,6 +3715,16 @@
         }
       }
     },
+    "Ustawienia…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings…"
+          }
+        }
+      }
+    },
     "Ustawienia Ferry": {
       "extractionState": "stale",
       "localizations": {
