@@ -15,6 +15,10 @@ public sealed class Settings
     public string DeviceId { get; set; } = Guid.NewGuid().ToString().ToLowerInvariant();
     public string DeviceName { get; set; } = Environment.MachineName;
     public bool ClipboardSync { get; set; } = true;
+    /// <summary>Pliki skopiowane w Eksploratorze też przez wspólny schowek (PROTOCOL 7.7, do 100 MB).</summary>
+    public bool ClipboardFiles { get; set; } = true;
+    /// <summary>Historia schowka zapisywana na dysku (tylko tekst) — domyślnie wyłączone (prywatność).</summary>
+    public bool KeepClipHistory { get; set; }
     public bool ReceiveFiles { get; set; } = true;
     public bool OpenFolderAfterReceive { get; set; }
     public bool CheckUpdates { get; set; } = true;

@@ -235,6 +235,7 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
             Remember(content, null);
             BroadcastClipboard(content);
         };
+        SetupClipboardExtras();
         Store.Changed += () => _ui.BeginInvoke(Refresh);
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _tick.Tick += (_, _) =>

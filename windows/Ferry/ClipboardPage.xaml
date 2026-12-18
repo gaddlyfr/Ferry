@@ -16,6 +16,10 @@
                         </StackPanel>
                     </CheckBox>
                     <Border Height="1" Background="{StaticResource Border}" Margin="0,12"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Pliki skopiowane w Eksploratorze też przez schowek (do 100 MB)" IsChecked="{Binding ClipboardFiles}"/>
+                    <Border Height="1" Background="{StaticResource Border}" Margin="0,12"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Pamiętaj historię schowka po ponownym uruchomieniu (tylko tekst)" IsChecked="{Binding KeepClipHistory}"/>
+                    <Border Height="1" Background="{StaticResource Border}" Margin="0,12"/>
                     <CheckBox Style="{StaticResource Switch}" Content="Pozwól pobierać schowek na żądanie (Ctrl+Alt+V na drugim komputerze)" IsChecked="{Binding AllowClipboardPull}"/>
                     <Border Height="1" Background="{StaticResource Border}" Margin="0,12"/>
                     <CheckBox Style="{StaticResource Switch}" Content="Skrót Ctrl+Alt+V wkleja schowek drugiego komputera" IsChecked="{Binding PasteHotkeyEnabled}"/>
