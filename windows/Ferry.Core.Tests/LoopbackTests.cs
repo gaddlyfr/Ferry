@@ -124,7 +124,7 @@ public sealed class LoopbackTests : IDisposable
     public async Task RichClipboardOnlyWithCapability()
     {
         var peerB = await PairAB();
-        var rtf = System.Text.Encoding.ASCII.GetBytes(@"{tf1 { Pogrubiony}}");
+        var rtf = System.Text.Encoding.ASCII.GetBytes(@"{\rtf1 {\b Pogrubiony}}");
         var rich = new ClipboardContent("Pogrubiony", null) { Rtf = rtf, Html = "<b>Pogrubiony</b>" };
         await _a.SendClipboardAsync(rich, peerB, "127.0.0.1", _b.Port);
         Assert.True(_hostB.RichClips.TryDequeue(out var got));
