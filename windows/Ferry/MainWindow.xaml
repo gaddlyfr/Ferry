@@ -59,40 +59,20 @@
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
-                        <Button Style="{StaticResource IconButton}" Content="&#xE8A7;" ToolTip="Otwórz okno Ferry" Click="OnOpenWindow"/>
-                        <Button Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="Ustawienia" Click="OnSettings"/>
+                        <Button Style="{StaticResource IconButton}" Content="&#xE8A7;" ToolTip="Ferry jako zwykła aplikacja: urządzenia, sieć 3D, przesyłanie, schowek, telefon i ustawienia" Click="OnOpenWindow"/>
                     </StackPanel>
                 </Grid>
 
-                <!-- Stopka -->
-                <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
-                    <Border Style="{StaticResource Card}" Padding="12,10">
-                        <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ClipboardSync}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="&#xE77F;" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="{StaticResource AccentLight}"
-                                           VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="Wspólny schowek"/>
-                                    <TextBlock Text="{Binding LastClipboard}" Foreground="{StaticResource TextDim}" FontSize="11" TextTrimming="CharacterEllipsis"
-                                               Visibility="{Binding HasLastClipboard, Converter={StaticResource Show}}"/>
-                                </StackPanel>
-                            </Grid>
-                        </CheckBox>
-                    </Border>
-                    <Grid Margin="4,12,4,0">
+                <!-- Stopka: reszta w menu „Więcej” i w głównym oknie (jak okienko z paska menu na Macu). -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Border Height="1" Background="{StaticResource Border}" Margin="2,0,2,10"/>
+                    <Grid Margin="4,0,4,0">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                             <Button Style="{StaticResource LinkButton}" Click="OnOpenFolder">
                                 <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE838;" BaselineAlignment="Center"/>  Folder Ferry</TextBlock>
                             </Button>
-                            <Button Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="OnHistory">
-                                <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE81C;" BaselineAlignment="Center"/>  Historia</TextBlock>
-                            </Button>
-                            <Button Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="OnPhone" ToolTip="Pliki z telefonu i na telefon — przez przeglądarkę, kod QR">
-                                <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE8EA;" BaselineAlignment="Center"/>  Telefon</TextBlock>
+                            <Button x:Name="MoreButton" Style="{StaticResource LinkButton}" Margin="16,0,0,0" Click="OnMore">
+                                <TextBlock Foreground="{StaticResource AccentLight}"><Run FontFamily="{StaticResource Icons}" Text="&#xE712;" BaselineAlignment="Center"/>  Więcej</TextBlock>
                             </Button>
                         </StackPanel>
                         <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnQuit">
@@ -144,39 +124,13 @@
                             </Grid>
                         </Border>
 
-                        <local:DeviceList x:Name="DeviceList"/>
+                        <local:DeviceList x:Name="DeviceList" Compact="True"/>
 
-                        <!-- Ferry Sync -->
-                        <Border Style="{StaticResource Card}" Padding="12,10" Margin="0,14,0,0"
-                                Visibility="{Binding HasSync, Converter={StaticResource Show}}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="&#xE895;" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="{StaticResource AccentLight}"
-                                           VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding SyncTitle}" FontSize="12" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding SyncStatus}" FontSize="11" Foreground="{StaticResource TextDim}" TextWrapping="Wrap"/>
-                                </StackPanel>
-                                <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Synchronizuj teraz" Click="OnSyncNow"/>
-                                <Button Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Otwórz folder Ferry Sync" Click="OnOpenSync"/>
-                            </Grid>
-                        </Border>
-
-                        <!-- Przesyłanie -->
-                        <StackPanel Margin="0,16,0,0" Visibility="{Binding HasTransfers, Converter={StaticResource Show}}">
-                            <Grid Margin="4,0,4,8">
-                                <TextBlock Text="PRZESYŁANIE" Style="{StaticResource SectionLabel}"/>
-                                <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnClearTransfers">
-                                    <TextBlock Text="Wyczyść" Foreground="{StaticResource AccentLight}" FontSize="11"/>
-                                </Button>
-                            </Grid>
+                        <!-- Tylko to, co trwa albo się nie udało — zakończone są w Historii (główne okno). -->
+                        <StackPanel x:Name="ActivePanel" Margin="0,12,0,0" Visibility="Collapsed">
+                            <TextBlock Text="PRZESYŁANIE" Style="{StaticResource SectionLabel}" Margin="4,0,4,8"/>
                             <Border Style="{StaticResource Card}" Padding="12,10,8,2">
-                                <ItemsControl ItemsSource="{Binding Transfers}">
+                                <ItemsControl x:Name="ActiveList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Grid Margin="0,0,0,8">
@@ -207,55 +161,6 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- Historia schowka -->
-                        <StackPanel Margin="0,16,0,0" Visibility="{Binding HasHistory, Converter={StaticResource Show}}">
-                            <Grid Margin="4,0,4,8">
-                                <TextBlock Text="HISTORIA SCHOWKA" Style="{StaticResource SectionLabel}"/>
-                                <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnClearHistory">
-                                    <TextBlock Text="Wyczyść" Foreground="{StaticResource AccentLight}" FontSize="11"/>
-                                </Button>
-                            </Grid>
-                            <Border Style="{StaticResource Card}" Padding="4">
-                                <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding History}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Button Click="OnHistoryItem" Cursor="Hand" ToolTip="Kliknij, żeby skopiować" Foreground="{StaticResource Text}">
-                                                    <Button.Template>
-                                                        <ControlTemplate TargetType="Button">
-                                                            <Border x:Name="row" Background="Transparent" CornerRadius="8" Padding="8,6">
-                                                                <ContentPresenter/>
-                                                            </Border>
-                                                            <ControlTemplate.Triggers>
-                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter TargetName="row" Property="Background" Value="{StaticResource Hover}"/>
-                                                                </Trigger>
-                                                                <Trigger Property="IsPressed" Value="True">
-                                                                    <Setter TargetName="row" Property="Background" Value="{StaticResource AccentSoft}"/>
-                                                                </Trigger>
-                                                            </ControlTemplate.Triggers>
-                                                        </ControlTemplate>
-                                                    </Button.Template>
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <Border CornerRadius="4" Margin="0,0,10,0" ClipToBounds="True"
-                                                                Visibility="{Binding IsImage, Converter={StaticResource Show}}">
-                                                            <Image Source="{Binding Thumbnail}" Width="32" Height="22" Stretch="UniformToFill"/>
-                                                        </Border>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Preview}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                                        <TextBlock Grid.Column="2" Text="{Binding Source}" FontSize="11" Foreground="{StaticResource TextFaint}" Margin="10,0,0,0" VerticalAlignment="Center"/>
-                                                    </Grid>
-                                                </Button>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Border>
-                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
