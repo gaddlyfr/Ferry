@@ -10,6 +10,24 @@ public partial class DeviceList : UserControl
 {
     public DeviceList() => InitializeComponent();
 
+    /// <summary>Okienko nad zasobnikiem (jak DeviceList(compact:) na Macu): przy komputerze tylko spinacz i „…”,
+    /// bez wiersza baterii/procesora, bez „Połącz po adresie IP…” i „Przyjmij od gościa” (są w menu „Więcej” okienka).</summary>
+    public static readonly DependencyProperty CompactProperty = DependencyProperty.Register(
+        nameof(Compact), typeof(bool), typeof(DeviceList), new PropertyMetadata(false, (d, _) => ((DeviceList)d).ApplyCompact()));
+
+    public bool Compact
+    {
+        get => (bool)GetValue(CompactProperty);
+        set => SetValue(CompactProperty, value);
+    }
+
+    private void ApplyCompact()
+    {
+        ManualLink.Visibility = Compact ? Visibility.Collapsed : Visibility.Visible;
+        ManualPanel.Visibility = Visibility.Collapsed;
+        if (Compact) GuestLink.Visibility = Visibility.Collapsed;
+    }
+
     private AppModel Model => (AppModel)DataContext;
 
     /// <summary>Okienko nad zasobnikiem chowa się po utracie fokusu — na czas okna dialogowego ma zostać.</summary>
@@ -45,9 +63,9 @@ public partial class DeviceList : UserControl
         if (Dialog(dialog) == true) Model.SendFiles(dialog.FileNames, device);
     }
 
-    private static MenuItem Item(string header, string icon, Action click, bool? check = null)
+    private static MenuItem Item(string header, string icon, Action click, bool? check = null, bool enabled = true)
     {
-        var item = new MenuItem { Header = header, Icon = icon };
+        var item = new MenuItem { Header = header, Icon = icon, IsEnabled = enabled };
         if (check is { } c) { item.IsCheckable = true; item.IsChecked = c; }
         item.Click += (_, _) => click();
         return item;
@@ -58,6 +76,8 @@ public partial class DeviceList : UserControl
         if (DeviceOf(sender) is not { } device || sender is not Button button) return;
         var model = Model;
         var menu = new ContextMenu();
+        if (Compact && device.CanDisconnect)
+            menu.Items.Add(Item("Wyślij schowek", "", () => model.SendClipboard(device), enabled: device.Online));
         menu.Items.Add(Item("Wyślij folder…", "", () =>
         {
             var dialog = new OpenFolderDialog { Title = $"Wyślij folder do: {device.Name}", Multiselect = true };
@@ -65,8 +85,8 @@ public partial class DeviceList : UserControl
         }));
         if (device.CanDisconnect)
         {
-            menu.Items.Add(Item("Pokaż ekran (tylko podgląd)", "", () => model.OpenScreen(device, control: false)));
-            menu.Items.Add(Item("Pokaż ekran i steruj", "", () => model.OpenScreen(device, control: true)));
+            menu.Items.Add(Item("Pokaż ekran (tylko podgląd)", "", () => model.OpenScreen(device, control: false), enabled: device.Online));
+            menu.Items.Add(Item("Pokaż ekran i steruj", "", () => model.OpenScreen(device, control: true), enabled: device.Online));
             menu.Items.Add(Item("Pobierz schowek z tego komputera", "", async () => device.Error = await model.PullClipboardAsync(device, paste: false) ?? ""));
         }
         menu.Items.Add(new Separator());

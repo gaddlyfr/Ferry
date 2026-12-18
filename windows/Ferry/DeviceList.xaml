@@ -18,7 +18,7 @@
     <StackPanel>
         <Grid Margin="4,0,4,8">
             <TextBlock Text="KOMPUTERY" Style="{StaticResource SectionLabel}"/>
-            <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnGuestOn" Visibility="{Binding GuestInactive, Converter={StaticResource Show}}" ToolTip="Przez 10 minut każdy w tej sieci z Ferry może wysłać Ci pliki — bez parowania">
+            <Button x:Name="GuestLink" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnGuestOn" Visibility="{Binding GuestInactive, Converter={StaticResource Show}}" ToolTip="Przez 10 minut każdy w tej sieci z Ferry może wysłać Ci pliki — bez parowania">
                 <TextBlock Foreground="{StaticResource AccentLight}" FontSize="11"><Run FontFamily="{StaticResource Icons}" Text="&#xE8FA;" BaselineAlignment="Center"/>  Przyjmij od gościa</TextBlock>
             </Button>
         </Grid>
@@ -69,10 +69,13 @@
                                         <TextBlock Text="&#xE895;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource AccentLight}"
                                                    VerticalAlignment="Center" Margin="0,0,6,0" Visibility="{Binding Busy, Converter={StaticResource Show}}"/>
                                         <Button Style="{StaticResource IconButton}" Content="&#xE898;" ToolTip="Wyślij pliki…" Click="OnSendFiles"/>
-                                        <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Wyślij schowek" Click="OnSendClipboard" IsEnabled="{Binding Online}"
-                                                Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"/>
-                                        <Button Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="Pokaż ekran i steruj" Click="OnScreen" IsEnabled="{Binding Online}"
-                                                Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"/>
+                                        <!-- Okienko nad zasobnikiem (Compact): schowek i ekran są w menu „…”. -->
+                                        <StackPanel x:Name="fullButtons" Orientation="Horizontal">
+                                            <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Wyślij schowek" Click="OnSendClipboard" IsEnabled="{Binding Online}"
+                                                    Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"/>
+                                            <Button Style="{StaticResource IconButton}" Content="&#xE7F4;" ToolTip="Pokaż ekran i steruj" Click="OnScreen" IsEnabled="{Binding Online}"
+                                                    Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"/>
+                                        </StackPanel>
                                         <Button Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="Więcej" Click="OnMore"/>
                                     </StackPanel>
                                     <Button Style="{StaticResource PlainButton}" Content="Wyślij" Padding="12,6" Margin="0,0,6,0" Click="OnSendFiles"
@@ -82,9 +85,11 @@
                                 </StackPanel>
                             </Grid>
                             <!-- Stan drugiego komputera: pod kafelkiem na całą szerokość (obok są przyciski). -->
-                            <TextBlock x:Name="statusLine" Text="{Binding StatusLine}" Foreground="{StaticResource TextFaint}" FontSize="11"
-                                       Margin="52,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="Bateria · procesor · pamięć · wolne miejsce · czas pracy"
-                                       Visibility="{Binding HasStatusLine, Converter={StaticResource Show}}"/>
+                            <Border x:Name="statusBox">
+                                <TextBlock x:Name="statusLine" Text="{Binding StatusLine}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                           Margin="52,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="Bateria · procesor · pamięć · wolne miejsce · czas pracy"
+                                           Visibility="{Binding HasStatusLine, Converter={StaticResource Show}}"/>
+                            </Border>
                             <Border Background="{StaticResource ErrorSoft}" CornerRadius="8" Padding="10,6" Margin="0,10,0,0"
                                     Visibility="{Binding HasError, Converter={StaticResource Show}}">
                                 <TextBlock Foreground="{StaticResource Error}" FontSize="11" TextWrapping="Wrap">
@@ -105,6 +110,10 @@
                         </StackPanel>
                     </Border>
                     <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Compact, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                            <Setter TargetName="fullButtons" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="statusBox" Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding LowBattery}" Value="True">
                             <Setter TargetName="statusLine" Property="Foreground" Value="{StaticResource Warning}"/>
                         </DataTrigger>
