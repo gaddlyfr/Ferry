@@ -207,3 +207,52 @@ public static class SharedGeometry
         return dx * dx + dy * dy;
     }
 }
+
+/// <summary>Ochrona przed przypadkowym przejściem kursora (jak EdgeGate na Macu): „docisk” do krawędzi i martwe rogi.
+/// Używane tylko z wątku haka myszy.</summary>
+public sealed class EdgeGate(double delay = 0, int cornerMargin = 0)
+{
+    /// <summary>Przerwa w dociskaniu dłuższa niż ta zaczyna odliczanie od nowa (sekundy).</summary>
+    public const double Pause = 0.25;
+    /// <summary>Wielkość martwego rogu, gdy włączone.</summary>
+    public const int Corner = 30;
+
+    public double Delay { get; } = delay;
+    public int CornerMargin { get; } = cornerMargin;
+    private DateTime? _touchedAt, _lastTouch;
+
+    /// <summary>Kursor w (x, y) dotyka krawędzi układu (layout.Exit ≠ null) — czy już może przejść.</summary>
+    public bool Allows(KvmLayout layout, int x, int y, DateTime? now = null)
+    {
+        var t = now ?? DateTime.UtcNow;
+        if (CornerMargin > 0)
+        {
+            bool vertical = layout.Edge is ScreenEdge.Left or ScreenEdge.Right;
+            int along = vertical ? y : x;
+            var (start, end) = vertical ? (layout.Monitor.Y, layout.Monitor.Bottom) : (layout.Monitor.X, layout.Monitor.Right);
+            if (along < start + CornerMargin || along >= end - CornerMargin)
+            {
+                Reset();
+                return false;
+            }
+        }
+        if (Delay <= 0) return true;
+        if (_lastTouch is { } last && (t - last).TotalSeconds > Pause) _touchedAt = null;
+        _lastTouch = t;
+        if (_touchedAt is not { } touched)
+        {
+            _touchedAt = t;
+            return false;
+        }
+        if ((t - touched).TotalSeconds < Delay) return false;
+        Reset();
+        return true;
+    }
+
+    /// <summary>Kursor odjechał od krawędzi.</summary>
+    public void Reset()
+    {
+        _touchedAt = null;
+        _lastTouch = null;
+    }
+}

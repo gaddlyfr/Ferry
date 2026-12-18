@@ -121,4 +121,42 @@ public sealed class KvmLayoutTests
         Assert.Equal((1919, 100), SharedGeometry.Clamp(1950, 100, 1910, 100, displays));
         Assert.Equal((1950, 300), SharedGeometry.Clamp(1950, 300, 1910, 300, displays));
     }
+
+    [Fact]
+    public void EdgeGateWithoutProtectionAllowsAtOnce()
+    {
+        var gate = new EdgeGate();
+        Assert.True(gate.Allows(KvmLayout.Whole(new Box(0, 0, 1920, 1080), ScreenEdge.Right), 1919, 0));
+    }
+
+    [Fact]
+    public void EdgeGateDeadCorners()
+    {
+        var gate = new EdgeGate(cornerMargin: EdgeGate.Corner);
+        var layout = KvmLayout.Whole(new Box(0, 0, 1920, 1080), ScreenEdge.Right);
+        Assert.False(gate.Allows(layout, 1919, 5));
+        Assert.False(gate.Allows(layout, 1919, 1070));
+        Assert.True(gate.Allows(layout, 1919, 540));
+        var top = KvmLayout.Whole(new Box(0, 0, 1920, 1080), ScreenEdge.Top);
+        Assert.False(gate.Allows(top, 1900, 0));
+        Assert.True(gate.Allows(top, 900, 0));
+    }
+
+    [Fact]
+    public void EdgeGateNeedsPushForDelay()
+    {
+        var gate = new EdgeGate(delay: 0.3);
+        var layout = KvmLayout.Whole(new Box(0, 0, 1920, 1080), ScreenEdge.Right);
+        var start = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
+        bool At(double s) => gate.Allows(layout, 1919, 500, start.AddSeconds(s));
+        Assert.False(At(0));
+        Assert.False(At(0.1));
+        Assert.False(At(0.2));
+        Assert.True(At(0.31));
+        // Przerwa w dociskaniu: odliczanie od nowa.
+        Assert.False(At(2));
+        Assert.False(At(2.6));
+        Assert.False(At(2.7));
+        Assert.True(At(2.95));
+    }
 }
