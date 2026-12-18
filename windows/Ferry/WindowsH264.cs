@@ -91,9 +91,15 @@ public static class WindowsH264
     public static void Log(string line)
     {
         if (LogFolder == null) return;
-        try { File.AppendAllText(Path.Combine(LogFolder, "ferry.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}"); }
-        catch (Exception) { /* trudno */ }
+        // Wołane z wielu wątków (haki, sieć, UI) — zapis po kolei.
+        lock (LogLock)
+        {
+            try { File.AppendAllText(Path.Combine(LogFolder, "ferry.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}"); }
+            catch (Exception) { /* trudno */ }
+        }
     }
+
+    private static readonly object LogLock = new();
 
     private static bool _started;
 

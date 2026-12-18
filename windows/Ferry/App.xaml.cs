@@ -66,7 +66,18 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
-        DispatcherUnhandledException += (_, args) => args.Handled = true;
+        // Błędy, które inaczej by zniknęły bez śladu (wątek UI, wątki w tle, zadania) — do ferry.log, do diagnozy na PC.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            WindowsH264.Log($"Błąd w wątku UI: {args.Exception}");
+            args.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => WindowsH264.Log($"Błąd w wątku w tle: {args.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            WindowsH264.Log($"Nieobsłużony błąd zadania: {args.Exception.InnerException ?? args.Exception}");
+            args.SetObserved();
+        };
 
         _model = new AppModel();
         _model.PairingRequested += ShowPairing;
