@@ -13,6 +13,9 @@ public sealed record InputEvent(InputKind Kind, double X = 0, double Y = 0, int 
     public static InputEvent Scroll(double dx, double dy) => new(InputKind.Scroll, dx, dy);
     public static InputEvent Key(string code, bool down) => new(InputKind.Key, Code: code, Down: down);
 
+    /// <summary>Podtrzymanie sesji wspólnej myszy (PROTOCOL 6.5): input z nieznanym rodzajem — każda wersja go pomija.</summary>
+    public static JsonObject Ping() => new() { ["t"] = "input", ["k"] = "ping" };
+
     public JsonObject ToJson() => Kind switch
     {
         InputKind.Move => new() { ["t"] = "input", ["k"] = "move", ["x"] = X, ["y"] = Y },
@@ -34,7 +37,8 @@ public sealed record InputEvent(InputKind Kind, double X = 0, double Y = 0, int 
                 return Num(json, "dx") is { } dx && Num(json, "dy") is { } dy ? Rel(Math.Clamp(dx, -2000, 2000), Math.Clamp(dy, -2000, 2000)) : null;
             case "button":
                 var b = FerryNode.Long(json, "b");
-                return b is >= 0 and <= 2 && Bool(json, "down") is { } down ? Press((int)b, down) : null;
+                // 3 i 4 — boczne „wstecz” / „dalej” (od Mac 2.3, Windows 2.3.3).
+                return b is >= 0 and <= 4 && Bool(json, "down") is { } down ? Press((int)b, down) : null;
             case "scroll":
                 return Scroll(Math.Clamp(Num(json, "dx") ?? 0, -50, 50), Math.Clamp(Num(json, "dy") ?? 0, -50, 50));
             case "key":
@@ -238,7 +242,12 @@ public static class KeyMap
             ("ArrowUp", 0x26), ("ArrowDown", 0x28), ("ArrowLeft", 0x25), ("ArrowRight", 0x27), ("Home", 0x24), ("End", 0x23),
             ("PageUp", 0x21), ("PageDown", 0x22), ("Delete", 0x2E), ("IntlBackslash", 0xE2), ("NumpadDecimal", 0x6E),
             ("NumpadEnter", 0x0D), ("NumpadAdd", 0x6B), ("NumpadSubtract", 0x6D), ("NumpadMultiply", 0x6A), ("NumpadDivide", 0x6F),
+            // Od 2.3 (poza wspólną listą testvectors — starsze wersje je pomijają).
+            ("Insert", 0x2D), ("NumLock", 0x90), ("ContextMenu", 0x5D), ("PrintScreen", 0x2C), ("ScrollLock", 0x91), ("Pause", 0x13),
+            ("AudioVolumeUp", 0xAF), ("AudioVolumeDown", 0xAE), ("AudioVolumeMute", 0xAD), ("MediaPlayPause", 0xB3),
+            ("MediaTrackNext", 0xB0), ("MediaTrackPrevious", 0xB1),
         }) map[code] = vk;
+        for (int i = 13; i <= 20; i++) map[$"F{i}"] = (ushort)(0x6F + i);
         return map;
     }
 
@@ -256,7 +265,9 @@ public static class KeyMap
 
     /// <summary>Klawisze, które w SendInput potrzebują flagi KEYEVENTF_EXTENDEDKEY.</summary>
     public static bool IsExtended(string code) => code is "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight" or "Home" or "End"
-        or "PageUp" or "PageDown" or "Delete" or "ControlRight" or "AltRight" or "MetaLeft" or "MetaRight" or "NumpadEnter" or "NumpadDivide";
+        or "PageUp" or "PageDown" or "Delete" or "ControlRight" or "AltRight" or "MetaLeft" or "MetaRight" or "NumpadEnter" or "NumpadDivide"
+        or "Insert" or "NumLock" or "ContextMenu" or "PrintScreen" or "AudioVolumeUp" or "AudioVolumeDown" or "AudioVolumeMute"
+        or "MediaPlayPause" or "MediaTrackNext" or "MediaTrackPrevious";
 
     public static readonly IReadOnlySet<string> Modifiers = new HashSet<string>
         { "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight", "CapsLock" };

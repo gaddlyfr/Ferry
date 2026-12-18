@@ -380,6 +380,12 @@ public sealed class SharedInput(SecureChannel channel) : IDisposable
 
     public Task SendAsync(InputEvent e) => Channel.SendAsync(e.ToJson());
 
+    /// <summary>Co ile podtrzymanie, gdy mysz stoi (strona sterowana zamyka sesję po 120 s ciszy).</summary>
+    public static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>Podtrzymanie sesji (PROTOCOL 6.5) — nie rusza kursora i nie budzi ekranu drugiego komputera.</summary>
+    public Task KeepAliveAsync() => Channel.SendAsync(InputEvent.Ping());
+
     /// <summary>Druga strona umie upuścić przeciągnięte pliki pod kursorem (PROTOCOL 7.5).</summary>
     public bool CanDrag { get; init; }
 

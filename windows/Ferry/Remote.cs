@@ -38,11 +38,15 @@ internal static class Win32
     public const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1;
     public const uint MOUSEEVENTF_MOVE = 0x0001, MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004, MOUSEEVENTF_RIGHTDOWN = 0x0008,
         MOUSEEVENTF_RIGHTUP = 0x0010, MOUSEEVENTF_MIDDLEDOWN = 0x0020, MOUSEEVENTF_MIDDLEUP = 0x0040, MOUSEEVENTF_WHEEL = 0x0800,
-        MOUSEEVENTF_HWHEEL = 0x1000, MOUSEEVENTF_VIRTUALDESK = 0x4000, MOUSEEVENTF_ABSOLUTE = 0x8000;
+        MOUSEEVENTF_HWHEEL = 0x1000, MOUSEEVENTF_VIRTUALDESK = 0x4000, MOUSEEVENTF_ABSOLUTE = 0x8000,
+        MOUSEEVENTF_XDOWN = 0x0080, MOUSEEVENTF_XUP = 0x0100;
+    /// <summary>Boczne przyciski: XBUTTON1 = „wstecz” (w protokole 3), XBUTTON2 = „dalej” (4).</summary>
+    public const int XBUTTON1 = 1, XBUTTON2 = 2;
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002;
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const int WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202, WM_RBUTTONDOWN = 0x0204, WM_RBUTTONUP = 0x0205,
         WM_MBUTTONDOWN = 0x0207, WM_MBUTTONUP = 0x0208, WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E,
+        WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C,
         WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
     public const uint LLKHF_EXTENDED = 0x01, LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x01;
     public const int CURSOR_SHOWING = 0x0001, DI_NORMAL = 0x0003;
@@ -387,12 +391,7 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
                     }
                     if (e.Button == 0 && !e.Down) { _dragBatch = null; _dragPressed = false; }
                     if (e.Down) _buttons.Add(e.Button); else _buttons.Remove(e.Button);
-                    Win32.Send(Win32.Mouse(e.Button switch
-                    {
-                        1 => e.Down ? Win32.MOUSEEVENTF_RIGHTDOWN : Win32.MOUSEEVENTF_RIGHTUP,
-                        2 => e.Down ? Win32.MOUSEEVENTF_MIDDLEDOWN : Win32.MOUSEEVENTF_MIDDLEUP,
-                        _ => e.Down ? Win32.MOUSEEVENTF_LEFTDOWN : Win32.MOUSEEVENTF_LEFTUP,
-                    }));
+                    Win32.Send(ButtonInput(e.Button, e.Down));
                     break;
                 case InputKind.Scroll:
                     if (e.Y != 0) Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_WHEEL, data: (int)Math.Round(-e.Y * 120)));
@@ -407,6 +406,16 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
             }
         }
     }
+
+    /// <summary>0 lewy, 1 prawy, 2 środkowy, 3 boczny „wstecz”, 4 boczny „dalej”.</summary>
+    private static Win32.INPUT ButtonInput(int button, bool down) => button switch
+    {
+        1 => Win32.Mouse(down ? Win32.MOUSEEVENTF_RIGHTDOWN : Win32.MOUSEEVENTF_RIGHTUP),
+        2 => Win32.Mouse(down ? Win32.MOUSEEVENTF_MIDDLEDOWN : Win32.MOUSEEVENTF_MIDDLEUP),
+        3 => Win32.Mouse(down ? Win32.MOUSEEVENTF_XDOWN : Win32.MOUSEEVENTF_XUP, data: Win32.XBUTTON1),
+        4 => Win32.Mouse(down ? Win32.MOUSEEVENTF_XDOWN : Win32.MOUSEEVENTF_XUP, data: Win32.XBUTTON2),
+        _ => Win32.Mouse(down ? Win32.MOUSEEVENTF_LEFTDOWN : Win32.MOUSEEVENTF_LEFTUP),
+    };
 
     private static void MoveTo(int x, int y)
     {
@@ -506,7 +515,7 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
     {
         lock (_lock)
         {
-            foreach (var b in _buttons.ToList()) Win32.Send(Win32.Mouse(b switch { 1 => Win32.MOUSEEVENTF_RIGHTUP, 2 => Win32.MOUSEEVENTF_MIDDLEUP, _ => Win32.MOUSEEVENTF_LEFTUP }));
+            foreach (var b in _buttons.ToList()) Win32.Send(ButtonInput(b, false));
             foreach (var k in _keys.ToList()) if (KeyMap.WindowsByCode.TryGetValue(k, out var vk)) Win32.Send(Win32.Key(vk, false, KeyMap.IsExtended(k)));
             _buttons.Clear();
             _dragBatch = null;

@@ -230,4 +230,17 @@ public sealed class RemoteTests : IDisposable
         foreach (var code in codes)
             Assert.Equal(code, KeyMap.CodeForWindows(KeyMap.WindowsByCode[code], code == "NumpadEnter" || KeyMap.IsExtended(code)));
     }
+
+    [Fact]
+    public void SideButtonsPingAndExtraKeys()
+    {
+        // Boczne przyciski 3/4 (Mac 2.3), dalsze numery pomijane; ping to input bez zdarzenia.
+        static InputEvent? Parse(string json) => InputEvent.Parse((JsonObject)JsonNode.Parse(json)!);
+        Assert.Equal(InputEvent.Press(3, true), Parse("""{"t":"input","k":"button","b":3,"down":true}"""));
+        Assert.Equal(InputEvent.Press(4, false), Parse("""{"t":"input","k":"button","b":4,"down":false}"""));
+        Assert.Null(Parse("""{"t":"input","k":"button","b":5,"down":true}"""));
+        Assert.Null(InputEvent.Parse(InputEvent.Ping()));
+        foreach (var code in new[] { "F13", "F20", "Insert", "NumLock", "PrintScreen", "AudioVolumeUp", "MediaPlayPause" })
+            Assert.Equal(code, KeyMap.CodeForWindows(KeyMap.WindowsByCode[code], KeyMap.IsExtended(code)));
+    }
 }
