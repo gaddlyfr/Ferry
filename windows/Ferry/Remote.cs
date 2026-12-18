@@ -463,6 +463,21 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
         MoveTo((int)Math.Clamp(x, desktop.Left, desktop.Right - 1), (int)Math.Clamp(y, desktop.Top, desktop.Bottom - 1));
     }
 
+    /// <summary>Kursor wjechał wspólną myszą w punkcie (x, y) — do podświetlenia (wątek sieci).</summary>
+    public Action<int, int>? Entered { get; set; }
+
+    /// <summary>Ten komputer się blokuje / usypia, gdy steruje nim drugi: kursor wraca do niego (kvm-leave).</summary>
+    public void LeaveShared()
+    {
+        Action<double>? leave;
+        lock (_lock)
+        {
+            leave = _shared?.OnLeave;
+            _shared = null;
+        }
+        leave?.Invoke(0.5);
+    }
+
     public void BeginShared(ScreenEdge edge, double position, int? display, PairedPeer from, Action<double> onLeave)
     {
         lock (_lock)
@@ -485,6 +500,7 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
                     _ => (e.X + (int)(q * e.W), e.Bottom - 3),
                 };
                 Win32.SetCursorPos(ex, ey);
+                Entered?.Invoke(ex, ey);
                 return;
             }
             _sharedEntry = null;
@@ -498,6 +514,7 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
                 _ => (d.Left + (int)(p * d.Width), d.Bottom - 3),
             };
             Win32.SetCursorPos(x, y);
+            Entered?.Invoke(x, y);
         }
     }
 
@@ -523,368 +540,4 @@ public sealed class InputInjector(Func<bool> swapCommandControl, Func<Drawing.Re
             _keys.Clear();
         }
     }
-}
-
-/// <summary>
-/// Wspólna mysz po stronie sterującej (PROTOCOL 6.5): kursor wyjeżdża za ustawioną krawędź pulpitu i steruje drugim
-/// komputerem. Niskopoziomowe haki myszy i klawiatury na osobnym wątku z pętlą komunikatów.
-/// </summary>
-public sealed class SharedMouseController : IDisposable
-{
-    public Func<(PairedPeer Peer, string Host, int Port, KvmLayout Layout)?> Target { get; set; } = () => null;
-    public FerryNode? Node { get; set; }
-    public event Action<string?>? Changed;
-    public event Action<string>? Failed;
-
-    private Thread? _thread;
-    private uint _threadId;
-    private IntPtr _mouseHook, _keyboardHook;
-    private Win32.HookProc? _mouseProc, _keyboardProc; // trzymane, żeby GC ich nie zwolnił
-    private volatile bool _active, _connecting, _parked;
-    private Win32.POINT _anchor, _edgePoint;
-    // Ruch zebrany, gdy kursor już zaparkowany, a sesja jeszcze się łączy — wysyłany na start (szybki ruch nie ginie).
-    private readonly object _moveLock = new();
-    private int _pendingDx, _pendingDy;
-    // Większe skoki to „spóźnione” zdarzenia sprzed przeparkowania kursora (pt liczone od starej pozycji) — pomijane.
-    private int _limitX = int.MaxValue, _limitY = int.MaxValue;
-    private SharedInput? _session;
-    private Channel<InputEvent>? _queue;
-    private KvmLayout? _layout;
-    private DateTime _cooldown = DateTime.MinValue;
-    private bool _ctrl, _alt;
-    private volatile bool _toMac; // drugi komputer to Mac: bez sztucznego Ctrl z AltGr (patrz KeyboardHook)
-
-    [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
-    [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public Win32.POINT pt; }
-
-    public bool IsRunning => _thread != null;
-    public bool IsActive => _active;
-
-    public void Start()
-    {
-        if (_thread != null) return;
-        _thread = new Thread(() =>
-        {
-            _threadId = GetCurrentThreadId();
-            _mouseProc = MouseHook;
-            _keyboardProc = KeyboardHook;
-            var module = Win32.GetModuleHandle(null);
-            _mouseHook = Win32.SetWindowsHookEx(Win32.WH_MOUSE_LL, _mouseProc, module, 0);
-            _keyboardHook = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, _keyboardProc, module, 0);
-            while (GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
-            Win32.UnhookWindowsHookEx(_mouseHook);
-            Win32.UnhookWindowsHookEx(_keyboardHook);
-        }) { IsBackground = true, Name = "Ferry.SharedMouse" };
-        _thread.Start();
-    }
-
-    public void Stop()
-    {
-        Release(null);
-        if (_thread == null) return;
-        PostThreadMessage(_threadId, 0x0012 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
-        _thread = null;
-    }
-
-    private IntPtr MouseHook(int code, IntPtr wParam, IntPtr lParam)
-    {
-        if (code < 0) return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
-        var info = Marshal.PtrToStructure<Win32.MSLLHOOKSTRUCT>(lParam);
-        if ((info.flags & Win32.LLMHF_INJECTED) != 0) return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
-        int message = (int)wParam;
-        if (!_active)
-        {
-            if (_parked)
-            {
-                // Łączenie w toku: kursor już schowany na środku — ruch zbieramy, kliknięcia i kółko pomijamy.
-                if (message == Win32.WM_MOUSEMOVE)
-                {
-                    int px = info.pt.X - _anchor.X, py = info.pt.Y - _anchor.Y;
-                    if (Math.Abs(px) <= _limitX && Math.Abs(py) <= _limitY)
-                        lock (_moveLock) { _pendingDx += px; _pendingDy += py; }
-                }
-                return 1;
-            }
-            // Ruch, który dotknął krawędzi, nie może dojść do systemu po zaparkowaniu kursora (cofnąłby go na krawędź).
-            if (message == Win32.WM_MOUSEMOVE && CheckEdge(info.pt)) return 1;
-            return Win32.CallNextHookEx(_mouseHook, code, wParam, lParam);
-        }
-        switch (message)
-        {
-            case Win32.WM_MOUSEMOVE:
-                int dx = info.pt.X - _anchor.X, dy = info.pt.Y - _anchor.Y;
-                if (Math.Abs(dx) > _limitX || Math.Abs(dy) > _limitY) break;
-                if (dx != 0 || dy != 0) Enqueue(InputEvent.Rel(dx, dy));
-                break;
-            case Win32.WM_LBUTTONDOWN: Enqueue(InputEvent.Press(0, true)); break;
-            case Win32.WM_LBUTTONUP:
-                Enqueue(InputEvent.Press(0, false));
-                EndLocalPress();
-                break;
-            case Win32.WM_RBUTTONDOWN: Enqueue(InputEvent.Press(1, true)); break;
-            case Win32.WM_RBUTTONUP: Enqueue(InputEvent.Press(1, false)); break;
-            case Win32.WM_MBUTTONDOWN: Enqueue(InputEvent.Press(2, true)); break;
-            case Win32.WM_MBUTTONUP: Enqueue(InputEvent.Press(2, false)); break;
-            case Win32.WM_MOUSEWHEEL: Enqueue(InputEvent.Scroll(0, -(short)(info.mouseData >> 16) / 120.0)); break;
-            case Win32.WM_MOUSEHWHEEL: Enqueue(InputEvent.Scroll((short)(info.mouseData >> 16) / 120.0, 0)); break;
-        }
-        return 1; // przechwycone — ten komputer ich nie dostaje (kursor stoi w miejscu)
-    }
-
-    private IntPtr KeyboardHook(int code, IntPtr wParam, IntPtr lParam)
-    {
-        if (code < 0 || !_active) return Win32.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-        var info = Marshal.PtrToStructure<Win32.KBDLLHOOKSTRUCT>(lParam);
-        if ((info.flags & Win32.LLKHF_INJECTED) != 0) return Win32.CallNextHookEx(_keyboardHook, code, wParam, lParam);
-        int message = (int)wParam;
-        bool down = message is Win32.WM_KEYDOWN or Win32.WM_SYSKEYDOWN;
-        // AltGr (ą, ę, ś…) = sztuczny lewy Ctrl (scanCode 0x21D) + prawy Alt. Na Macu (Polski Pro) te znaki to sam ⌥,
-        // a Ctrl (po zamianie ⌘) robił z nich skrót — sztucznego Ctrl do Maca nie wysyłamy.
-        if (_toMac && info.vkCode == 0xA2 && (info.scanCode & 0x200) != 0) return 1;
-        var keyCode = KeyMap.CodeForWindows((ushort)info.vkCode, (info.flags & Win32.LLKHF_EXTENDED) != 0);
-        if (keyCode is "ControlLeft" or "ControlRight") _ctrl = down;
-        if (keyCode is "AltLeft" or "AltRight") _alt = down;
-        // Awaryjny powrót: Ctrl+Alt+Esc.
-        if (down && keyCode == "Escape" && _ctrl && _alt)
-        {
-            Release(null);
-            return 1;
-        }
-        if (keyCode != null) Enqueue(InputEvent.Key(keyCode, down));
-        return 1;
-    }
-
-    /// <summary>Ten komputer jest teraz sterowany wspólną myszą drugiego — wtedy sam nie przejmuje kursora.</summary>
-    public volatile bool Suspended;
-
-    /// <summary>true = kursor zaparkowany (zdarzenie trzeba połknąć).</summary>
-    private bool CheckEdge(Win32.POINT point)
-    {
-        if (Suspended || _connecting || DateTime.UtcNow < _cooldown || Node is not { } node || Target() is not { } target) return false;
-        // Tylko przez wspólny odcinek krawędzi monitora i drugiego komputera (układ ekranów).
-        if (target.Layout.Exit(point.X, point.Y) is not { } position) return false;
-        _connecting = true;
-        _layout = target.Layout;
-        _toMac = target.Peer.Platform == "mac";
-        _anchor = point;
-        _edgePoint = point;
-        // Lewy przycisk wciśnięty przy krawędzi = coś jest przeciągane (może pliki — PROTOCOL 7.5).
-        bool held = (GetAsyncKeyState(0x01) & 0x8000) != 0;
-        var bounds = Forms.Screen.FromPoint(new Drawing.Point(point.X, point.Y)).Bounds;
-        _limitX = Math.Max(bounds.Width / 3, 50);
-        _limitY = Math.Max(bounds.Height / 3, 50);
-        // Kursor od razu parkujemy na środku monitora (i ukrywamy): przy krawędzi Windows przycina ruch w stronę drugiego
-        // komputera (pt w haku stoi na krawędzi), a ruch w trakcie łączenia zbieramy i wysyłamy na start.
-        // Przy przeciąganiu zostaje przy krawędzi — tam jest „łapacz”, a przesunięcie kursora przesunęłoby przeciągane okno.
-        if (!held)
-        {
-            lock (_moveLock) { _pendingDx = 0; _pendingDy = 0; }
-            _anchor = new Win32.POINT { X = bounds.X + bounds.Width / 2, Y = bounds.Y + bounds.Height / 2 };
-            ShowHider(_anchor);
-            Win32.SetCursorPos(_anchor.X, _anchor.Y);
-            _parked = true;
-            // Wolne łączenie (słabe Wi-Fi, kilka adresów do sprawdzenia): mysz nie może być „zamrożona” — po chwili kursor
-            // wraca na krawędź, a przejście i tak nastąpi po połączeniu.
-            _ = Task.Delay(1500).ContinueWith(_ =>
-            {
-                lock (_moveLock)
-                {
-                    if (!_parked || _active) return;
-                    _parked = false;
-                    _pendingDx = 0;
-                    _pendingDy = 0;
-                }
-                HideHider();
-                Win32.SetCursorPos(_edgePoint.X, _edgePoint.Y);
-            });
-        }
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var files = held ? await CatchDraggedAsync(point, target.Layout.Edge) : null;
-                var session = await node.OpenSharedAsync(target.Peer, target.Host, target.Port, target.Layout.Edge.Opposite(), Math.Clamp(position, 0, 1),
-                    target.Layout.Display);
-                if (files != null)
-                {
-                    // Pliki: zapowiedź w sesji myszy + wysyłka osobno (bez kvm-drag po drugiej stronie — zwyczajnie do Pobranych).
-                    var batch = Guid.NewGuid().ToString("N");
-                    if (session.CanDrag) await session.SendDragAsync(batch, files.Select(f => System.IO.Path.GetFileName(f.TrimEnd('\\'))));
-                    _ = Task.Run(() => node.SendFilesAsync(files, target.Peer, target.Host, target.Port, dragBatch: session.CanDrag ? batch : null)
-                        .ContinueWith(t => { if (t.Exception?.InnerException is { } ex) Failed?.Invoke(ex.Message); }));
-                }
-                _localHeld = held;
-                Capture(session, target.Peer.Name);
-            }
-            catch (Exception e)
-            {
-                _cooldown = DateTime.UtcNow.AddSeconds(3);
-                if (_parked)
-                {
-                    _parked = false;
-                    HideHider();
-                    Win32.SetCursorPos(_edgePoint.X, _edgePoint.Y);
-                }
-                CloseCatcher();
-                Failed?.Invoke(e.Message);
-            }
-            finally
-            {
-                _connecting = false;
-            }
-        });
-        return _parked;
-    }
-
-    /// <summary>Kursor teraz u drugiego komputera albo w drodze — wtedy nie przyjmujemy jego wspólnej myszy.</summary>
-    public bool Busy => _active || _connecting;
-
-    // ------------------------------------------------------------------ przeciąganie plików przez krawędź (nadawca)
-
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
-    private DropCatcher? _catcher;
-    private volatile bool _localHeld;
-
-    /// <summary>Pokazuje „łapacz” pod kursorem i czeka chwilę, czy przeciąganie niesie pliki. null = nie pliki (np. okno, zaznaczenie).</summary>
-    private async Task<List<string>?> CatchDraggedAsync(Win32.POINT point, ScreenEdge edge)
-    {
-        var ui = System.Windows.Application.Current.Dispatcher;
-        var catcher = await ui.InvokeAsync(() =>
-        {
-            var c = new DropCatcher();
-            c.PlaceAt(point.X, point.Y);
-            return c;
-        });
-        _catcher = catcher;
-        // Ruch o piksel w głąb ekranu i z powrotem — przeciąganie zauważa nowe okno pod kursorem.
-        var (dx, dy) = edge switch { ScreenEdge.Right => (-1, 0), ScreenEdge.Left => (1, 0), ScreenEdge.Top => (0, 1), _ => (0, -1) };
-        Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_MOVE, dx, dy));
-        await Task.Delay(40);
-        Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_MOVE, -dx, -dy));
-        var winner = await Task.WhenAny(catcher.Files.Task, Task.Delay(400));
-        if (winner == catcher.Files.Task) return catcher.Files.Task.Result;
-        // Bez plików (np. przeciągane okno) łapacz zostaje — puszczenie u nas trafi w niego, a nie w przypadkowe okno przy krawędzi.
-        return null;
-    }
-
-    private void CloseCatcher()
-    {
-        if (_catcher is not { } catcher) return;
-        _catcher = null;
-        catcher.Dispatcher.BeginInvoke(catcher.Close);
-    }
-
-    /// <summary>Przycisk był wciśnięty u nas przed przejęciem myszy, a jego puszczenie poszło do drugiego komputera —
-    /// puszczamy go też tutaj (wstrzyknięte), żeby przeciąganie / zaznaczenie u nas się skończyło (upuszczenie na „łapacz” jest odrzucane).</summary>
-    private void EndLocalPress()
-    {
-        if (!_localHeld) return;
-        _localHeld = false;
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(30);
-            Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_LEFTUP));
-            await Task.Delay(300);
-            CloseCatcher();
-        });
-    }
-
-    private void Capture(SharedInput session, string peerName)
-    {
-        _session = session;
-        _queue = Channel.CreateUnbounded<InputEvent>(new UnboundedChannelOptions { SingleReader = true });
-        var queue = _queue;
-        if (!_parked)
-        {
-            // Bez wcześniejszego parkowania (przeciąganie albo wolne łączenie): ukrycie teraz, przy przejęciu.
-            if (!_localHeld) ShowHider(_anchor);
-            Win32.SetCursorPos(_anchor.X, _anchor.Y);
-        }
-        lock (_moveLock)
-        {
-            // Ruch z czasu łączenia idzie pierwszy, potem już na bieżąco.
-            if (_pendingDx != 0 || _pendingDy != 0) queue.Writer.TryWrite(InputEvent.Rel(_pendingDx, _pendingDy));
-            _pendingDx = 0;
-            _pendingDy = 0;
-            _active = true;
-            _parked = false;
-        }
-        _ = Task.Run(async () =>
-        {
-            await foreach (var e in queue.Reader.ReadAllAsync())
-            {
-                try { await session.SendAsync(e); } catch (Exception) { break; }
-            }
-        });
-        _ = Task.Run(async () => Release(await session.WaitForLeaveAsync()));
-        Changed?.Invoke(peerName);
-    }
-
-    private void Enqueue(InputEvent e) => _queue?.Writer.TryWrite(e);
-
-    private CursorHider? _hider;
-
-    private void ShowHider(Win32.POINT point)
-    {
-        try
-        {
-            // Asynchronicznie: wołane z wątku haka myszy, który nie może czekać na okno (Windows wyłącza zbyt wolne haki).
-            System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-            {
-                _hider ??= new CursorHider();
-                _hider.PlaceAt(point.X, point.Y);
-            });
-        }
-        catch (Exception) { } // bez ukrycia kursor jest po prostu widoczny na środku ekranu
-    }
-
-    private void HideHider()
-    {
-        // Przez tę samą kolejkę co pokazanie — nawet gdy okienko jeszcze się nie pojawiło, zniknie zaraz po nim.
-        try { System.Windows.Application.Current.Dispatcher.InvokeAsync(() => _hider?.Hide()); }
-        catch (Exception) { }
-    }
-
-    /// <summary>Oddaje kursor temu komputerowi (przy krawędzi, w miejscu position).</summary>
-    private void Release(double? position)
-    {
-        if (!_active) return;
-        _parked = false;
-        _active = false;
-        _queue?.Writer.TryComplete();
-        _queue = null;
-        _session?.Dispose();
-        _session = null;
-        var p = Math.Clamp(position ?? 0.5, 0, 1);
-        var layout = _layout;
-        _cooldown = DateTime.UtcNow.AddMilliseconds(600);
-        HideHider();
-        Changed?.Invoke(null);
-        if (_localHeld)
-        {
-            // Najpierw puszczenie u nas — jeszcze nad „łapaczem” (odrzuca upuszczenie), dopiero potem kursor wraca na ekran.
-            _localHeld = false;
-            Win32.Send(Win32.Mouse(Win32.MOUSEEVENTF_LEFTUP));
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(200);
-                MoveBack(layout, p);
-                CloseCatcher();
-            });
-            return;
-        }
-        CloseCatcher();
-        MoveBack(layout, p);
-    }
-
-    private static void MoveBack(KvmLayout? layout, double position)
-    {
-        if (layout == null) return;
-        var (x, y) = layout.Entry(position, inset: 40);
-        Win32.SetCursorPos(x, y);
-    }
-
-    public void Dispose() => Stop();
 }

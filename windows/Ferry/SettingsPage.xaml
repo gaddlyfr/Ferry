@@ -137,25 +137,20 @@
             <ContentControl Style="{StaticResource Section}" Content="Wspólna mysz i klawiatura" Tag="&#xE962;"/>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
+                    <!-- Komputery: każdy przy swojej krawędzi (wypełniane w kodzie, jak na Macu 2.3). -->
+                    <TextBlock x:Name="NoKvm" Text="Brak sparowanych komputerów." Style="{StaticResource Hint}" Margin="0"/>
+                    <StackPanel x:Name="KvmList"/>
+                    <Border Style="{StaticResource Divider}"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="14"/>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="44"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Steruj komputerem" Style="{StaticResource Label}"/>
-                            <ComboBox x:Name="KvmCombo" SelectionChanged="OnKvmChanged"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="Kursor wyjeżdża przez krawędź" Style="{StaticResource Label}"/>
-                            <ComboBox x:Name="EdgeCombo" SelectionChanged="OnEdgeChanged">
-                                <ComboBoxItem Content="prawą" Tag="right"/>
-                                <ComboBoxItem Content="lewą" Tag="left"/>
-                                <ComboBoxItem Content="górną" Tag="top"/>
-                                <ComboBoxItem Content="dolną" Tag="bottom"/>
-                            </ComboBox>
-                        </StackPanel>
+                        <TextBlock Text="Szybkość kursora na drugim komputerze" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <Slider Grid.Column="1" Minimum="0.5" Maximum="3" SmallChange="0.1" LargeChange="0.5" IsSnapToTickEnabled="True" TickFrequency="0.1"
+                                Value="{Binding SharedSpeed}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Text="{Binding SharedSpeedText}" Foreground="{StaticResource TextDim}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                     <Border Style="{StaticResource Divider}"/>
                     <Grid>
@@ -163,15 +158,22 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock Text="Układ ekranów"/>
-                            <TextBlock x:Name="LayoutText" Text="{Binding KvmLayoutText, Mode=OneTime}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <Button Grid.Column="1" Style="{StaticResource PlainButton}" Padding="12,5" Click="OnLayout">
-                            <TextBlock><Run FontFamily="{StaticResource Icons}" Text="&#xE7F4;" BaselineAlignment="Center"/>  Ustaw układ…</TextBlock>
-                        </Button>
+                        <TextBlock Text="Przejście przez krawędź" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="EdgeDelayCombo" Grid.Column="1" MinWidth="200" SelectionChanged="OnEdgeDelayChanged">
+                            <ComboBoxItem Content="od razu" Tag="0"/>
+                            <ComboBoxItem Content="po krótkim dociśnięciu" Tag="0.15"/>
+                            <ComboBoxItem Content="po dłuższym dociśnięciu" Tag="0.35"/>
+                        </ComboBox>
                     </Grid>
-                    <TextBlock Text="Przesuń kursor za krawędź pulpitu — mysz i klawiatura zaczną sterować drugim komputerem. Powrót: wyjedź kursorem z powrotem albo Ctrl+Alt+Esc. Drugi komputer musi pozwalać na sterowanie."
+                    <Border Style="{StaticResource Divider}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Bez przejścia przy rogach ekranu" IsChecked="{Binding SharedDeadCorners}"/>
+                    <Border Style="{StaticResource Divider}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Podświetl kursor po przejściu" IsChecked="{Binding SharedHighlight}"/>
+                    <Border Style="{StaticResource Divider}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Skróty: Ctrl+Alt+K — przełącz komputer, Ctrl+Alt+L — zablokuj kursor na tym komputerze" IsChecked="{Binding SharedHotkeys}"/>
+                    <Border Style="{StaticResource Divider}"/>
+                    <CheckBox Style="{StaticResource Switch}" Content="Kursor zablokowany na tym komputerze" IsChecked="{Binding SharedLocked}"/>
+                    <TextBlock Text="Przesuń kursor za krawędź pulpitu — mysz i klawiatura zaczną sterować drugim komputerem. Powrót: wyjedź kursorem z powrotem albo Ctrl+Alt+Esc. Skróty działają z lewym Altem (AltGr pisze polskie litery). Drugi komputer musi pozwalać na sterowanie."
                                Style="{StaticResource Hint}" Margin="0,12,0,0"/>
                 </StackPanel>
             </Border>

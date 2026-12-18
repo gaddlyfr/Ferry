@@ -72,7 +72,7 @@ public sealed partial class AppModel
         lock (_connLock) _disconnected.Add(peerId);
         Node.DropSessions(peerId);
         foreach (var viewer in _viewers.Where(v => v.PeerId == peerId).ToList()) viewer.Window.Close();
-        if (Settings.KvmPeerId == peerId && SharedMouse.IsActive)
+        if (Settings.KvmPeerIds.Contains(peerId) && SharedMouse.IsActive)
         {
             SharedMouse.Stop();
             UpdateSharedMouse();

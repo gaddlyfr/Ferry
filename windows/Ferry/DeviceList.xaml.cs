@@ -91,7 +91,7 @@ public partial class DeviceList : UserControl
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Synchronizuj folder Ferry Sync", "", () => model.SetSync(device, !model.IsSyncing(device.Id)), model.IsSyncing(device.Id)));
-        menu.Items.Add(Item("Wspólna mysz i klawiatura", "", () => model.KvmPeerId = model.KvmPeerId == device.Id ? null : device.Id, model.KvmPeerId == device.Id));
+        menu.Items.Add(Item("Wspólna mysz i klawiatura", "", () => model.SetSharing(device.Id, !model.IsSharing(device.Id)), model.IsSharing(device.Id)));
         menu.Items.Add(new Separator());
         if (device.CanDisconnect) menu.Items.Add(Item("Rozłącz (bez zapominania)", "", () => model.Disconnect(device)));
         else menu.Items.Add(Item("Połącz", "", () => model.Connect(device)));

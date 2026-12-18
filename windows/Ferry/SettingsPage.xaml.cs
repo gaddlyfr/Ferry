@@ -24,8 +24,8 @@ public partial class SettingsPage : UserControl
         RefreshPaired();
         SyncFolderText.Text = $"Folder: {model.SyncRoot}";
         H264Status.Text = $"Wideo H.264 (płynny podgląd): {WindowsH264.Status}. Kopia ekranu: {ScreenCapturer.Method}. Wersja Ferry {Updates.CurrentLabel}.";
-        foreach (ComboBoxItem item in EdgeCombo.Items)
-            if ((string)item.Tag == model.KvmEdge) EdgeCombo.SelectedItem = item;
+        EdgeDelayCombo.SelectedItem = EdgeDelayCombo.Items.Cast<ComboBoxItem>()
+            .OrderBy(i => Math.Abs(double.Parse((string)i.Tag, System.Globalization.CultureInfo.InvariantCulture) - model.SharedEdgeDelay)).First();
         _loaded = true;
         model.Store.Changed += OnStoreChanged;
         Unloaded += (_, _) => model.Store.Changed -= OnStoreChanged;
@@ -40,19 +40,70 @@ public partial class SettingsPage : UserControl
         var paired = _model.Devices.Where(d => d.Paired).ToList();
         PairedList.ItemsSource = paired;
         NoPaired.Visibility = paired.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var wasLoaded = _loaded;
-        _loaded = false;
-        Fill(KvmCombo, paired, _model.KvmPeerId);
-        _loaded = wasLoaded;
+        BuildKvmList(paired);
     }
 
-    /// <summary>„Wyłączone” + sparowane urządzenia; Tag = id.</summary>
-    private static void Fill(ComboBox combo, List<DeviceVM> devices, string? selected)
+    private static readonly (string Tag, string Name)[] Edges = [("right", "prawą"), ("left", "lewą"), ("top", "górną"), ("bottom", "dolną")];
+
+    /// <summary>Wspólna mysz: przełącznik przy każdym sparowanym komputerze, a przy włączonym — krawędź i układ ekranów.</summary>
+    private void BuildKvmList(List<DeviceVM> paired)
     {
-        combo.Items.Clear();
-        combo.Items.Add(new ComboBoxItem { Content = "Wyłączone", Tag = null });
-        foreach (var d in devices) combo.Items.Add(new ComboBoxItem { Content = d.Name, Tag = d.Id });
-        combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == selected) ?? combo.Items[0];
+        KvmList.Children.Clear();
+        NoKvm.Visibility = paired.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        for (int i = 0; i < paired.Count; i++)
+        {
+            var device = paired[i];
+            if (i > 0) KvmList.Children.Add(new Border { Style = (Style)FindResource("Divider") });
+            var on = _model.IsSharing(device.Id);
+            var toggle = new CheckBox { Style = (Style)FindResource("Switch"), Content = device.Name, IsChecked = on };
+            toggle.Click += (_, _) =>
+            {
+                _model.SetSharing(device.Id, toggle.IsChecked == true);
+                BuildKvmList(_model.Devices.Where(d => d.Paired).ToList());
+            };
+            KvmList.Children.Add(toggle);
+            if (!on) continue;
+
+            var edgeRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            edgeRow.ColumnDefinitions.Add(new ColumnDefinition());
+            edgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            edgeRow.Children.Add(new TextBlock { Text = "Kursor wyjeżdża przez krawędź", Style = (Style)FindResource("Hint"), Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center });
+            var edge = new ComboBox { MinWidth = 140 };
+            foreach (var (tag, name) in Edges) edge.Items.Add(new ComboBoxItem { Content = name, Tag = tag });
+            edge.SelectedItem = edge.Items.Cast<ComboBoxItem>().First(c => (string)c.Tag == _model.SharedEdge(device.Id));
+            Grid.SetColumn(edge, 1);
+            edgeRow.Children.Add(edge);
+            KvmList.Children.Add(edgeRow);
+
+            var layoutRow = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            layoutRow.ColumnDefinitions.Add(new ColumnDefinition());
+            layoutRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var layoutText = new TextBlock { Text = $"Układ ekranów: {_model.KvmLayoutText(device.Id)}", Style = (Style)FindResource("Hint"), Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+            layoutRow.Children.Add(layoutText);
+            var set = new Button { Style = (Style)FindResource("PlainButton"), Content = "Ustaw…", Padding = new Thickness(12, 5, 12, 5) };
+            set.Click += (_, _) =>
+            {
+                new LayoutWindow(_model, device) { Owner = Window.GetWindow(this) }.ShowDialog();
+                BuildKvmList(_model.Devices.Where(d => d.Paired).ToList());
+            };
+            Grid.SetColumn(set, 1);
+            layoutRow.Children.Add(set);
+            KvmList.Children.Add(layoutRow);
+
+            edge.SelectionChanged += (_, _) =>
+            {
+                if (edge.SelectedItem is not ComboBoxItem item || (string)item.Tag == _model.SharedEdge(device.Id) && !_model.HasCustomKvmLayout(device.Id)) return;
+                // Ręczny wybór krawędzi = cała krawędź pulpitu (bez własnego układu).
+                _model.SetSharedEdge(device.Id, (string)item.Tag);
+                layoutText.Text = $"Układ ekranów: {_model.KvmLayoutText(device.Id)}";
+            };
+        }
+    }
+
+    private void OnEdgeDelayChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loaded && EdgeDelayCombo.SelectedItem is ComboBoxItem item)
+            _model.SharedEdgeDelay = double.Parse((string)item.Tag, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static DeviceVM? DeviceOf(object sender) => (sender as FrameworkElement)?.DataContext as DeviceVM;
@@ -70,34 +121,6 @@ public partial class SettingsPage : UserControl
     {
         _model.WelcomeDone = false;
         (Window.GetWindow(this) as AppWindow)?.ShowWelcome();
-    }
-
-    private void OnKvmChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loaded && KvmCombo.SelectedItem is ComboBoxItem item) _model.KvmPeerId = (string?)item.Tag;
-    }
-
-    private void OnEdgeChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_loaded || EdgeCombo.SelectedItem is not ComboBoxItem item || (string)item.Tag == _model.KvmEdge && !_model.HasCustomKvmLayout) return;
-        // Ręczny wybór krawędzi = cała krawędź pulpitu (bez własnego układu).
-        _model.SaveKvmLayout(null);
-        _model.KvmEdge = (string)item.Tag;
-        LayoutText.Text = _model.KvmLayoutText;
-    }
-
-    /// <summary>Edytor układu ekranów (wymaga wybranego komputera — jego proporcje i nazwa).</summary>
-    private void OnLayout(object sender, RoutedEventArgs e)
-    {
-        var device = _model.Devices.FirstOrDefault(d => d.Id == _model.KvmPeerId) ?? _model.Devices.FirstOrDefault(d => d.Paired);
-        if (device == null) return;
-        var window = new LayoutWindow(_model, device) { Owner = Window.GetWindow(this) };
-        window.ShowDialog();
-        LayoutText.Text = _model.KvmLayoutText;
-        _loaded = false;
-        foreach (ComboBoxItem item in EdgeCombo.Items)
-            if ((string)item.Tag == _model.KvmEdge) EdgeCombo.SelectedItem = item;
-        _loaded = true;
     }
 
     private void OnOpenSync(object sender, RoutedEventArgs e) => _model.OpenSyncFolder();

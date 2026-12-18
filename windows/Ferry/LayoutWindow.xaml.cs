@@ -32,7 +32,7 @@ public partial class LayoutWindow : Window
         _primary = new Box(p.X, p.Y, p.Width, p.Height);
         // Na start: zapisany układ albo drugi komputer (16:10, wysokość głównego) po prawej od pulpitu.
         var size = (W: _primary.H * 16 / 10, H: _primary.H);
-        _layout = model.HasCustomKvmLayout ? model.CurrentKvmLayout() : Place(size, model.CurrentKvmLayout().Edge);
+        _layout = model.HasCustomKvmLayout(device.Id) ? model.CurrentKvmLayout(device.Id) : Place(size, model.CurrentKvmLayout(device.Id).Edge);
         _screens = [(_layout.Display, _layout.Remote, true)];
         Title = $"Układ ekranów — {device.Name}";
         Loaded += async (_, _) =>
@@ -218,13 +218,13 @@ public partial class LayoutWindow : Window
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        _model.SaveKvmLayout(_layout);
+        _model.SaveKvmLayout(_device.Id, _layout);
         Close();
     }
 
     private void OnReset(object sender, RoutedEventArgs e)
     {
-        _model.SaveKvmLayout(null);
+        _model.SaveKvmLayout(_device.Id, null);
         Close();
     }
 }

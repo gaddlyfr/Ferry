@@ -613,7 +613,7 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
     public void Forget(DeviceVM device)
     {
         SetSync(device, false);
-        if (Settings.KvmPeerId == device.Id) KvmPeerId = null;
+        SetSharing(device.Id, false);
         Queue.Clear(device.Id);
         lock (_connLock)
         {
@@ -827,7 +827,8 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
     public DeviceVM? PasteSource()
     {
         var online = OnlinePaired;
-        return online.FirstOrDefault(d => d.Id == Settings.KvmPeerId) ?? (online.Count == 1 ? online[0] : null);
+        return Settings.KvmPeerIds.Select(id => online.FirstOrDefault(d => d.Id == id)).FirstOrDefault(d => d != null)
+            ?? (online.Count == 1 ? online[0] : null);
     }
 
     /// <summary>Pobiera schowek drugiego komputera do tego; paste = od razu wkleja (Ctrl+V) w aktywnym oknie.</summary>
@@ -945,77 +946,6 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
         set { Settings.SwapCommandControl = value; Settings.Save(); Raise(nameof(SwapCommandControl)); }
     }
 
-    /// <summary>Wspólna mysz: komputer, którym sterujemy (null = wyłączone).</summary>
-    public string? KvmPeerId
-    {
-        get => Settings.KvmPeerId;
-        set
-        {
-            Settings.KvmPeerId = value;
-            Settings.Save();
-            UpdateSharedMouse();
-            if (value == null) SharedStatus = "";
-            Raise(nameof(KvmPeerId));
-        }
-    }
-
-    public string KvmEdge
-    {
-        get => Settings.KvmEdge;
-        set { Settings.KvmEdge = value; Settings.Save(); Raise(nameof(KvmEdge)); }
-    }
-
-    /// <summary>Monitory tego komputera w pikselach pulpitu.</summary>
-    public static List<Box> MonitorBoxes() =>
-        System.Windows.Forms.Screen.AllScreens.Select(s => new Box(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height)).ToList();
-
-    /// <summary>Zapisany układ, jeśli pasuje do obecnych monitorów; inaczej cała krawędź pulpitu (jak przed 1.4).</summary>
-    public KvmLayout CurrentKvmLayout()
-    {
-        var monitors = MonitorBoxes();
-        if (Settings.KvmLayout is { } saved && monitors.Contains(saved.Monitor) && !monitors.Any(m => m.Overlaps(saved.Remote))) return saved;
-        var d = Win32.Desktop;
-        return KvmLayout.Whole(new Box(d.X, d.Y, d.Width, d.Height), ScreenEdges.Parse(Settings.KvmEdge) ?? ScreenEdge.Right);
-    }
-
-    public bool HasCustomKvmLayout => Settings.KvmLayout != null && CurrentKvmLayout() == Settings.KvmLayout;
-
-    public void SaveKvmLayout(KvmLayout? layout)
-    {
-        Settings.KvmLayout = layout;
-        if (layout != null) Settings.KvmEdge = layout.Edge.Name();
-        Settings.Save();
-        Raise(nameof(KvmEdge), nameof(HasCustomKvmLayout), nameof(KvmLayoutText));
-    }
-
-    /// <summary>„Po prawej od: Główny” — opis w ustawieniach.</summary>
-    public string KvmLayoutText
-    {
-        get
-        {
-            var layout = CurrentKvmLayout();
-            var side = layout.Edge switch { ScreenEdge.Left => "Po lewej", ScreenEdge.Right => "Po prawej", ScreenEdge.Top => "Nad", _ => "Pod" };
-            if (!HasCustomKvmLayout) return $"{side} od całego pulpitu";
-            var monitors = MonitorBoxes();
-            var primary = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-            var name = layout.Monitor == new Box(primary.X, primary.Y, primary.Width, primary.Height) ? "monitora głównego" : "monitora bocznego";
-            return monitors.Count == 1 ? $"{side} od ekranu" : $"{side} od {name}";
-        }
-    }
-
-    /// <summary>Ekrany drugiego komputera (od 1.8.7 z położeniem) — do edytora układu; null = nie wiadomo.</summary>
-    public async Task<List<DisplayInfo>?> RemoteDisplaysAsync(DeviceVM device)
-    {
-        if (Address(device) is not { } a) return null;
-        try
-        {
-            var list = await Task.Run(() => Node.GetDisplaysAsync(a.Item1, a.Item2, a.Item3));
-            return list.Count > 0 ? list.ToList() : null;
-        }
-        catch (Exception) { return null; }
-    }
-
-
     public bool SendHotkeyEnabled
     {
         get => Settings.SendHotkey;
@@ -1054,17 +984,7 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
     private void SetupRemote()
     {
         Injector = new InputInjector(() => Settings.SwapCommandControl, () => Capturer.CurrentBounds);
-        SharedMouse.Node = Node;
-        SharedMouse.Target = () =>
-        {
-            if (Settings.KvmPeerId is not { } id) return null;
-            var device = Devices.FirstOrDefault(d => d.Id == id && d.Online);
-            if (device == null || Address(device) is not { } a) return null;
-            return (a.Item1, a.Item2, a.Item3, CurrentKvmLayout());
-        };
-        SharedMouse.Changed += name => _ui.BeginInvoke(() => SharedStatus = name == null ? "" : $"Mysz i klawiatura sterują: {name} (Ctrl+Alt+Esc — powrót)");
-        SharedMouse.Failed += message => _ui.BeginInvoke(() => SharedStatus = message);
-        UpdateSharedMouse();
+        SetupSharedMouse();
     }
 
     /// <summary>Można się teraz zrestartować (aktualizacja): nic się nie przesyła, nikt nie ogląda, brak synchronizacji.</summary>
@@ -1078,11 +998,6 @@ public sealed partial class AppModel : Observable, IFerryHost, IDisposable
         Settings.ScreenQuality = settings.Quality;
         Settings.ScreenDisplay = settings.Display;
         Settings.Save();
-    }
-
-    public void UpdateSharedMouse()
-    {
-        if (Settings.KvmPeerId == null) SharedMouse.Stop(); else SharedMouse.Start();
     }
 
     /// <summary>Okno z podglądem ekranu drugiego komputera.</summary>

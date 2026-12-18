@@ -52,11 +52,21 @@ public sealed class Settings
     /// <summary>Pozwól sparowanym komputerom oglądać ten ekran / sterować myszą i klawiaturą.</summary>
     public bool AllowScreenView { get; set; }
     public bool AllowControl { get; set; }
-    /// <summary>Wspólna mysz: urządzenie i krawędź tego ekranu, za którą „wyjeżdża” kursor (left/right/top/bottom).</summary>
+    /// <summary>Do 2.3: jeden komputer wspólnej myszy, jego krawędź i układ — przy starcie przenoszone do list poniżej.</summary>
     public string? KvmPeerId { get; set; }
     public string KvmEdge { get; set; } = "right";
-    /// <summary>Układ ekranów: drugi komputer przyłożony do krawędzi monitora (null = cała krawędź pulpitu z KvmEdge).</summary>
     public KvmLayout? KvmLayout { get; set; }
+    /// <summary>Wspólna mysz: komputery (każdy przy swojej krawędzi), krawędź pulpitu (left/right/top/bottom) i układ ekranów
+    /// (drugi komputer przyłożony do krawędzi monitora; brak = cała krawędź pulpitu).</summary>
+    public List<string> KvmPeerIds { get; set; } = [];
+    public Dictionary<string, string> KvmEdges { get; set; } = new();
+    public Dictionary<string, KvmLayout> KvmLayouts { get; set; } = new();
+    /// <summary>Szybkość kursora na drugim komputerze, docisk do krawędzi (s), martwe rogi, skróty Ctrl+Alt+K / L, pierścień.</summary>
+    public double KvmSpeed { get; set; } = 1;
+    public double KvmEdgeDelay { get; set; }
+    public bool KvmDeadCorners { get; set; }
+    public bool KvmHotkeys { get; set; } = true;
+    public bool KvmHighlight { get; set; } = true;
     /// <summary>Zamiana Ctrl ↔ ⌘ przy sterowaniu Makiem.</summary>
     public bool SwapCommandControl { get; set; } = true;
     /// <summary>Ostatnio wybrane ustawienia podglądu ekranu.</summary>
