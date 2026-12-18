@@ -8,8 +8,8 @@ using Ferry.Core;
 namespace Ferry;
 
 /// <summary>
-/// Śledzi schowek (WM_CLIPBOARDUPDATE) i zgłasza nowy tekst. Pomija menedżery haseł (formaty wykluczające z historii)
-/// i tekst wstawiony z sieci.
+/// Śledzi schowek (WM_CLIPBOARDUPDATE) i zgłasza nowy tekst (z formatowaniem RTF / HTML — PROTOCOL 7.6), obrazek albo
+/// skopiowane pliki (7.7). Pomija menedżery haseł (formaty wykluczające z historii) i to, co wstawiono z sieci.
 /// </summary>
 public sealed class ClipboardWatcher : IDisposable
 {
@@ -33,6 +33,8 @@ public sealed class ClipboardWatcher : IDisposable
     private bool _enabled;
 
     public event Action<ClipboardContent>? Copied;
+    /// <summary>Skopiowane pliki i foldery (np. Ctrl+C w Eksploratorze).</summary>
+    public event Action<IReadOnlyList<string>>? FilesCopied;
 
     public ClipboardWatcher()
     {
@@ -68,6 +70,16 @@ public sealed class ClipboardWatcher : IDisposable
                     if (image != null) data.SetImage(image);
                     Clipboard.SetDataObject(data, true);
                 }
+                else if (content.IsRich)
+                {
+                    // Tekst z formatowaniem: programy biorą RTF albo HTML, a zwykły tekst zostaje dla reszty.
+                    var data = new DataObject();
+                    data.SetData(DataFormats.UnicodeText, content.Text ?? "");
+                    if (content.Rtf is { } rtf) data.SetData(DataFormats.Rtf, System.Text.Encoding.Latin1.GetString(rtf));
+                    if (content.Html is { } html)
+                        data.SetData(DataFormats.Html, new MemoryStream(System.Text.Encoding.UTF8.GetBytes(ClipboardHtml.Wrap(html) + "\0")));
+                    Clipboard.SetDataObject(data, true);
+                }
                 else
                 {
                     Clipboard.SetDataObject(content.Text ?? "", true);
@@ -82,7 +94,50 @@ public sealed class ClipboardWatcher : IDisposable
         }
     }
 
-    /// <summary>Bieżąca zawartość: tekst albo obrazek; null, gdy coś innego (np. skopiowane pliki) albo za duże.</summary>
+    /// <summary>Pliki z drugiego komputera (PROTOCOL 7.7): Ctrl+V w Eksploratorze je kopiuje.</summary>
+    public void WriteFiles(IReadOnlyList<string> paths)
+    {
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                var list = new System.Collections.Specialized.StringCollection();
+                list.AddRange(paths.ToArray());
+                var data = new DataObject();
+                data.SetFileDropList(list);
+                // DROPEFFECT_COPY — wklejenie kopiuje (nie przenosi) z folderu tymczasowego.
+                data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1)));
+                Clipboard.SetDataObject(data, true);
+                _ownSequence = GetClipboardSequenceNumber();
+                return;
+            }
+            catch (COMException)
+            {
+                Thread.Sleep(30);
+            }
+        }
+    }
+
+    /// <summary>Skopiowane pliki i foldery; null, gdy w schowku nie ma plików.</summary>
+    public static List<string>? ReadFiles()
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                if (!Clipboard.ContainsFileDropList()) return null;
+                var list = Clipboard.GetFileDropList().Cast<string>().Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+                return list.Count > 0 ? list : null;
+            }
+            catch (COMException)
+            {
+                Thread.Sleep(30);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Bieżąca zawartość: tekst (z formatowaniem, jeśli jest) albo obrazek; null, gdy coś innego (np. skopiowane pliki) albo za duże.</summary>
     public static ClipboardContent? Read()
     {
         for (int attempt = 0; attempt < 5; attempt++)
@@ -93,8 +148,8 @@ public sealed class ClipboardWatcher : IDisposable
                 if (Clipboard.ContainsText())
                 {
                     var text = Clipboard.GetText();
-                    return text.Length > 0 && System.Text.Encoding.UTF8.GetByteCount(text) <= FerryNode.MaxClipboardBytes
-                        ? ClipboardContent.FromText(text) : null;
+                    if (text.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(text) > FerryNode.MaxClipboardBytes) return null;
+                    return ClipboardContent.FromText(text) with { Rtf = ReadRtf(), Html = ReadHtml() };
                 }
                 byte[]? png = null;
                 if (Clipboard.GetData("PNG") is MemoryStream stream) png = stream.ToArray();
@@ -107,6 +162,31 @@ public sealed class ClipboardWatcher : IDisposable
             }
         }
         return null;
+    }
+
+    /// <summary>RTF jako bajty (znaki 0–255 — tak jak w pliku .rtf).</summary>
+    private static byte[]? ReadRtf()
+    {
+        if (!Clipboard.ContainsData(DataFormats.Rtf)) return null;
+        return Clipboard.GetData(DataFormats.Rtf) switch
+        {
+            string text when text.Length > 0 => System.Text.Encoding.Latin1.GetBytes(text),
+            MemoryStream stream => stream.ToArray(),
+            _ => null,
+        };
+    }
+
+    /// <summary>Fragment HTML z formatu CF_HTML.</summary>
+    private static string? ReadHtml()
+    {
+        if (!Clipboard.ContainsData(DataFormats.Html)) return null;
+        var raw = Clipboard.GetData(DataFormats.Html) switch
+        {
+            string text => text,
+            MemoryStream stream => System.Text.Encoding.UTF8.GetString(stream.ToArray()).TrimEnd('\0'),
+            _ => null,
+        };
+        return raw == null ? null : ClipboardHtml.Extract(raw);
     }
 
     public static byte[] EncodePng(BitmapSource bitmap)
@@ -141,7 +221,8 @@ public sealed class ClipboardWatcher : IDisposable
         if (msg != WM_CLIPBOARDUPDATE || !_enabled) return IntPtr.Zero;
         if (GetClipboardSequenceNumber() == _ownSequence) return IntPtr.Zero;
         if (Skipped.Any(IsClipboardFormatAvailable) || IsClipboardFormatAvailable(NoHistory)) return IntPtr.Zero;
-        if (Read() is { } content) Copied?.Invoke(content);
+        if (ReadFiles() is { } files) FilesCopied?.Invoke(files);
+        else if (Read() is { } content) Copied?.Invoke(content);
         return IntPtr.Zero;
     }
 
