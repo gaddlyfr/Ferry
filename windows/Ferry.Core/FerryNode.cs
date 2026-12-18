@@ -7,15 +7,32 @@ namespace Ferry.Core;
 
 public enum TransferPhase { Started, Progress, Finished, Failed, Retrying }
 
-/// <summary>Zawartość schowka: tekst albo obrazek PNG.</summary>
+/// <summary>Zawartość schowka: tekst (opcjonalnie z formatowaniem RTF / HTML — PROTOCOL 7.6) albo obrazek PNG.</summary>
 public sealed record ClipboardContent(string? Text, byte[]? Png)
 {
+    /// <summary>Formatowanie tego samego tekstu (clip-rich): RTF i/lub fragment HTML (sam znacznik, bez nagłówka CF_HTML).</summary>
+    public byte[]? Rtf { get; init; }
+    public string? Html { get; init; }
+
     public static ClipboardContent FromText(string text) => new(text, null);
     public static ClipboardContent FromImage(byte[] png) => new(null, png);
     public bool IsImage => Png != null;
+    public bool IsRich => Rtf != null || Html != null;
 
     public bool Same(ClipboardContent? other) =>
         other != null && Text == other.Text && (Png == null ? other.Png == null : other.Png != null && Png.AsSpan().SequenceEqual(other.Png));
+
+    /// <summary>Z wiadomości „clip”: tekst z formatowaniem albo sam tekst (bez pól rtf / html albo bez clip-rich).</summary>
+    public static ClipboardContent FromMessage(string text, JsonObject message, bool rich)
+    {
+        if (!rich) return FromText(text);
+        byte[]? rtf = null;
+        if (FerryNode.Str(message, "rtf") is { } encoded)
+        {
+            try { rtf = Convert.FromBase64String(encoded); } catch (FormatException) { }
+        }
+        return new ClipboardContent(text, null) { Rtf = rtf, Html = FerryNode.Str(message, "html") };
+    }
 }
 
 /// <summary>Zmiana stanu przesyłania (pasek postępu, historia).</summary>
@@ -38,6 +55,8 @@ public interface IFerryHost
     /// <summary>Zwraca false, gdy „Wspólny schowek” jest wyłączony.</summary>
     bool ReceivedClipboard(ClipboardContent content, PairedPeer from);
     bool AcceptsFiles { get; }
+    /// <summary>Przyjmuj pliki skopiowane do schowka po drugiej stronie (PROTOCOL 7.7): wspólny schowek i „pliki w schowku” włączone.</summary>
+    bool AcceptsClipboardFiles => false;
     /// <summary>Folder synchronizowany z tym urządzeniem; null = synchronizacja z nim wyłączona.</summary>
     SyncFolder? SyncFolderFor(PairedPeer peer);
     /// <summary>Druga strona zmieniła coś w swoim folderze — prowadzący powinien zsynchronizować.</summary>
@@ -78,6 +97,27 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     public const int DefaultPort = 47800;
     public const int ChunkSize = 256 * 1024;
     public const int MaxClipboardBytes = 1_048_576;
+    /// <summary>Pliki do tej wielkości idą w potoku (PROTOCOL 7.8) — wiele małych plików bez dwóch okrążeń sieci na każdy.</summary>
+    public const long PipelineMaxSize = 1024 * 1024;
+    /// <summary>Najwięcej plików w potoku bez odebranego „ok”.</summary>
+    public const int PipelineWindow = 32;
+
+    /// <summary>Wiadomość „clip” z tekstem; formatowanie tylko dla strony z clip-rich i gdy całość mieści się w jednej ramce.</summary>
+    public static JsonObject ClipMessage(ClipboardContent content, bool rich)
+    {
+        var text = content.Text ?? throw new FerryException(FerryError.Protocol, "clip");
+        if (System.Text.Encoding.UTF8.GetByteCount(text) > MaxClipboardBytes) throw new FerryException(FerryError.Remote, "too-big");
+        var message = new JsonObject { ["t"] = "clip", ["text"] = text };
+        if (!rich || !content.IsRich) return message;
+        var withFormat = (JsonObject)message.DeepClone();
+        if (content.Rtf != null) withFormat["rtf"] = Convert.ToBase64String(content.Rtf);
+        if (content.Html != null) withFormat["html"] = content.Html;
+        // Zapas na szyfrowanie i nagłówek ramki; za duże formatowanie — sam tekst.
+        return System.Text.Encoding.UTF8.GetByteCount(withFormat.ToJsonString()) <= FrameChannel.MaxPayload - 1024 ? withFormat : message;
+    }
+
+    /// <summary>Pliki skopiowane do schowka po drugiej stronie dotarły (PROTOCOL 7.7): ścieżki w folderze tymczasowym.</summary>
+    public event Action<IReadOnlyList<string>, PairedPeer>? ClipboardFilesReceived;
     public const long MaxImageBytes = 32L * 1_048_576;
 
     /// <summary>Opóźnienia kolejnych prób po zerwaniu połączenia (PROTOCOL 6.1).</summary>
@@ -297,6 +337,10 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         string? batch = null;
         ImageReceiver? image = null;
         string? drag = null;
+        // Paczka to pliki ze schowka (PROTOCOL 7.7), nie przeciąganie.
+        bool clipboardFiles = false;
+        // Błąd zapisu w potoku (PROTOCOL 7.8): nadawca jeszcze wysyła — dane pomijamy, na każde „file-end” odpowiadamy tym błędem.
+        string? pipelineFailure = null;
         var lastIncomingReport = DateTime.MinValue;
         try
         {
@@ -306,6 +350,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                 var incoming = await channel.ReceiveAsync();
                 if (incoming.Chunk is { } chunk)
                 {
+                    if (pipelineFailure != null) continue;
                     if (image != null) image.Append(chunk);
                     else if (receiver != null)
                     {
@@ -336,7 +381,8 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                             await channel.SendAsync(Error("too-big"));
                             break;
                         }
-                        await channel.SendAsync(host.ReceivedClipboard(ClipboardContent.FromText(text), peer) ? Ok() : Error("disabled"));
+                        var content = ClipboardContent.FromMessage(text, message, session.Has(Caps.ClipRich));
+                        await channel.SendAsync(host.ReceivedClipboard(content, peer) ? Ok() : Error("disabled"));
                         break;
                     }
                     case "clip-image":
@@ -361,13 +407,17 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         break;
                     }
                     case "files":
-                        if (guest == null && !host.AcceptsFiles)
+                    {
+                        // Pliki ze schowka (PROTOCOL 7.7): zależą od wspólnego schowka, nie od „Odbieraj pliki”, i bez pytania.
+                        var clipFolder = guest == null && session.Has(Caps.ClipFiles) ? DragFolder(Str(message, "clip")) : null;
+                        bool accepts = clipFolder != null ? host.AcceptsClipboardFiles : guest != null || host.AcceptsFiles;
+                        if (!accepts)
                         {
                             await channel.SendAsync(Error("disabled"));
                             break;
                         }
                         // Przeciąganie przez krawędź robi sam użytkownik — bez pytania; reszta może czekać na „Akceptuj” (PROTOCOL 8.1).
-                        if (!(guest == null && session.Has(Caps.KvmDrag) && DragFolder(Str(message, "drag")) != null))
+                        if (clipFolder == null && !(guest == null && session.Has(Caps.KvmDrag) && DragFolder(Str(message, "drag")) != null))
                         {
                             int count = Int(message, "count");
                             long bytes = Math.Max(0, Long(message, "bytes"));
@@ -383,6 +433,9 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         batch = session.Has(Caps.Resume) ? Str(message, "batch") : null;
                         // Przeciąganie przez krawędź (PROTOCOL 7.5): pliki do folderu tymczasowego, potem upuszczenie pod kursorem.
                         drag = guest == null && session.Has(Caps.KvmDrag) && DragFolder(Str(message, "drag")) is { } dragFolder ? dragFolder : null;
+                        clipboardFiles = clipFolder != null;
+                        if (clipFolder != null) drag = clipFolder;
+                        pipelineFailure = null;
                         receiver = new FileReceiver(drag ?? Downloads, Guid.NewGuid(), peer.Name, batch != null ? RecallBatch(batch) : null);
                         // Przesyłka w grupie, do której oboje należymy (PROTOCOL 9.6) — tylko znacznik w historii.
                         if (guest == null && Str(message, "group")?.ToLowerInvariant() is { } inGroup && Groups?.Get(inGroup) != null)
@@ -391,12 +444,35 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         if (drag == null) Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Started,
                             Int(message, "count"), Long(message, "bytes")));
                         break;
+                    }
+                    case "file" when pipelineFailure != null:
+                        break;
+                    case "file-end" when pipelineFailure != null:
+                        await channel.SendAsync(Error(pipelineFailure));
+                        break;
                     case "file":
                     {
                         var name = Str(message, "name");
                         var size = Long(message, "size");
                         if (receiver == null || name == null || size < 0) throw new FerryException(FerryError.Protocol, "file");
-                        if (session.Has(Caps.Resume))
+                        // Mały plik w potoku (PROTOCOL 7.8): bez „offset” — od zera, odpowiedź dopiero po „file-end”.
+                        bool nowait = session.Has(Caps.Pipeline) && message["nowait"] is JsonValue nw && nw.TryGetValue<bool>(out var flag) && flag;
+                        if (nowait)
+                        {
+                            try
+                            {
+                                receiver.Begin(name, size);
+                            }
+                            catch (FileReceiver.Failure failure)
+                            {
+                                // Odpowiedź dopiero na „file-end” (nadawca nie czeka) — do tego czasu pomijamy dane.
+                                pipelineFailure = failure.Code;
+                                if (drag == null && failure.Code == "io")
+                                    Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Failed,
+                                        Error: FerryException.DescribeCode(failure.Code)));
+                            }
+                        }
+                        else if (session.Has(Caps.Resume))
                         {
                             long offset;
                             try
@@ -435,7 +511,9 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         break;
                     }
                     case "bye":
-                        if (drag != null && receiver is { Saved.Count: > 0 })
+                        if (clipboardFiles && receiver is { Saved.Count: > 0 })
+                            ClipboardFilesReceived?.Invoke(receiver.Saved.ToList(), peer);
+                        else if (drag != null && receiver is { Saved.Count: > 0 })
                             DragReceived?.Invoke(Path.GetFileName(drag), receiver.Saved.ToList());
                         else if (receiver is { Saved.Count: > 0 })
                             Report(peer, new TransferUpdate(receiver.TransferId, peer.Name, true, TransferPhase.Finished,
@@ -684,9 +762,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         }
         else
         {
-            var text = content.Text ?? "";
-            if (System.Text.Encoding.UTF8.GetByteCount(text) > MaxClipboardBytes) throw new FerryException(FerryError.Remote, "too-big");
-            await channel.SendAsync(new JsonObject { ["t"] = "clip", ["text"] = text });
+            await channel.SendAsync(ClipMessage(content with { Text = content.Text ?? "" }, session.Has(Caps.ClipRich)));
         }
         await channel.ExpectAsync("ok");
         try { await channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
@@ -697,8 +773,9 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
     /// <summary>Wysyła pliki i foldery (rekurencyjnie, ze ścieżkami względnymi). Po zerwaniu ponawia i wznawia.</summary>
     /// <param name="dragBatch">Przeciąganie przez krawędź (PROTOCOL 7.5): odbiorca upuści pliki pod kursorem zamiast do Pobranych.</param>
     /// <param name="group">Wysyłka do grupy (PROTOCOL 9.6): pole „group” w „files” — odbiorca oznacza ją w historii.</param>
+    /// <param name="clipBatch">Pliki skopiowane do schowka (PROTOCOL 7.7): tylko do strony z clip-files (inaczej „unsupported”), bez listy przesyłania.</param>
     public async Task SendFilesAsync(IEnumerable<string> paths, PairedPeer peer, string remoteHost, int port, Guid? transferId = null, string? dragBatch = null,
-        string? group = null)
+        string? group = null, string? clipBatch = null)
     {
         var chosen = paths.ToList();
         var items = FileSender.Collect(chosen);
@@ -707,32 +784,34 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         if (group != null) TagTransfer(id, group);
         long total = items.Sum(i => i.Size);
         var batch = Guid.NewGuid().ToString().ToLowerInvariant();
-        Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Started, items.Count, total, chosen));
+        bool quiet = clipBatch != null;
+        void Tell(TransferUpdate update) { if (!quiet) Report(peer, update); }
+        Tell(new TransferUpdate(id, peer.Name, false, TransferPhase.Started, items.Count, total, chosen));
         int done = 0;
         for (int attempt = 0; ; attempt++)
         {
             try
             {
                 long confirmedBytes = items.Take(done).Sum(i => i.Size);
-                await SendBatchAsync(items.Skip(done).ToList(), batch, confirmedBytes, peer, remoteHost, port, id, () => done++, dragBatch, group);
-                Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Finished, items.Count, total, chosen));
+                await SendBatchAsync(items.Skip(done).ToList(), batch, confirmedBytes, peer, remoteHost, port, id, () => done++, dragBatch, group, clipBatch);
+                Tell(new TransferUpdate(id, peer.Name, false, TransferPhase.Finished, items.Count, total, chosen));
                 return;
             }
             catch (FerryException e) when (IsTransient(e) && attempt < RetryDelays.Length)
             {
-                Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Retrying, Files: attempt + 1));
+                Tell(new TransferUpdate(id, peer.Name, false, TransferPhase.Retrying, Files: attempt + 1));
                 await Task.Delay(RetryDelays[attempt]);
             }
             catch (Exception e)
             {
-                Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Failed, Error: e.Message));
+                Tell(new TransferUpdate(id, peer.Name, false, TransferPhase.Failed, Error: e.Message));
                 throw;
             }
         }
     }
 
     private async Task SendBatchAsync(List<FileSender.Item> items, string batch, long alreadySent, PairedPeer peer, string remoteHost, int port,
-        Guid id, Action confirmed, string? dragBatch = null, string? group = null)
+        Guid id, Action confirmed, string? dragBatch = null, string? group = null, string? clipBatch = null)
     {
         var session = await OpenSessionAsync(peer, remoteHost, port);
         using var channel = session.Channel;
@@ -742,19 +821,40 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
         if (resume) announce["batch"] = batch;
         if (dragBatch != null && session.Has(Caps.KvmDrag)) announce["drag"] = dragBatch;
         if (group != null && session.Has(Caps.Group)) announce["group"] = group;
+        if (clipBatch != null)
+        {
+            if (!session.Has(Caps.ClipFiles)) throw new FerryException(FerryError.Remote, "unsupported");
+            announce["clip"] = clipBatch;
+        }
         await channel.SendAsync(announce);
         // Odbiorca może czekać na „Akceptuj” — z „wait” do 2 minut (PROTOCOL 8.1, 8.4).
         await channel.ExpectReplyAsync("ok", ReplyTimeout);
         long sent = alreadySent;
         var lastReport = DateTime.MinValue;
         var buffer = new byte[ChunkSize];
+        var pipeline = session.Has(Caps.Pipeline);
+        // Pliki z potoku, na których „ok” jeszcze czekamy (odpowiedzi przychodzą po kolei).
+        int pending = 0;
+        async Task DrainAsync()
+        {
+            channel.Frames.SetTimeout(TimeSpan.FromSeconds(60));
+            for (; pending > 0; pending--)
+            {
+                await channel.ExpectAsync("ok");
+                confirmed();
+            }
+        }
         foreach (var item in items)
         {
+            bool pipelined = pipeline && item.Size <= PipelineMaxSize;
+            // Duży plik czeka na „offset” — najpierw odbieramy zaległe „ok”, żeby odpowiedzi się nie pomieszały.
+            if (!pipelined) await DrainAsync();
             var header = new JsonObject { ["t"] = "file", ["name"] = item.RelativePath, ["size"] = item.Size };
             if (resume) header["key"] = item.ResumeKey(Identity.Id);
+            if (pipelined) header["nowait"] = true;
             await channel.SendAsync(header);
             long skip = 0;
-            if (resume) skip = Math.Clamp(Long(await channel.ExpectAsync("offset"), "bytes"), 0, item.Size);
+            if (resume && !pipelined) skip = Math.Clamp(Long(await channel.ExpectAsync("offset"), "bytes"), 0, item.Size);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             await using (var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16, true))
             {
@@ -784,7 +884,7 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                         TestDropAfterBytes = null;
                         channel.Frames.Dispose();
                     }
-                    if (DateTime.UtcNow - lastReport > TimeSpan.FromMilliseconds(150))
+                    if (clipBatch == null && DateTime.UtcNow - lastReport > TimeSpan.FromMilliseconds(150))
                     {
                         lastReport = DateTime.UtcNow;
                         Report(peer, new TransferUpdate(id, peer.Name, false, TransferPhase.Progress, Bytes: sent));
@@ -792,10 +892,18 @@ public sealed partial class FerryNode(LocalIdentity identity, PeerStore store, s
                 }
             }
             await channel.SendAsync(new JsonObject { ["t"] = "file-end", ["sha256"] = FerryCrypto.Hex(hash.GetHashAndReset()) });
-            channel.Frames.SetTimeout(TimeSpan.FromSeconds(60));
-            await channel.ExpectAsync("ok");
-            confirmed();
+            if (pipelined)
+            {
+                if (++pending >= PipelineWindow) await DrainAsync();
+            }
+            else
+            {
+                channel.Frames.SetTimeout(TimeSpan.FromSeconds(60));
+                await channel.ExpectAsync("ok");
+                confirmed();
+            }
         }
+        await DrainAsync();
         try { await channel.SendAsync(new JsonObject { ["t"] = "bye" }); } catch (FerryException) { }
     }
 

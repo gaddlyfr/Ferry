@@ -26,8 +26,13 @@ public static class Caps
     public const string GroupSync = "group-sync";
     /// <summary>PROTOCOL 9.8: nadawanie ekranu grupie (group-stream).</summary>
     public const string GroupScreen = "group-screen";
+    /// <summary>PROTOCOL 7.6, 7.7 (Mac 2.3, Windows 2.3.3): tekst sformatowany w schowku, pliki skopiowane do schowka.</summary>
+    public const string ClipRich = "clip-rich", ClipFiles = "clip-files";
+    /// <summary>PROTOCOL 7.8: małe pliki bez czekania na „offset” i „ok” po każdym.</summary>
+    public const string Pipeline = "pipeline";
     public static readonly IReadOnlySet<string> All = new HashSet<string>
-        { Resume, ClipImage, Sync, Screen, ScreenConfig, Kvm, Status, ClipGet, Displays, KvmDrag, Wait, Pause, Group, GroupSync, GroupScreen };
+        { Resume, ClipImage, Sync, Screen, ScreenConfig, Kvm, Status, ClipGet, Displays, KvmDrag, Wait, Pause, Group, GroupSync, GroupScreen,
+          ClipRich, ClipFiles, Pipeline };
     public static readonly IReadOnlySet<string> None = new HashSet<string>();
 }
 

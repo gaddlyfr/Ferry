@@ -25,14 +25,20 @@ public sealed class TestHost : IFerryHost
 
     public readonly ConcurrentQueue<byte[]> Images = new();
 
+    public readonly ConcurrentQueue<ClipboardContent> RichClips = new();
+
     public bool ReceivedClipboard(ClipboardContent content, PairedPeer from)
     {
         if (!ClipboardEnabled) return false;
         if (content.Png is { } png) Images.Enqueue(png); else Clips.Enqueue(content.Text!);
+        if (content.IsRich) RichClips.Enqueue(content);
         return true;
     }
 
     public bool AcceptsFiles => FilesEnabled;
+    public bool ClipboardFilesEnabled = true;
+    public bool AcceptsClipboardFiles => ClipboardEnabled && ClipboardFilesEnabled;
+    public readonly ConcurrentQueue<TransferUpdate> Updates = new();
 
     public SyncFolder? SyncFolder;
     public int Pokes;
@@ -70,6 +76,7 @@ public sealed class TestHost : IFerryHost
 
     public void Transfer(TransferUpdate update)
     {
+        Updates.Enqueue(update);
         if (update is { Incoming: true, Phase: TransferPhase.Finished, Paths: { } paths }) Finished.Enqueue(paths);
     }
 }
@@ -110,6 +117,75 @@ public sealed class LoopbackTests : IDisposable
             if (DateTime.UtcNow > end) throw new TimeoutException("Nie doczekano się");
             await Task.Delay(20);
         }
+    }
+
+    /// <summary>Tekst sformatowany (PROTOCOL 7.6): z clip-rich po obu stronach — RTF i HTML; bez niego — sam tekst.</summary>
+    [Fact]
+    public async Task RichClipboardOnlyWithCapability()
+    {
+        var peerB = await PairAB();
+        var rtf = System.Text.Encoding.ASCII.GetBytes(@"{tf1 { Pogrubiony}}");
+        var rich = new ClipboardContent("Pogrubiony", null) { Rtf = rtf, Html = "<b>Pogrubiony</b>" };
+        await _a.SendClipboardAsync(rich, peerB, "127.0.0.1", _b.Port);
+        Assert.True(_hostB.RichClips.TryDequeue(out var got));
+        Assert.Equal("Pogrubiony", got.Text);
+        Assert.Equal(rtf, got.Rtf);
+        Assert.Equal("<b>Pogrubiony</b>", got.Html);
+
+        // Odbiorca bez clip-rich (np. Windows 2.0): zwykły tekst, bez pól formatowania.
+        var hostC = new TestHost();
+        using var old = new FerryNode(new LocalIdentity("cccc", "PC stary") { Caps = Caps.All.Except([Caps.ClipRich]).ToHashSet() },
+            new PeerStore(Path.Combine(_root, "C")), Path.Combine(_root, "C-dl"), hostC);
+        old.Start(0, 1);
+        var peerC = await _a.PairAsync("127.0.0.1", old.Port);
+        await WaitUntil(() => old.Store.Get("aaaa") != null);
+        await _a.SendClipboardAsync(rich, peerC, "127.0.0.1", old.Port);
+        Assert.Equal(["Pogrubiony"], hostC.Clips.ToArray());
+        Assert.Empty(hostC.RichClips);
+    }
+
+    /// <summary>Pliki ze schowka (PROTOCOL 7.7): do folderu tymczasowego i do schowka, nie do Pobranych; wyłączone — odmowa.</summary>
+    [Fact]
+    public async Task ClipboardFiles()
+    {
+        var peerB = await PairAB();
+        var received = new ConcurrentQueue<string>();
+        _b.ClipboardFilesReceived += (paths, _) => { foreach (var p in paths) received.Enqueue(p); };
+        var source = Path.Combine(_root, "kopiowane");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "notatka.txt"), "notatka");
+        var batch = $"clip-test-{Guid.NewGuid().ToString("N")[..8]}";
+        await _a.SendFilesAsync([Path.Combine(source, "notatka.txt")], peerB, "127.0.0.1", _b.Port, clipBatch: batch);
+        await WaitUntil(() => !received.IsEmpty);
+        Assert.True(received.TryPeek(out var path));
+        Assert.Equal("notatka.txt", Path.GetFileName(path));
+        Assert.StartsWith(FerryNode.DragRoot, path);
+        Assert.Empty(_hostB.Finished);
+        Assert.Empty(_hostA.Updates);
+        try { Directory.Delete(FerryNode.DragFolder(batch)!, true); } catch { }
+
+        _hostB.ClipboardFilesEnabled = false;
+        var error = await Assert.ThrowsAsync<FerryException>(() =>
+            _a.SendFilesAsync([Path.Combine(source, "notatka.txt")], peerB, "127.0.0.1", _b.Port, clipBatch: batch));
+        Assert.Equal("disabled", error.Code);
+    }
+
+    /// <summary>Potok małych plików (PROTOCOL 7.8): wiele plików i jeden duży pomiędzy — wszystko dociera w całości.</summary>
+    [Fact]
+    public async Task ManySmallFilesInPipeline()
+    {
+        var peerB = await PairAB();
+        var folder = Path.Combine(_root, "male", "Zdjęcia");
+        Directory.CreateDirectory(folder);
+        for (int i = 0; i < 120; i++) File.WriteAllText(Path.Combine(folder, $"p{i}.txt"), $"plik {i}");
+        var big = Enumerable.Range(0, 3 * 1024 * 1024).Select(i => (byte)(i % 251)).ToArray();
+        File.WriteAllBytes(Path.Combine(folder, "p50-duzy.bin"), big);
+        await _a.SendFilesAsync([folder], peerB, "127.0.0.1", _b.Port);
+        await WaitUntil(() => !_hostB.Finished.IsEmpty, 10000);
+        var received = Path.Combine(_root, "B-dl", "Zdjęcia");
+        Assert.Equal(121, Directory.GetFiles(received).Length);
+        Assert.Equal("plik 77", File.ReadAllText(Path.Combine(received, "p77.txt")));
+        Assert.Equal(big, File.ReadAllBytes(Path.Combine(received, "p50-duzy.bin")));
     }
 
     [Fact]

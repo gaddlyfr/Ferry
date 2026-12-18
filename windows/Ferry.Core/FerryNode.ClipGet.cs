@@ -26,9 +26,8 @@ public sealed partial class FerryNode
         }
         else
         {
-            var text = content.Text!;
-            if (System.Text.Encoding.UTF8.GetByteCount(text) > MaxClipboardBytes) { await channel.SendAsync(Error("too-big")); return true; }
-            await channel.SendAsync(new JsonObject { ["t"] = "clip", ["text"] = text });
+            if (System.Text.Encoding.UTF8.GetByteCount(content.Text!) > MaxClipboardBytes) { await channel.SendAsync(Error("too-big")); return true; }
+            await channel.SendAsync(ClipMessage(content, session.Has(Caps.ClipRich)));
         }
         return true;
     }
@@ -46,7 +45,8 @@ public sealed partial class FerryNode
         switch (first.Type)
         {
             case "clip":
-                result = ClipboardContent.FromText(Str(first.Message!, "text") ?? throw new FerryException(FerryError.Protocol, "clip"));
+                result = ClipboardContent.FromMessage(Str(first.Message!, "text") ?? throw new FerryException(FerryError.Protocol, "clip"),
+                    first.Message!, session.Has(Caps.ClipRich));
                 break;
             case "clip-image":
             {
