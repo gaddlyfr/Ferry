@@ -34,6 +34,38 @@
         <GradientStop Color="#9A6FFA" Offset="0"/>
         <GradientStop Color="#8452F3" Offset="1"/>
     </LinearGradientBrush>
+    <!-- Wygląd jak Mac 2.1 (DesignKit): przycisk główny accentLight → accentDeep, panel „ze szkła” z jaśniejszą krawędzią u góry,
+         tło z fioletową poświatą u góry okna. -->
+    <LinearGradientBrush x:Key="GlowGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#B79CFF" Offset="0"/>
+        <GradientStop Color="#6A3CF0" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlowEdge" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#59FFFFFF" Offset="0"/>
+        <GradientStop Color="#0AFFFFFF" Offset="1"/>
+    </LinearGradientBrush>
+    <DropShadowEffect x:Key="GlowShadow" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.45" Color="#8B5CF6"/>
+    <LinearGradientBrush x:Key="PanelFill" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#D61C1C21" Offset="0"/>
+        <GradientStop Color="#D6141418" Offset="0.5"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="PanelEdge" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#24FFFFFF" Offset="0"/>
+        <GradientStop Color="#0DFFFFFF" Offset="1"/>
+    </LinearGradientBrush>
+    <!-- Poświata: dwie plamy światła u góry (lewa fioletowa, prawa jaśniejsza) — prostokąty pod treścią okna. -->
+    <RadialGradientBrush x:Key="AuroraLeft" MappingMode="Absolute" Center="150,-20" GradientOrigin="150,-20" RadiusX="460" RadiusY="460">
+        <GradientStop Color="#4D8B5CF6" Offset="0"/>
+        <GradientStop Color="#008B5CF6" Offset="1"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="AuroraRight" MappingMode="Absolute" Center="420,-30" GradientOrigin="420,-30" RadiusX="345" RadiusY="345">
+        <GradientStop Color="#1FB79CFF" Offset="0"/>
+        <GradientStop Color="#00B79CFF" Offset="1"/>
+    </RadialGradientBrush>
+    <Style x:Key="Aurora" TargetType="Grid">
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="ClipToBounds" Value="True"/>
+    </Style>
     <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
     <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI</FontFamily>
@@ -64,16 +96,17 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="8">
+                    <!-- Okrągły (jak .circleIcon na Macu): podświetlenie białym 8%, wciśnięcie 14%. -->
+                    <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="16">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="b" Property="Background" Value="{StaticResource Hover}"/>
+                            <Setter TargetName="b" Property="Background" Value="#14FFFFFF"/>
                             <Setter Property="Foreground" Value="{StaticResource Text}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="b" Property="Background" Value="{StaticResource Pressed}"/>
+                            <Setter TargetName="b" Property="Background" Value="#24FFFFFF"/>
                             <Setter Property="Foreground" Value="{StaticResource AccentLight}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -85,11 +118,11 @@
         </Setter>
     </Style>
 
-    <!-- Główny przycisk (fiolet). -->
+    <!-- Główny przycisk (jak .glow na Macu): gradient z jasną krawędzią i fioletową poświatą. -->
     <Style x:Key="AccentButton" TargetType="Button">
         <Setter Property="Foreground" Value="White"/>
-        <Setter Property="Background" Value="{StaticResource AccentButtonGradient}"/>
-        <Setter Property="BorderBrush" Value="#33FFFFFF"/>
+        <Setter Property="Background" Value="{StaticResource GlowGradient}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource GlowEdge}"/>
         <Setter Property="Padding" Value="14,7"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
@@ -98,19 +131,23 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="0,1,0,0" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                    <Grid>
+                        <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="9" Effect="{StaticResource GlowShadow}"/>
+                        <!-- Rozjaśnienie po najechaniu / przyciemnienie po wciśnięciu — gradient zostaje. -->
+                        <Border x:Name="tint" Background="Transparent" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="b" Property="Background" Value="{StaticResource AccentHover}"/>
+                            <Setter TargetName="tint" Property="Background" Value="#1AFFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="b" Property="Background" Value="{StaticResource AccentPressed}"/>
+                            <Setter TargetName="tint" Property="Background" Value="#24000000"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="b" Property="BorderBrush" Value="#88FFFFFF"/>
+                            <Setter TargetName="tint" Property="BorderBrush" Value="#88FFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4"/>
@@ -121,12 +158,12 @@
         </Setter>
     </Style>
 
-    <!-- Zwykły przycisk (ciemny, z obwódką). -->
+    <!-- Zwykły przycisk (jak .subtle na Macu): przydymione szkło — biały 6%, krawędź 8%. -->
     <Style x:Key="PlainButton" TargetType="Button">
         <Setter Property="Foreground" Value="{StaticResource Text}"/>
-        <Setter Property="Background" Value="{StaticResource Elevated}"/>
-        <Setter Property="BorderBrush" Value="{StaticResource BorderStrong}"/>
-        <Setter Property="Padding" Value="14,7"/>
+        <Setter Property="Background" Value="#0FFFFFFF"/>
+        <Setter Property="BorderBrush" Value="#14FFFFFF"/>
+        <Setter Property="Padding" Value="13,7"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -134,15 +171,16 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            BorderThickness="1" CornerRadius="9" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="b" Property="Background" Value="{StaticResource Hover}"/>
+                            <Setter TargetName="b" Property="Background" Value="#17FFFFFF"/>
+                            <Setter TargetName="b" Property="BorderBrush" Value="#24FFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="b" Property="Background" Value="{StaticResource Pressed}"/>
+                            <Setter TargetName="b" Property="Background" Value="#1FFFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/>
@@ -555,11 +593,12 @@
     </Style>
 
     <!-- Karta i teksty pomocnicze (wspólne dla okien). -->
+    <!-- Panel „ze szkła” (jak .panel na Macu 2.1): powierzchnia 84% z połyskiem u góry, krawędź jaśniejsza u góry. -->
     <Style x:Key="Card" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource Surface}"/>
-        <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
+        <Setter Property="Background" Value="{StaticResource PanelFill}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource PanelEdge}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="CornerRadius" Value="16"/>
         <Setter Property="Padding" Value="16,14"/>
     </Style>
     <Style x:Key="Hint" TargetType="TextBlock">
@@ -569,9 +608,10 @@
         <Setter Property="TextWrapping" Value="Wrap"/>
         <Setter Property="Margin" Value="0,6,0,0"/>
     </Style>
+    <!-- Mały szary nagłówek sekcji — zwykłymi literami (bez WIELKICH, jak na Macu 2.1). -->
     <Style x:Key="SectionLabel" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontSize" Value="12"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 
@@ -636,7 +676,7 @@
     <!-- Nagłówek strony w głównym oknie. -->
     <Style x:Key="PageTitle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
-        <Setter Property="FontSize" Value="22"/>
+        <Setter Property="FontSize" Value="26"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
     <!-- Suwak (szybkość kursora wspólnej myszy): cienki tor, część wybrana w akcencie, okrągły uchwyt. -->
