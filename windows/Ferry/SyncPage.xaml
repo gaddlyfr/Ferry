@@ -23,7 +23,7 @@
                 </StackPanel>
             </Grid>
 
-            <TextBlock Text="KOMPUTERY" Style="{StaticResource SectionLabel}" Margin="4,0,0,8"/>
+            <TextBlock Text="Komputery" Style="{StaticResource SectionLabel}" Margin="4,0,0,8"/>
             <TextBlock x:Name="NoPaired" Text="Brak sparowanych komputerów — sparuj komputer w sekcji „Urządzenia”." Style="{StaticResource Hint}" Margin="4,0,0,12"/>
             <ItemsControl x:Name="Rows">
                 <ItemsControl.ItemTemplate>
@@ -59,7 +59,7 @@
             </ItemsControl>
 
             <StackPanel x:Name="GroupBlock">
-                <TextBlock Text="FOLDERY GRUP" Style="{StaticResource SectionLabel}" Margin="4,14,0,8"/>
+                <TextBlock Text="Foldery grup" Style="{StaticResource SectionLabel}" Margin="4,14,0,8"/>
                 <ItemsControl x:Name="GroupRows" ItemTemplate="{Binding ItemTemplate, ElementName=Rows}"/>
             </StackPanel>
 

@@ -26,7 +26,7 @@
                 </StackPanel>
             </Border>
             <Grid Margin="4,0,4,8">
-                <TextBlock Text="HISTORIA SCHOWKA · OSTATNIE 20 · KLIKNIJ, ŻEBY SKOPIOWAĆ" Style="{StaticResource SectionLabel}"/>
+                <TextBlock Text="Historia schowka · ostatnie 20 · kliknij, żeby skopiować" Style="{StaticResource SectionLabel}"/>
                 <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnClear" Visibility="{Binding HasHistory, Converter={StaticResource Show}}">
                     <TextBlock Text="Wyczyść" Foreground="{StaticResource AccentLight}" FontSize="11"/>
                 </Button>

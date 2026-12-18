@@ -55,7 +55,7 @@
             </Grid.ColumnDefinitions>
             <DockPanel>
                 <Grid DockPanel.Dock="Top" Margin="4,0,4,8">
-                    <TextBlock Text="DO POBRANIA NA TELEFON" Style="{StaticResource SectionLabel}"/>
+                    <TextBlock Text="Do pobrania na telefon" Style="{StaticResource SectionLabel}"/>
                     <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnAddFiles">
                         <TextBlock Text="Dodaj…" Foreground="{StaticResource AccentLight}" FontSize="11"/>
                     </Button>
@@ -88,7 +88,7 @@
                 </Border>
             </DockPanel>
             <DockPanel Grid.Column="2">
-                <TextBlock DockPanel.Dock="Top" Text="ODEBRANE Z TELEFONU" Style="{StaticResource SectionLabel}" Margin="4,0,4,8"/>
+                <TextBlock DockPanel.Dock="Top" Text="Odebrane z telefonu" Style="{StaticResource SectionLabel}" Margin="4,0,4,8"/>
                 <Border Style="{StaticResource Card}" Padding="6">
                     <Grid>
                         <TextBlock x:Name="ReceivedEmpty" Text="Pliki wysłane z telefonu trafią do Pobrane\Ferry." Style="{StaticResource Hint}"

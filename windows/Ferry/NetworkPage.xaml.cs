@@ -278,7 +278,7 @@ public partial class NetworkPage : UserControl
     {
         var key = node.Kind == GraphKind.Me ? GraphPalette.MeKey : node.DeviceId;
         if (key == null) return;
-        Detail.Children.Add(new TextBlock { Text = "KOLOR", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(0, 12, 0, 6) });
+        Detail.Children.Add(new TextBlock { Text = "Kolor", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(0, 12, 0, 6) });
         var row = new WrapPanel();
         var options = node.Kind == GraphKind.Me ? new[] { GraphPalette.Me }.Concat(GraphPalette.Devices.Take(7)) : GraphPalette.Devices;
         foreach (var option in options)

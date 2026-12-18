@@ -137,7 +137,7 @@
             </ItemsControl>
 
             <!-- Grupy w sieci -->
-            <TextBlock Text="GRUPY W SIECI" Style="{StaticResource SectionLabel}" Margin="4,8,0,8"/>
+            <TextBlock Text="Grupy w sieci" Style="{StaticResource SectionLabel}" Margin="4,8,0,8"/>
             <TextBlock x:Name="NoNearby" Text="Żaden komputer w sieci nie ogłasza grupy, do której nie należysz." Style="{StaticResource Hint}" Margin="4,0,0,8"/>
             <ItemsControl x:Name="Nearby">
                 <ItemsControl.ItemTemplate>
@@ -166,7 +166,7 @@
             <TextBlock x:Name="JoinMessage" Foreground="{StaticResource Error}" FontSize="12" Margin="4,0,0,8" Visibility="Collapsed" TextWrapping="Wrap"/>
 
             <!-- Nowa grupa -->
-            <TextBlock Text="NOWA GRUPA" Style="{StaticResource SectionLabel}" Margin="4,14,0,8"/>
+            <TextBlock Text="Nowa grupa" Style="{StaticResource SectionLabel}" Margin="4,14,0,8"/>
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <Grid>

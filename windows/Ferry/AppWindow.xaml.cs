@@ -14,14 +14,14 @@ public partial class AppWindow : Window
 
     public static readonly Section[] Sections =
     [
-        new("devices", "Urządzenia", "", "PRZEGLĄD"),
-        new("groups", "Grupy", "", "PRZEGLĄD"),
-        new("network", "Sieć", "", "PRZEGLĄD"),
-        new("transfers", "Przesyłanie", "", "PLIKI I SCHOWEK"),
-        new("clipboard", "Schowek", "", "PLIKI I SCHOWEK"),
-        new("sync", "Ferry Sync", "", "PLIKI I SCHOWEK"),
-        new("phone", "Telefon", "", "PLIKI I SCHOWEK"),
-        new("settings", "Ustawienia", "", "APLIKACJA"),
+        new("devices", "Urządzenia", "", "Przegląd"),
+        new("groups", "Grupy", "", "Przegląd"),
+        new("network", "Sieć", "", "Przegląd"),
+        new("transfers", "Przesyłanie", "", "Pliki i schowek"),
+        new("clipboard", "Schowek", "", "Pliki i schowek"),
+        new("sync", "Ferry Sync", "", "Pliki i schowek"),
+        new("phone", "Telefon", "", "Pliki i schowek"),
+        new("settings", "Ustawienia", "", "Aplikacja"),
     ];
 
     public AppWindow(AppModel model)

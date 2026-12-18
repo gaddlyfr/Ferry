@@ -17,7 +17,7 @@
 
     <StackPanel>
         <Grid Margin="4,0,4,8">
-            <TextBlock Text="KOMPUTERY" Style="{StaticResource SectionLabel}"/>
+            <TextBlock Text="Komputery" Style="{StaticResource SectionLabel}"/>
             <Button x:Name="GuestLink" Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="OnGuestOn" Visibility="{Binding GuestInactive, Converter={StaticResource Show}}" ToolTip="Przez 10 minut każdy w tej sieci z Ferry może wysłać Ci pliki — bez parowania">
                 <TextBlock Foreground="{StaticResource AccentLight}" FontSize="11"><Run FontFamily="{StaticResource Icons}" Text="&#xE8FA;" BaselineAlignment="Center"/>  Przyjmij od gościa</TextBlock>
             </Button>
