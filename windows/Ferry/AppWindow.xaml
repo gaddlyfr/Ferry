@@ -11,18 +11,22 @@
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Pasek boczny -->
-        <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
+        <!-- Poświata u góry okna (jak AuroraBackground na Macu 2.1) — pod paskiem bocznym i treścią. -->
+        <Grid Grid.ColumnSpan="2" Style="{StaticResource Aurora}">
+            <Rectangle Fill="{StaticResource AuroraLeft}"/>
+            <Rectangle Fill="{StaticResource AuroraRight}" Width="600" HorizontalAlignment="Right"/>
+        </Grid>
+
+        <!-- Pasek boczny (półprzezroczysty — poświata prześwituje) -->
+        <Border Background="#C7141418" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
             <DockPanel Margin="12,16,12,12">
                 <Grid DockPanel.Dock="Top" Margin="6,0,0,18">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource AccentSofter}"
-                            BorderBrush="{StaticResource AccentSoft}" BorderThickness="1" Margin="0,0,10,0">
-                        <Image Source="Assets/ferry.png" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    </Border>
+                    <!-- Prawdziwa ikona aplikacji (jak AppHeader na Macu). -->
+                    <Image Source="Assets/ferry.png" Width="36" Height="36" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Ferry" FontFamily="{StaticResource DisplayFont}" FontWeight="SemiBold" FontSize="16"/>
                         <TextBlock Text="{Binding DeviceName}" Foreground="{StaticResource TextDim}" FontSize="11" TextTrimming="CharacterEllipsis"/>

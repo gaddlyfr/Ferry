@@ -35,8 +35,17 @@
         <Grid.RenderTransform>
             <TranslateTransform x:Name="Slide"/>
         </Grid.RenderTransform>
-        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1" CornerRadius="16"
+        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource PanelEdge}" BorderThickness="1" CornerRadius="16"
                 Effect="{StaticResource PopupShadow}"/>
+        <!-- Poświata u góry okienka (mniejszy zasięg, jak w okienkach z paska menu na Macu). -->
+        <Rectangle RadiusX="16" RadiusY="16" IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <RadialGradientBrush MappingMode="Absolute" Center="80,-10" GradientOrigin="80,-10" RadiusX="290" RadiusY="290">
+                    <GradientStop Color="#4D8B5CF6" Offset="0"/>
+                    <GradientStop Color="#008B5CF6" Offset="1"/>
+                </RadialGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
         <Border BorderBrush="Transparent" BorderThickness="1" CornerRadius="16" Padding="14">
             <DockPanel>
                 <!-- Nagłówek -->
@@ -46,10 +55,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border Width="38" Height="38" CornerRadius="10" Background="{StaticResource AccentSofter}"
-                            BorderBrush="{StaticResource AccentSoft}" BorderThickness="1" Margin="0,0,12,0">
-                        <Image Source="Assets/ferry.png" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    </Border>
+                    <Image Source="Assets/ferry.png" Width="38" Height="38" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Ferry" FontFamily="{StaticResource DisplayFont}" FontWeight="SemiBold" FontSize="16"/>
                         <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
@@ -128,7 +134,7 @@
 
                         <!-- Tylko to, co trwa albo się nie udało — zakończone są w Historii (główne okno). -->
                         <StackPanel x:Name="ActivePanel" Margin="0,12,0,0" Visibility="Collapsed">
-                            <TextBlock Text="PRZESYŁANIE" Style="{StaticResource SectionLabel}" Margin="4,0,4,8"/>
+                            <TextBlock Text="Przesyłanie" Style="{StaticResource SectionLabel}" Margin="4,0,4,8"/>
                             <Border Style="{StaticResource Card}" Padding="12,10,8,2">
                                 <ItemsControl x:Name="ActiveList">
                                     <ItemsControl.ItemTemplate>
