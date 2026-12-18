@@ -162,6 +162,8 @@ public sealed partial class AppModel
     private void SyncTick(string peerId)
     {
         if (_syncRunning.Contains(peerId) || _syncSigning.Contains(peerId) || Devices.FirstOrDefault(d => d.Id == peerId) is not { Online: true }) return;
+        // Bez zmian na dysku (nasłuch) — przegląd rzadziej; prośba drugiej strony — zawsze.
+        if (!ShouldScanSync(peerId, _syncRequests.Contains(peerId))) return;
         var folder = SyncFolderOf(peerId);
         _syncSigning.Add(peerId);
         _ = Task.Run(folder.Signature).ContinueWith(t => _ui.BeginInvoke(() =>

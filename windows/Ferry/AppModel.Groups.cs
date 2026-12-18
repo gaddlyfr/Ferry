@@ -288,6 +288,7 @@ public sealed partial class AppModel
         foreach (var groupId in Settings.SyncGroupIds.ToList())
         {
             if (_groupSyncSigning.Contains(groupId) || GroupSyncFolder(groupId) is not { } folder) continue;
+            if (!ShouldScanSync($"group:{groupId}")) continue;
             _groupSyncSigning.Add(groupId);
             _ = Task.Run(folder.Signature).ContinueWith(t => _ui.BeginInvoke(() =>
             {
