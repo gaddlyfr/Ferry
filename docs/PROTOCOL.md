@@ -155,9 +155,9 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
   - `quality` wyznacza przepływność (ok. 4 / 8 / 16 Mbit/s dla 1080p przy jakości niskiej / średniej / wysokiej, proporcjonalnie do rozdzielczości)
 - Klient może w dowolnej chwili wysłać `input` (ignorowane, gdy sterowanie niedozwolone):
   - `{"t":"input","k":"move","x":0.5,"y":0.25}` — współrzędne 0…1 względem udostępnianego ekranu
-  - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora); od Mac 2.3 także 3 boczny „wstecz” i 4 boczny „dalej” — starsze wersje i Windows 2.0 takie zdarzenie pomijają (nieznany numer przycisku = brak zdarzenia, nigdy „lewy”)
+  - `{"t":"input","k":"button","b":0,"down":true}` — 0 lewy, 1 prawy, 2 środkowy (w bieżącym miejscu kursora); od Mac 2.3 i Windows 2.3.3 także 3 boczny „wstecz” i 4 boczny „dalej” — starsze wersje (np. Windows 2.0) takie zdarzenie pomijają (nieznany numer przycisku = brak zdarzenia, nigdy „lewy”)
   - `{"t":"input","k":"scroll","dx":0,"dy":-3}` — w liniach (dodatnie dy = w dół)
-  - `{"t":"input","k":"key","code":"KeyA","down":true}` — `code` jak w `KeyboardEvent.code` (W3C), lista w `testvectors/v1.json` → `keyCodes`. Od Mac 2.3 także F13–F20, `Insert`, `NumLock`, `NumpadEqual`, `ContextMenu`, `IntlYen`, `IntlRo`, `Lang1`, `Lang2` oraz multimedialne `AudioVolumeUp`, `AudioVolumeDown`, `AudioVolumeMute`, `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious` (Mac przyjmuje też `PrintScreen`, `ScrollLock`, `Pause` jako F13–F15). Nieznany kod strona sterowana pomija
+  - `{"t":"input","k":"key","code":"KeyA","down":true}` — `code` jak w `KeyboardEvent.code` (W3C), lista w `testvectors/v1.json` → `keyCodes`. Od Mac 2.3 także F13–F20, `Insert`, `NumLock`, `NumpadEqual`, `ContextMenu`, `IntlYen`, `IntlRo`, `Lang1`, `Lang2` oraz multimedialne `AudioVolumeUp`, `AudioVolumeDown`, `AudioVolumeMute`, `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious` (Mac przyjmuje też `PrintScreen`, `ScrollLock`, `Pause` jako F13–F15). Windows 2.3.3 zna F13–F20, `Insert`, `NumLock`, `ContextMenu`, `PrintScreen`, `ScrollLock`, `Pause` i multimedialne. Nieznany kod strona sterowana pomija
 - Koniec: klient `{"t":"bye"}` albo zamknięcie połączenia.
 
 ### 6.5 Wspólna mysz i klawiatura (`kvm`)
@@ -168,7 +168,7 @@ Rozszerzenia działają tylko, gdy **obie** strony je zgłosiły; inaczej obowi�
 - Klient przechwytuje swoją mysz i klawiaturę i wysyła `input` jak w 6.4, z ruchem względnym `{"t":"input","k":"rel","dx":3,"dy":-1}` (punkty ekranu).
 - Gdy kursor serwera wyjedzie z powrotem przez krawędź wejścia, serwer wysyła `{"t":"kvm-leave","pos":0.6}`. Klient oddaje kursor u siebie (w miejscu `pos` przy swojej krawędzi) i kończy `bye`.
 - Awaryjnie: zerwane połączenie albo skrót ⌃⌥⎋ / Ctrl+Alt+Esc u klienta kończy przechwytywanie.
-- Podtrzymanie (Mac 2.3): serwer kończy sesję po 120 s bez żadnej wiadomości, więc klient, którego mysz stoi, co 30 s wysyła `{"t":"input","k":"ping"}`. Nieznany rodzaj `input` każda wersja pomija (bez ruchu kursora i bez budzenia ekranu), więc to działa także ze starszymi serwerami.
+- Podtrzymanie (Mac 2.3, Windows 2.3.3): serwer kończy sesję po 120 s bez żadnej wiadomości, więc klient, którego mysz stoi, co 30 s wysyła `{"t":"input","k":"ping"}`. Nieznany rodzaj `input` każda wersja pomija (bez ruchu kursora i bez budzenia ekranu), więc to działa także ze starszymi serwerami.
 
 ## 7. Rozszerzenia 1.4
 
@@ -213,17 +213,18 @@ Klient, który zna tylko adres (np. wpisany ręcznie, Tailscale/VPN, inna podsie
 - Gdy pliki dotrą, a przycisk jest nadal wciśnięty, serwer zaczyna u siebie systemowe przeciąganie tych plików — puszczenie przycisku (`input` `button` `down:false`) upuszcza je tam, gdzie wskazuje kursor (np. w folderze). Jeśli przycisk puszczono wcześniej — pliki trafiają do zwykłego folderu odbioru.
 - Bez `kvm-drag` po którejś stronie klient wysyła pliki zwyczajnie (do Pobranych).
 
-### 7.6 Tekst sformatowany w schowku (`clip-rich`, Mac 2.3)
+### 7.6 Tekst sformatowany w schowku (`clip-rich`, Mac 2.3, Windows 2.3.3)
 
 - Gdy obie strony mają `clip-rich`, `clip` może mieć oprócz `text` pola `"rtf": "<base64>"` i/lub `"html": "…"` (formatowanie tego samego tekstu). Odbiorca wstawia do schowka tekst i formatowanie. Całość mieści się w jednej ramce — za duże formatowanie nadawca pomija (sam `text`).
 - To samo w odpowiedzi na `clip-get` (7.2). Bez `clip-rich` po którejś stronie — tylko `text`, jak wcześniej.
+- `rtf` to bajty pliku .rtf, `html` — sam HTML (Windows zamienia go na format schowka CF_HTML z nagłówkiem i z powrotem).
 
-### 7.7 Pliki skopiowane do schowka (`clip-files`, Mac 2.3)
+### 7.7 Pliki skopiowane do schowka (`clip-files`, Mac 2.3, Windows 2.3.3)
 
 - Pliki skopiowane u nadawcy (np. ⌘C w Finderze, razem do 100 MB) idą jak w rozdziale 4, z polem `"clip": "<id>"` w `files` (`id` jak `batch` w 7.5). Nadawca wysyła je tylko stronie z `clip-files`; bez niej — nic nie wysyła.
 - Odbiorca przyjmuje je, gdy ma włączony wspólny schowek i pliki w schowku (inaczej `error` `disabled`), bez pytania „Akceptuj” i bez listy przesyłania: zapisuje je w folderze tymczasowym paczki i po `bye` wstawia ich ścieżki do schowka (⌘V w Finderze je kopiuje).
 
-### 7.8 Potok małych plików (`pipeline`, Mac 2.3)
+### 7.8 Potok małych plików (`pipeline`, Mac 2.3, Windows 2.3.3)
 
 - Gdy obie strony mają `pipeline`, nadawca dla pliku do 1 MiB dodaje do `file` pole `"nowait": true`: odbiorca nie odpowiada `offset` (plik zawsze od zera, bez wznawiania), a nadawca od razu wysyła dane i `file-end`, nie czekając na `ok`. Odpowiedzi (`ok` / `error`) przychodzą po kolei; nadawca czeka na nie najpóźniej po 32 plikach, przed plikiem bez `nowait` i przed `bye`.
 - Błąd zapisu u odbiorcy przy pliku z `nowait`: odbiorca pomija dalsze dane i na każde `file-end` odpowiada tym samym `error` (np. `io`) — nadawca kończy wysyłkę z tym błędem.
